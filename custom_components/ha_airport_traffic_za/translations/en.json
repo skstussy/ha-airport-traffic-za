@@ -18,7 +18,7 @@
     "step": {
       "init": {
         "title": "Radar and flight data",
-        "description": "The live board and ETA estimates are free. Both switches below are optional metered alternatives. Leave them off for free operation. Switching a provider off removes its stored key. Leave a key blank to keep it.",
+        "description": "Free radar, weather and optional timetable. Leave both metered providers off for free operation. Switching a provider off removes its key. Leave a key blank to keep it.",
         "data": {
           "home": "Centre radar on Home Assistant",
           "radius": "Radar radius (km)",
@@ -28,19 +28,24 @@
           "fr24_token": "Flightradar24 API token",
           "use_board": "Add FlightAware schedules (metered)",
           "aeroapi_key": "FlightAware AeroAPI key",
-          "board_interval": "Flight board refresh (minutes)"
+          "board_interval": "Flight board refresh (minutes)",
+          "timetable": "Free schedule source",
+          "flight_calendar": "Flight calendar"
         },
         "data_description": {
           "home": "Sends your home coordinates rounded to three decimals to the radar provider. Home must be within 100 km of the airport.",
           "radar_interval": "One request per update. Flightradar24 charges credits based on results.",
-          "board_interval": "One page per update. At 30 minutes, expect 48 requests per day per airport, plus reloads."
+          "board_interval": "One page per update. At 30 minutes, expect 48 requests per day per airport, plus reloads.",
+          "timetable": "Cape Town can read www.capetown-airport.com hourly. All airports can use calendar events. Delays compare runway observations or ETAs with scheduled times and can include taxi time.",
+          "flight_calendar": "Only for the calendar source. Use a dedicated calendar for this airport. Timed events like ARR SA303 JNB or DEP FA160 DUR start at the scheduled time."
         }
       }
     },
     "error": {
       "too_wide": "Overhead distance cannot exceed the radar radius.",
       "invalid_key": "Enter an API credential without spaces.",
-      "outside_area": "Home must be within 100 km of this airport."
+      "outside_area": "Home must be within 100 km of this airport.",
+      "missing_calendar": "Choose a calendar for this airport."
     }
   },
   "entity": {
@@ -101,6 +106,21 @@
       },
       "calculated_eta": {
         "name": "Calculated ETA"
+      },
+      "matched_flights": {
+        "name": "Matched flights"
+      },
+      "estimated_delay": {
+        "name": "Estimated average delay"
+      },
+      "estimated_late": {
+        "name": "Estimated late flights"
+      },
+      "scheduled_arrival": {
+        "name": "Scheduled arrival"
+      },
+      "scheduled_departure": {
+        "name": "Scheduled departure"
       }
     }
   },
@@ -108,19 +128,23 @@
     "trigger_type": {
       "flight_number": "Track a flight number",
       "airline": "Track an airline",
-      "registration": "Track an aircraft registration"
+      "registration": "Track an aircraft registration",
+      "late": "Flight is running late",
+      "early": "Flight is early"
     },
     "extra_fields": {
       "flight_number": "Flight number or callsign",
       "airline": "Airline",
       "registration": "Aircraft registration",
-      "movement": "When to trigger"
+      "movement": "When to trigger",
+      "minutes": "Minimum difference (minutes)"
     },
     "extra_fields_descriptions": {
       "flight_number": "Enter the full flight number or radio callsign, for example SA327 or SAA327. Use the callsign shown on the radar if it differs.",
       "airline": "Choose an airline or enter its three-letter ICAO code, for example MAU.",
       "registration": "Enter the full registration, for example ZS-ABC. Spaces, hyphens and letter case are ignored.",
-      "movement": "Choose which radar observation starts the automation. Overhead uses the smaller circle configured for this airport."
+      "movement": "Choose the radar event. Calculated arrival ETA can change during the approach. Observed times can differ from gate times.",
+      "minutes": "Enable a free schedule source under Configure first. Leave all flight filters blank for any matched flight, or combine filters. Each matching service triggers once per stage."
     }
   }
 }

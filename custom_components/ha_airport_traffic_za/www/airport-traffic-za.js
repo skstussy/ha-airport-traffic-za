@@ -12,6 +12,7 @@ import {
   trafficRow,
   liveBoard,
   schedule,
+  timetable,
 } from "./ui.js";
 import { styles } from "./styles.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
@@ -131,7 +132,8 @@ class AirportTrafficZA extends HTMLElement {
       board = hass.states[this.siblings.inbound];
     const arrivals = hass.states[this.siblings.live_arrivals],
       departures = hass.states[this.siblings.live_departures];
-    const current = [radar, weather, board, arrivals, departures];
+    const timing = hass.states[this.siblings.matched_flights];
+    const current = [radar, weather, board, arrivals, departures, timing];
     if (current.every((v, i) => v === this.last[i]) && this.last.length) return;
     this.last = current;
     const attrs = radar?.attributes;
@@ -168,7 +170,10 @@ class AirportTrafficZA extends HTMLElement {
           ? undefined
           : departures?.attributes.departures,
     };
-    if (!this.data?.board_enabled) this.mode = "live";
+    this.hasTiming = !!timing;
+    this.timing = timing?.state === "unavailable" ? null : timing?.attributes;
+    if ((this.mode === "schedule" && !this.data?.board_enabled) ||
+        (this.mode === "timing" && !this.hasTiming)) this.mode = "live";
     if (!this.online) this.filter = "all";
     this.render();
   }
@@ -177,7 +182,8 @@ class AirportTrafficZA extends HTMLElement {
     const root = this.shadowRoot,
       d = this.data || this.last[0]?.attributes || {},
       w = this.weather,
-      b = this.board;
+      timing = this.mode === "timing",
+      b = timing ? this.timing : this.board;
     const traffic = this.tab === "traffic",
       live = this.mode === "live";
     const next = this.movements.arrivals?.find(
@@ -232,8 +238,8 @@ class AirportTrafficZA extends HTMLElement {
         ? ["eta", "Calc. ETA", next ? clock(next.time) : "—", icon("clock", 21)]
         : [
             "delay",
-            "Avg delay",
-            num(b?.average_delay, " min"),
+            timing ? "Est. avg delay" : "Avg delay",
+            num(timing ? b?.estimated_delay : b?.average_delay, " min"),
             icon("clock", 21),
           ],
     ];
@@ -276,6 +282,8 @@ class AirportTrafficZA extends HTMLElement {
         ? this.online
           ? liveBoard(this.movements[this.tab], this.tab, this.planes)
           : empty("Radar unavailable")
+        : timing
+          ? timetable(b?.[this.tab], b?.updated)
         : b
           ? schedule(b?.[this.tab])
           : empty("FlightAware unavailable", "", "warning");
@@ -315,9 +323,13 @@ class AirportTrafficZA extends HTMLElement {
         </div>
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>
-          ${!traffic && d.board_enabled ? `<div class="modes"><button data-mode="live" aria-pressed="${live}">Live radar</button><button data-mode="schedule" aria-pressed="${!live}">FlightAware</button></div>` : ""}
+          ${!traffic && (d.board_enabled || this.hasTiming) ? `<div class="modes">
+            <button data-mode="live" aria-pressed="${live}">Live radar</button>
+            ${this.hasTiming ? `<button data-mode="timing" aria-pressed="${timing}">Timetable</button>` : ""}
+            ${d.board_enabled ? `<button data-mode="schedule" aria-pressed="${this.mode === "schedule"}">FlightAware</button>` : ""}
+          </div>` : ""}
           <div class="list">${rows}</div>
-          ${!traffic && live ? `<small class="stamp">${icon("radar", 14)} Radar estimates · SAST · 20 min history</small>` : !traffic && b ? `<small class="stamp">Board updated ${clock(b.updated)} SAST · FlightAware</small>` : ""}
+          ${!traffic && live ? `<small class="stamp">${icon("radar", 14)} Radar estimates · SAST · 20 min history</small>` : !traffic && b ? `<small class="stamp">${timing ? esc(b.source) : "FlightAware"} · ${clock(b.updated)} SAST</small>` : ""}
         </aside>
       </main>
       ${

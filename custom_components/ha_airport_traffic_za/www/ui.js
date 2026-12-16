@@ -149,3 +149,28 @@ export function schedule(rows) {
     )
     .join("");
 }
+
+export function timetable(rows, updated) {
+  if (!rows) return empty("Timetable unavailable", "Live radar works independently.", "warning");
+  if (!rows.length) return empty("No scheduled flights in view", "No recent matches or upcoming services in this window.", "clock");
+  const date = (iso) => new Date(iso).toLocaleDateString("en-GB", {
+    timeZone: "Africa/Johannesburg", day: "numeric", month: "short",
+  });
+  const labels = { approaching: "ETA", landed: "Landed", departed: "Departed" };
+  return '<small class="timing-note">Estimated differences use runway times. Gate times may vary.</small>' +
+    rows.map((r) => {
+      const delta = r.delay_min;
+      const matched = Number.isFinite(delta);
+      const tone = delta > 0 ? "late" : delta < 0 ? "early" : "";
+      const status = matched
+        ? delta === 0 ? "On time" : Math.abs(delta) + " min " + tone
+        : r.cancelled ? "Cancelled / diverted" : "Awaiting radar";
+      const day = date(r.scheduled) === date(updated) ? "Scheduled" : date(r.scheduled);
+      return `<div class="row schedule timing">
+        <div><b>${esc(r.flight)}</b><small>${esc(r.airport)}</small></div>
+        <div>${clock(r.scheduled)}<small>${day}</small></div>
+        <div class="${tone}">${matched ? `<b>${clock(r.time)}</b> ${esc(labels[r.movement])}` : ""}
+          <small class="${tone}">${status}</small></div>
+      </div>`;
+    }).join("");
+}

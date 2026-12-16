@@ -59,9 +59,18 @@ class AirportOptions(config_entries.OptionsFlowWithReload):
 
     async def async_step_init(self, user_input=None):
         old = self.config_entry.options
+        sources = {"off": "Off"}
+        if self.config_entry.data["airport"] == "FACT":
+            sources["cape_town"] = "Cape Town public timetable (free)"
+        sources["calendar"] = "Home Assistant calendar (free)"
         errors = {}
         if user_input is not None:
             values = dict(user_input)
+            if values.get("timetable") == "calendar":
+                if not values.get("flight_calendar"):
+                    errors["flight_calendar"] = "missing_calendar"
+            else:
+                values.pop("flight_calendar", None)
             if values["overhead"] > values["radius"]:
                 errors["overhead"] = "too_wide"
             icao = self.config_entry.data["airport"]
@@ -105,6 +114,11 @@ class AirportOptions(config_entries.OptionsFlowWithReload):
                     field("radius", 40): vol.All(vol.Coerce(int), vol.Range(min=5, max=150)),
                     field("overhead", 5): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
                     field("radar_interval", 60): interval(30, 600, 30),
+                    field("timetable", "off"): vol.In(sources),
+                    vol.Optional(
+                        "flight_calendar",
+                        description={"suggested_value": (user_input or old).get("flight_calendar")},
+                    ): selector.EntitySelector(selector.EntitySelectorConfig(domain="calendar")),
                     field("use_fr24", bool(old.get("fr24_token"))): bool,
                     vol.Optional("fr24_token"): password,
                     field("use_board", bool(old.get("aeroapi_key"))): bool,

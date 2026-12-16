@@ -82,6 +82,12 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .row small svg{margin-right:3px}
 .row.movement{grid-template-columns:32px minmax(0,1fr) minmax(0,1.15fr) minmax(0,.85fr)}
 .row.schedule{grid-template-columns:1fr 1.1fr .9fr}
+.modes{flex-wrap:wrap}
+.row.timing{grid-template-columns:1fr 1fr 1.25fr;gap:6px;font-variant-numeric:tabular-nums}
+.timing b{font-size:14px}
+.timing .late{color:#ffbb80}
+.timing .early{color:var(--mint)}
+.timing-note{padding:10px 16px;background:#0e2034;border-bottom:1px solid var(--line);line-height:1.5}
 .chosen{background:linear-gradient(90deg,#103c42,#122d3b);box-shadow:inset 3px 0 var(--mint)}
 .chosen b{color:var(--mint)}
 .stamp,.modes{padding:12px 16px;gap:7px;border-block:1px solid var(--line)}

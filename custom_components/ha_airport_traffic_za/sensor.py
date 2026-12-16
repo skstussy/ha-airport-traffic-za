@@ -40,6 +40,13 @@ SENSORS = {
         description("recent_landings", "airplane-landing"),
         description("calculated_eta", "airplane-clock", Class.TIMESTAMP),
     ],
+    "timing": [
+        description("matched_flights", "airplane-clock"),
+        description("estimated_delay", "clock-alert-outline", Class.DURATION, UnitOfTime.MINUTES),
+        description("estimated_late", "timer-alert-outline"),
+        description("scheduled_arrival", "airplane-landing", Class.TIMESTAMP),
+        description("scheduled_departure", "airplane-takeoff", Class.TIMESTAMP),
+    ],
     "weather": [
         description("temperature", "thermometer", Class.TEMPERATURE, UnitOfTemperature.CELSIUS),
         description("wind_speed", "weather-windy", Class.WIND_SPEED, UnitOfSpeed.KNOTS),
@@ -97,7 +104,14 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
         )
         if feed == "radar":
             feed = "fr24" if entry.options.get("fr24_token") else "adsb"
-        self._attr_attribution = ATTRIBUTIONS[feed]
+        if feed == "timing":
+            self._attr_attribution = (
+                "www.capetown-airport.com"
+                if entry.options.get("timetable") == "cape_town"
+                else "Home Assistant calendar"
+            )
+        else:
+            self._attr_attribution = ATTRIBUTIONS[feed]
 
     @property
     def capability_attributes(self):
@@ -118,7 +132,7 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        data = self.coordinator.data if self.available else {}
+        data = (self.coordinator.data or {}) if self.available else {}
         key = self.entity_description.key
         attrs = {}
         if key == "airborne":
@@ -144,6 +158,15 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
                 attrs.update(board["arrivals"][0])
         if key == "temperature":
             attrs.update(data.get("conditions", {}))
+        if key == "matched_flights":
+            attrs.update(
+                {
+                    k: data.get(k)
+                    for k in ("arrivals", "departures", "updated", "source", "estimated_delay")
+                }
+            )
+        if key in {"estimated_late", "estimated_delay"}:
+            attrs.update(sample_size=data.get("matched_flights"), window_minutes=20)
         if key == "inbound":
             attrs.update(data.get("board", {}))
             attrs.update(

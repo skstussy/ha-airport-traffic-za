@@ -154,7 +154,7 @@ async def test_visual_flight_triggers(hass):
             hass, DeviceAutomationType.TRIGGER, [device.id]
         )
         triggers = {t["type"]: t for t in offered[device.id] if t["domain"] == DOMAIN}
-        assert set(triggers) == {"flight_number", "airline", "registration"}
+        assert set(triggers) == {"flight_number", "airline", "registration", "early", "late"}
         assert await device_trigger.async_get_triggers(hass, "missing") == []
         calls = []
         removes = []
@@ -203,7 +203,7 @@ async def test_visual_flight_triggers(hass):
         }
         await radar.async_refresh()
         await hass.async_block_till_done()
-        assert {c["id"] for c in calls} == set(triggers)
+        assert {c["id"] for c in calls} == set(triggers) - {"early", "late"}
         assert all(
             c["device_id"] == device.id and c["flight"] == "SAA327" and c["calculated_eta"]
             for c in calls
@@ -220,4 +220,193 @@ async def test_visual_flight_triggers(hass):
         await radar.async_refresh()
         await hass.async_block_till_done()
         assert len(calls) == 3
+        assert await entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_schedule_options_and_alerts(hass):
+    """Enable the keyless board and run both timing triggers through HA."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.ha_airport_traffic_za import device_trigger
+
+    now = datetime.now(UTC)
+    package = f"custom_components.{DOMAIN}"
+    entries = hass.config_entries
+    data = {
+        "arrivals": [
+            dict(
+                flight="SA303",
+                scheduled=now - timedelta(minutes=20),
+                cancelled=False,
+                airport="JNB",
+            )
+        ],
+        "departures": [
+            dict(
+                flight="FA123",
+                scheduled=now + timedelta(minutes=10),
+                cancelled=False,
+                airport="DUR",
+            )
+        ],
+        "source": "test",
+        "updated": now.isoformat(),
+    }
+    with (
+        patch(f"{package}.feeds.fetch", return_value={"ac": []}),
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+        patch(f"{package}.cape_town", return_value=data) as fetch,
+        patch(f"{package}.operations") as paid,
+    ):
+        result = await entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        fetch.assert_not_called()
+        flow = await entries.options.async_init(entry.entry_id)
+        options = dict(
+            radius=40,
+            overhead=5,
+            radar_interval=60,
+            board_interval=30,
+            home=False,
+            use_fr24=False,
+            use_board=False,
+        )
+        error = await entries.options.async_configure(
+            flow["flow_id"], dict(options, timetable="calendar")
+        )
+        assert error["errors"]["flight_calendar"] == "missing_calendar"
+        await entries.options.async_configure(flow["flow_id"], dict(options, timetable="cape_town"))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        fetch.assert_called_once()
+        paid.assert_not_called()
+        assert hass.states.get("sensor.cpt_matched_flights").state == "0"
+        assert hass.states.get("sensor.cpt_estimated_average_delay").state == "unknown"
+        (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        triggered = []
+        removes = []
+
+        async def record(variables, context):
+            triggered.append(variables["trigger"])
+
+        for base in await device_trigger.async_get_triggers(hass, device.id):
+            kind = base["type"]
+            if kind not in {"late", "early"}:
+                continue
+            caps = await device_trigger.async_get_trigger_capabilities(hass, base)
+            fields = to_field_list(caps["extra_fields"], custom_serializer=custom_serializer)
+            assert {f["name"] for f in fields} == {
+                "movement",
+                "minutes",
+                "airline",
+                "registration",
+                "flight_number",
+            }
+            assert "Calculated arrival ETA" in str(fields)
+            opts = (
+                dict(movement="approaching", flight_number="SA303")
+                if kind == "late"
+                else dict(movement="departed", airline="SFR")
+            )
+            with pytest.raises(Invalid):
+                device_trigger.TRIGGER_SCHEMA(dict(base, minutes=0, **opts))
+            config = await device_platform.async_validate_trigger_config(
+                hass, dict(base, minutes=10, **opts)
+            )
+            removes.append(
+                await device_platform.async_attach_trigger(
+                    hass, config, record, {"trigger_data": {"id": kind, "idx": "0"}}
+                )
+            )
+        radar = entry.runtime_data["radar"]
+        arrival = dict(
+            id="abc",
+            flight="SAA303",
+            time=now.isoformat(),
+            time_source="calculated",
+            status="Approaching",
+        )
+        departure = dict(
+            id="def",
+            flight="SFR123",
+            time=now.isoformat(),
+            time_source="observed",
+            status="Departed",
+        )
+        for _ in range(2):
+            radar.async_set_updated_data(
+                {**radar.data, "movements": {"arrivals": [arrival], "departures": [departure]}}
+            )
+            await hass.async_block_till_done()
+        assert sorted((t["flight_number"], t["delay_min"]) for t in triggered) == [
+            ("FA123", -10),
+            ("SA303", 20),
+        ]
+        assert hass.states.get("sensor.cpt_matched_flights").state == "2"
+        assert hass.states.get("sensor.cpt_estimated_late_flights").state == "1"
+        assert float(hass.states.get("sensor.cpt_estimated_average_delay").state) == 10
+        for remove in removes:
+            remove()
+        assert await entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_local_calendar(hass):
+    """Read only the chosen calendar using HA's service response API."""
+    from datetime import UTC, datetime, timedelta
+
+    from homeassistant.core import SupportsResponse
+
+    async def events(call):
+        assert call.data["entity_id"] == "calendar.jnb_flights"
+        when = (datetime.now(UTC) + timedelta(minutes=90)).isoformat()
+        return {
+            "calendar.jnb_flights": {
+                "events": [
+                    {"summary": "DEP SA303 CPT", "start": when, "description": "private"},
+                    {"summary": "personal", "start": when},
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "calendar", "get_events", events, supports_response=SupportsResponse.ONLY
+    )
+    package = f"custom_components.{DOMAIN}"
+    with (
+        patch(f"{package}.feeds.fetch", return_value={"ac": []}),
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+        patch(f"{package}.cape_town") as public,
+    ):
+        entries = hass.config_entries
+        result = await entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FAOR"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        flow = await entries.options.async_init(entry.entry_id)
+        fields = to_field_list(flow["data_schema"], custom_serializer=custom_serializer)
+        assert "cape_town" not in str(fields)
+        await entries.options.async_configure(
+            flow["flow_id"],
+            dict(
+                home=False,
+                radius=40,
+                overhead=5,
+                radar_interval=60,
+                board_interval=30,
+                use_fr24=False,
+                use_board=False,
+                timetable="calendar",
+                flight_calendar="calendar.jnb_flights",
+            ),
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        public.assert_not_called()
+        state = hass.states.get("sensor.jnb_matched_flights")
+        assert state.attributes["departures"][0]["flight"] == "SA303"
+        assert "private" not in str(state) and "personal" not in str(state)
         assert await entries.async_unload(entry.entry_id)

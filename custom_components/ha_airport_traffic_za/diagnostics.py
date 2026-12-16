@@ -8,7 +8,9 @@ async def async_get_config_entry_diagnostics(hass, entry):
         "feeds": {
             name: {
                 "available": c.last_update_success,
-                "interval_seconds": c.update_interval.total_seconds(),
+                "interval_seconds": c.update_interval.total_seconds()
+                if c.update_interval
+                else None,
                 "error": type(c.last_exception).__name__ if not c.last_update_success else None,
             }
             for name, c in entry.runtime_data.items()

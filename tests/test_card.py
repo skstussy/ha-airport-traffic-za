@@ -266,6 +266,70 @@ def test_card(browser, width):
     check_layout()
     # No paid board or browser network dependencies in free mode.
     assert not errors
+    timing = {
+        "entity_id": "sensor.cpt_matched_flights",
+        "state": "3",
+        "attributes": dict(
+            airport_icao="FACT",
+            za_sensor="matched_flights",
+            source="www.capetown-airport.com",
+            updated="2026-12-16T12:30:00Z",
+            estimated_delay=7,
+            arrivals=[
+                dict(
+                    flight="SA327",
+                    airport="JNB",
+                    scheduled="2026-12-16T12:18:00Z",
+                    time="2026-12-16T12:39:00Z",
+                    delay_min=21,
+                    movement="approaching",
+                ),
+                dict(
+                    flight="BA59",
+                    airport="LHR",
+                    scheduled="2026-12-16T12:49:00Z",
+                    time="2026-12-16T12:44:00Z",
+                    delay_min=-5,
+                    movement="approaching",
+                ),
+                dict(
+                    flight="SA336",
+                    airport="JNB",
+                    scheduled="2026-12-16T12:31:00Z",
+                    time="2026-12-16T12:31:00Z",
+                    delay_min=0,
+                    movement="landed",
+                ),
+                dict(flight="4Z622", airport="GRJ", scheduled="2026-12-16T13:00:00Z"),
+                dict(
+                    flight="FA160", airport="DUR", scheduled="2026-12-16T13:20:00Z", cancelled=True
+                ),
+            ],
+            departures=[],
+        ),
+    }
+    state["states"][timing["entity_id"]] = timing
+    page.evaluate("h=>card.hass=h", state)
+    page.locator("[data-tab=arrivals]").click()
+    page.locator("[data-mode=timing]").click()
+    board_text = page.locator(".list").inner_text()
+    for label in [
+        "21 min late",
+        "5 min early",
+        "On time",
+        "14:18",
+        "14:39",
+        "Cancelled",
+        "Scheduled",
+    ]:
+        assert label in board_text
+    check_layout()
+    if __name__ == "__main__" and width == 960:
+        page.locator("airport-traffic-za").screenshot(path=ROOT / "docs" / "timetable.png")
+    timing["state"] = "unavailable"
+    page.evaluate("h=>card.hass=h", state)
+    assert "Timetable unavailable" in page.locator(".list").inner_text()
+    assert page.locator(".target").count() == 7
     state["states"]["sensor.cpt_en_route"] = paid_board()
     state["states"]["sensor.cpt_airborne"]["attributes"]["board_enabled"] = True
     page.evaluate("h=>card.hass=h", state)

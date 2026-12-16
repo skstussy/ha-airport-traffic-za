@@ -1,5 +1,7 @@
 """Native device triggers for the Home Assistant visual automation editor."""
 
+from datetime import UTC, datetime
+
 from homeassistant.components.device_automation import (
     DEVICE_TRIGGER_BASE_SCHEMA,
     InvalidDeviceAutomationConfig,
@@ -11,6 +13,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 
 from .const import AIRPORTS, DOMAIN
 from .flight_events import AIRLINES, FILTERS, MOVEMENTS, FlightEvents, match_key
+from .timing import ALERTS, STAGES, TimingAlerts
 
 try:
     import probatio as vol
@@ -21,6 +24,15 @@ except ImportError:  # Home Assistant before the Probatio migration
 def _validate(config):
     """Require exactly the identifier shown by the selected device trigger."""
     kind = config["type"]
+    if kind in ALERTS:
+        if config["movement"] not in STAGES or "minutes" not in config:
+            raise vol.Invalid("Choose a timing event and a threshold")
+        for key in FILTERS:
+            if config.get(key) and not match_key(key, config[key]):
+                raise vol.Invalid(f"Enter a valid {key.replace('_', ' ')}")
+        return config
+    if "minutes" in config:
+        raise vol.Invalid("Thresholds apply only to early and late flights")
     if set(FILTERS).intersection(config) != {kind} or not match_key(kind, config[kind]):
         raise vol.Invalid(f"Enter a valid {kind.replace('_', ' ')}")
     return config
@@ -29,7 +41,8 @@ def _validate(config):
 TRIGGER_SCHEMA = vol.All(
     DEVICE_TRIGGER_BASE_SCHEMA.extend(
         {
-            vol.Required("type"): vol.In(FILTERS),
+            vol.Required("type"): vol.In((*FILTERS, *ALERTS)),
+            vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=180)),
             vol.Required("movement", default="detected"): vol.In(MOVEMENTS),
             **{vol.Optional(key): str for key in FILTERS},
         }
@@ -48,20 +61,16 @@ def _airport(hass, device_id):
 
 
 async def async_get_triggers(hass, device_id):
-    """Offer three named triggers on each configured airport device."""
+    """Offer movement and timing triggers on each configured airport device."""
     if not _airport(hass, device_id):
         return []
     return [
         {"platform": "device", "domain": DOMAIN, "device_id": device_id, "type": kind}
-        for kind in FILTERS
+        for kind in (*FILTERS, *ALERTS)
     ]
 
 
-async def async_get_trigger_capabilities(hass, config):
-    """Let HA render a movement dropdown and one identifier field."""
-    kind = config["type"]
-    if kind not in FILTERS:
-        raise InvalidDeviceAutomationConfig("Unknown aircraft filter")
+def _field(kind):
     field = selector.TextSelector()
     if kind == "airline":
         field = selector.SelectSelector(
@@ -74,10 +83,32 @@ async def async_get_trigger_capabilities(hass, config):
                 mode=selector.SelectSelectorMode.DROPDOWN,
             )
         )
+    return field
+
+
+async def async_get_trigger_capabilities(hass, config):
+    """Render native selectors with no templates or YAML."""
+    kind = config["type"]
+    if kind in ALERTS:
+        return {
+            "extra_fields": vol.Schema(
+                {
+                    vol.Required("movement", default="approaching"): vol.In(STAGES),
+                    vol.Required("minutes", default=15): selector.NumberSelector(
+                        selector.NumberSelectorConfig(
+                            min=1, max=180, step=1, mode=selector.NumberSelectorMode.BOX
+                        )
+                    ),
+                    **{vol.Optional(key): _field(key) for key in FILTERS},
+                }
+            )
+        }
+    if kind not in FILTERS:
+        raise InvalidDeviceAutomationConfig("Unknown aircraft filter")
     return {
         "extra_fields": vol.Schema(
             {
-                vol.Required(kind): field,
+                vol.Required(kind): _field(kind),
                 vol.Required("movement", default="detected"): vol.In(MOVEMENTS),
             }
         )
@@ -86,6 +117,10 @@ async def async_get_trigger_capabilities(hass, config):
 
 def _signal(icao, movement, kind, value):
     return f"{DOMAIN}:{icao}:{movement}:{kind}:{value}"
+
+
+def timing_signal(icao):
+    return f"{DOMAIN}:{icao}:timing"
 
 
 @callback
@@ -113,7 +148,6 @@ async def async_attach_trigger(hass, config, action, trigger_info):
         raise InvalidDeviceAutomationConfig("Airport device unavailable")
     movement = config["movement"]
     kind = config["type"]
-    value = match_key(kind, config[kind])
     job = HassJob(action, f"{DOMAIN} {kind} {movement}")
 
     @callback
@@ -135,6 +169,35 @@ async def async_attach_trigger(hass, config, action, trigger_info):
             else row.get("calculated_eta"),
             "description": f"{AIRPORTS[icao].iata} · {flight} · {MOVEMENTS[movement]}",
         }
+        if kind in ALERTS:
+            payload.update(
+                flight_number=row["flight"],
+                scheduled=row["scheduled"],
+                delay_min=row["delay_min"],
+                time_source=row["time_source"],
+                time=row["time"],
+                description=f"{AIRPORTS[icao].iata} · {row['flight']} · {abs(row['delay_min'])} min {kind}",
+            )
         hass.async_run_hass_job(job, {"trigger": payload}, Context())
 
+    if kind in ALERTS:
+        watcher = TimingAlerts(
+            {**config, "filters": {k: match_key(k, config.get(k, "")) for k in FILTERS}}
+        )
+
+        @callback
+        def check(data, initial=False):
+            for row in watcher.update(data, datetime.now(UTC)):
+                if not initial:
+                    matched(row)
+
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if (
+                entry.data["airport"] == icao
+                and (timing := (getattr(entry, "runtime_data", None) or {}).get("timing"))
+                and timing.data
+            ):
+                check(timing.data, True)
+        return async_dispatcher_connect(hass, timing_signal(icao), check)
+    value = match_key(kind, config[kind])
     return async_dispatcher_connect(hass, _signal(icao, movement, kind, value), matched)
