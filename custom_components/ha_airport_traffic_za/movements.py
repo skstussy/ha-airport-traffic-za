@@ -45,12 +45,14 @@ class Observation:
     altitude: float | None
     ground: bool
     approaching: bool
+    identity: tuple[str, str | None, str | None]
 
 
 def _row(p: Record, distance: float, status: str, when: datetime) -> Record:
     return {
         "id": p["id"],
         "flight": p["callsign"],
+        "flight_number": p.get("flight_number"),
         "registration": p["registration"],
         "aircraft_type": p["aircraft_type"],
         "airport_distance_km": round(distance, 1),
@@ -117,6 +119,14 @@ class MovementTracker:
             prev = self.previous.get(ident)
             if prev and when < prev.time:
                 continue
+            # A ground message can lose the callsign just as a flight touches down.
+            if prev and prev.approaching and p["ground"] and distance <= 4:
+                callsign, registration, number = prev.identity
+                if p["callsign"] in (ident, p["registration"]):
+                    p["callsign"] = callsign
+                p["registration"] = p["registration"] or registration
+                p["flight_number"] = p.get("flight_number") or number
+            identity = (p["callsign"], p["registration"], p.get("flight_number"))
             if p["ground"]:
                 if (
                     distance <= 4
@@ -128,7 +138,9 @@ class MovementTracker:
                     self.landings[ident] = _row(p, distance, "Landed", when)
                 if distance <= 4:
                     p["movement"] = "Taxiing" if (p["speed_kt"] or 0) > 3 else "On ground"
-                self.previous[ident] = Observation(when, distance, None, distance <= 4, False)
+                self.previous[ident] = Observation(
+                    when, distance, None, distance <= 4, False, identity
+                )
                 continue
 
             alt = p["altitude_ft"]
@@ -192,7 +204,9 @@ class MovementTracker:
                 elif ident in self.departures and vertical > 0:
                     p["movement"] = "Climbing"
 
-            self.previous[ident] = Observation(when, distance, alt, False, approaching_now)
+            self.previous[ident] = Observation(
+                when, distance, alt, False, approaching_now, identity
+            )
 
         approaching.sort(key=lambda r: r["time"])
         landed = sorted(self.landings.values(), key=lambda r: r["time"], reverse=True)

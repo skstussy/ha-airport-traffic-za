@@ -30,7 +30,7 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             params=params,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "HA-Airport-Traffic-ZA/0.4.1 (+https://github.com/skstussy/ha-airport-traffic-za)",
+                "User-Agent": "HA-Airport-Traffic-ZA/0.5.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
                 **(headers or {}),
             },
             timeout=ClientTimeout(total=15),
@@ -112,6 +112,7 @@ def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list
             "id": ident,
             "observed": (now - timedelta(seconds=max(0, age or 0))).isoformat(),
             "callsign": label(r.get("callsign"), r.get("flight"), reg, ident),
+            "flight_number": label(r.get("flight")) if fr24 else None,
             "registration": reg,
             "aircraft_type": label(r.get("type" if fr24 else "t")),
             "latitude": lat,

@@ -6,10 +6,16 @@ import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
 
+from homeassistant.components.device_automation import (
+    DeviceAutomationType,
+    async_get_device_automations,
+)
+from homeassistant.components.device_automation import trigger as device_platform
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.config_validation import custom_serializer
-from probatio import to_field_list
+from probatio import Invalid, to_field_list
 
 from custom_components.ha_airport_traffic_za.const import DOMAIN
 from custom_components.ha_airport_traffic_za.feeds import FeedError
@@ -124,3 +130,94 @@ async def test_airport(hass):
         assert await entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.state == ConfigEntryState.NOT_LOADED
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_visual_flight_triggers(hass):
+    """Discover, serialize, validate, attach and remove real device triggers."""
+    from custom_components.ha_airport_traffic_za import device_trigger
+
+    package = f"custom_components.{DOMAIN}"
+    with (
+        patch(f"{package}.feeds.fetch", return_value={"ac": []}) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        entries = hass.config_entries
+        result = await entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        radar = entry.runtime_data["radar"]
+        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "FACT")})
+        offered = await async_get_device_automations(
+            hass, DeviceAutomationType.TRIGGER, [device.id]
+        )
+        triggers = {t["type"]: t for t in offered[device.id] if t["domain"] == DOMAIN}
+        assert set(triggers) == {"flight_number", "airline", "registration"}
+        assert await device_trigger.async_get_triggers(hass, "missing") == []
+        calls = []
+        removes = []
+
+        async def record(variables, context):
+            calls.append(variables["trigger"])
+
+        for kind, value in [
+            ("airline", "SAA"),
+            ("flight_number", "SA327"),
+            ("registration", "zs-abc"),
+        ]:
+            base = triggers[kind]
+            capabilities = await device_trigger.async_get_trigger_capabilities(hass, base)
+            fields = to_field_list(
+                capabilities["extra_fields"], custom_serializer=custom_serializer
+            )
+            assert {f["name"] for f in fields} == {kind, "movement"}
+            if kind == "airline":
+                assert "FlySafair" in str(fields)
+            assert "Landing detected" in str(fields)
+            with pytest.raises(Invalid):
+                device_trigger.TRIGGER_SCHEMA({**base, kind: " "})
+            config = await device_platform.async_validate_trigger_config(
+                hass, {**base, kind: value, "movement": "approaching"}
+            )
+            remove = await device_platform.async_attach_trigger(
+                hass, config, record, {"trigger_data": {"id": kind, "idx": "0"}}
+            )
+            removes.append(remove)
+
+        free.return_value = {
+            "ac": [
+                dict(
+                    hex="ac1",
+                    flight="SAA327",
+                    r="ZS-ABC",
+                    lat=-33.90,
+                    lon=18.59,
+                    alt_baro=1650,
+                    track=166,
+                    gs=152,
+                    baro_rate=-650,
+                )
+            ]
+        }
+        await radar.async_refresh()
+        await hass.async_block_till_done()
+        assert {c["id"] for c in calls} == set(triggers)
+        assert all(
+            c["device_id"] == device.id and c["flight"] == "SAA327" and c["calculated_eta"]
+            for c in calls
+        )
+        free.side_effect = FeedError("Transient outage")
+        await radar.async_refresh()
+        free.side_effect = None
+        await radar.async_refresh()
+        await hass.async_block_till_done()
+        assert len(calls) == 3
+        for remove in removes:
+            remove()
+        free.return_value["ac"][0]["hex"] = "ac2"
+        await radar.async_refresh()
+        await hass.async_block_till_done()
+        assert len(calls) == 3
+        assert await entries.async_unload(entry.entry_id)

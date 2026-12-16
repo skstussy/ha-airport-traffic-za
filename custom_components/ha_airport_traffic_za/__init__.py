@@ -28,7 +28,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.4.1")
+    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.5.0")
     return True
 
 
@@ -41,6 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     from .config_flow import centre_for
+    from .device_trigger import async_watch_radar
 
     icao = entry.data["airport"]
     options = entry.options
@@ -91,6 +92,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
     await asyncio.gather(*(c.async_refresh() for c in entry.runtime_data.values()))
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    async_watch_radar(hass, entry)
     return True
 
 
