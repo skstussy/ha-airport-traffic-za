@@ -46,10 +46,28 @@ AIRPORTS = {
 }
 
 
+ACSA_PAGES = {
+    "FACT": "cape-town-international-airport",
+    "FAOR": "or-tambo-international-airport",
+    "FALE": "king-shaka-international-airport",
+    "FABL": "bram-fischer-international-airport",
+    "FAPE": "Chief-Dawid-Stuurman-international-airport",
+    "FAUP": "upington-international-airport",
+    "FAEL": "King-Phalo-airport",
+    "FAGG": "george-airport",
+    "FAKM": "kimberley-airport",
+}
+
+
 def links(icao: str) -> dict[str, str]:
     """Public boards can show additional provider-specific information."""
     path = "723/cape-town-international-airport" if icao == "FACT" else AIRPORTS[icao].iata.lower()
-    return {
+    result = {
         "flightradar24": f"https://www.flightradar24.com/data/airports/{path}",
         "flightaware": f"https://www.flightaware.com/live/airport/{icao}",
     }
+    if slug := ACSA_PAGES.get(icao):
+        result["acsa"] = (
+            f"https://www.airports.co.za/airports/{slug}/the-airport/flight-information"
+        )
+    return result

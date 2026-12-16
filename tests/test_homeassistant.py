@@ -21,14 +21,32 @@ async def test_airport(hass):
     package = f"custom_components.{DOMAIN}"
     with (
         patch(
-            f"{package}.radar",
+            f"{package}.feeds.fetch",
             return_value={
-                "airborne": 2,
-                "on_ground": 1,
-                "overhead": 0,
-                "traffic": {"aircraft": []},
+                "ac": [
+                    {
+                        "hex": "abc",
+                        "flight": "TEST1",
+                        "lat": -33.90,
+                        "lon": 18.59,
+                        "track": 166,
+                        "alt_baro": 1650,
+                        "gs": 152,
+                        "baro_rate": -650,
+                    },
+                    {
+                        "hex": "def",
+                        "flight": "TEST2",
+                        "lat": -34.04,
+                        "lon": 18.62,
+                        "track": 166,
+                        "alt_baro": 2300,
+                        "gs": 170,
+                        "baro_rate": 1070,
+                    },
+                ]
             },
-        ),
+        ) as free,
         patch(f"{package}.weather", side_effect=FeedError("No METAR")),
         patch(f"{package}.operations", return_value={"inbound": 3, "board": {}}) as board,
     ):
@@ -39,6 +57,13 @@ async def test_airport(hass):
         entry = result["result"]
         assert entry.state == ConfigEntryState.LOADED
         assert hass.states.get("sensor.cpt_airborne").state == "2"
+        assert hass.states.get("sensor.cpt_live_arrivals").state == "1"
+        assert hass.states.get("sensor.cpt_live_departures").state == "1"
+        eta = hass.states.get("sensor.cpt_calculated_eta")
+        assert eta.attributes["flight"] == "TEST1"
+        assert eta.state == eta.attributes["time"]
+        free.assert_called_once()
+        assert free.call_args.args[1].startswith("https://api.adsb.lol/")
         assert hass.states.get("sensor.cpt_temperature").state == "unavailable"
         board.assert_not_called()
         duplicate = await entries.flow.async_init(

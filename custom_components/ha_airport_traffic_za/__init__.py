@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from .const import DOMAIN
 from .feeds import FeedError, operations, radar, weather
+from .movements import MovementTracker
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -27,7 +28,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js")
+    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.2.0")
     return True
 
 
@@ -58,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 options.get("radius", 40),
                 options.get("overhead", 5),
                 token,
+                MovementTracker(icao),
             ),
         ),
         "weather": (600, partial(weather, session, icao)),

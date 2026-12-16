@@ -44,6 +44,22 @@ def snapshot():
             "attributes": {"airport_icao": "FACT", "za_sensor": name, **kw},
         }
 
+    eta = "2026-12-16T12:39:00Z"
+    traffic[0].update(calculated_eta=eta, movement="Approaching")
+
+    def movement(idx, status, when):
+        p = traffic[idx]
+        return dict(
+            id=p["id"],
+            flight=p["callsign"],
+            registration=p["registration"],
+            aircraft_type=p["aircraft_type"],
+            airport_distance_km=p["distance_km"],
+            status=status,
+            time=when,
+            time_source="calculated" if status == "Approaching" else "observed",
+        )
+
     states = [
         sensor(
             "airborne",
@@ -52,6 +68,7 @@ def snapshot():
             centre=[-33.97403, 18.60433],
             airport_position=[-33.97403, 18.60433],
             iata="CPT",
+            acsa="https://www.airports.co.za/airports/cape-town-international-airport/the-airport/flight-information",
             airport="Cape Town International",
             radius_km=40,
             overhead_km=5,
@@ -68,8 +85,26 @@ def snapshot():
             observed="2026-12-16T12:00:00Z",
         ),
         sensor(
-            "inbound",
-            1,
+            "live_arrivals",
+            2,
+            arrivals=[
+                movement(0, "Approaching", eta),
+                movement(4, "Approaching", "2026-12-16T12:44:00Z"),
+                movement(6, "Landed", "2026-12-16T12:31:00Z"),
+            ],
+        ),
+        sensor("live_departures", 1, departures=[movement(3, "Departed", "2026-12-16T12:29:00Z")]),
+    ]
+    return {"states": {s["entity_id"]: s for s in states}}
+
+
+def paid_board():
+    return {
+        "entity_id": "sensor.cpt_en_route",
+        "state": "1",
+        "attributes": dict(
+            airport_icao="FACT",
+            za_sensor="inbound",
             average_delay=7,
             updated="2026-12-16T12:30:00Z",
             arrivals=[
@@ -83,8 +118,7 @@ def snapshot():
             ],
             departures=[],
         ),
-    ]
-    return {"states": {s["entity_id"]: s for s in states}}
+    }
 
 
 @pytest.fixture(scope="module")
@@ -138,6 +172,29 @@ def test_card(browser, width):
     assert page.locator(".target").count() < 7
     page.get_by_label("Zoom out").click()
     page.locator("[data-tab=arrivals]").click()
+    assert "14:39" in page.locator(".list").inner_text()
+    assert "Calc. ETA" in page.locator(".list").inner_text()
+    assert "Landed" in page.locator(".list").inner_text()
+    assert (
+        page.get_by_text("ACSA flights")
+        .get_attribute("href")
+        .startswith("https://www.airports.co.za/")
+    )
+    assert not page.locator(".modes").count()
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    if __name__ == "__main__" and width == 960:
+        page.locator("airport-traffic-za").screenshot(path=ROOT / "docs" / "arrivals.png")
+    page.locator(".movement").first.click()
+    assert "SAA327" in page.locator(".details").inner_text()
+    page.locator("[data-tab=departures]").click()
+    assert "Departed" in page.locator(".list").inner_text()
+    assert "14:29" in page.locator(".list").inner_text()
+    assert "Observed" in page.locator(".list").inner_text()
+    state["states"]["sensor.cpt_en_route"] = paid_board()
+    state["states"]["sensor.cpt_airborne"]["attributes"]["board_enabled"] = True
+    page.evaluate("h=>card.hass=h", state)
+    page.locator("[data-tab=arrivals]").click()
+    page.locator("[data-mode=schedule]").click()
     assert "14:41" in page.locator(".list").inner_text()
     page.locator("[data-tab=departures]").click()
     assert "No scheduled" in page.locator(".list").inner_text()
@@ -155,6 +212,9 @@ def test_card(browser, width):
     page.evaluate("h=>card.hass=h", state)
     assert page.locator(".target").count() == 0
     assert "OFFLINE" in page.locator("header").inner_text()
+    page.locator("[data-tab=arrivals]").click()
+    page.locator("[data-mode=live]").click()
+    assert "14:39" not in page.locator(".list").inner_text()
     assert not errors
     page.close()
 

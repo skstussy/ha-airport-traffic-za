@@ -1,0 +1,212 @@
+"""Infer local airport movements from successive observations. No external calls."""
+
+import math
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from .const import AIRPORTS
+from .feeds import Record, offset
+
+# Airport elevation (ft) and true runway headings in either direction, from
+# OurAirports airports.csv and runways.csv. Hoedspruit lacks heading data.
+FIELDS = {
+    "FABL": (4457, (360, 102)),
+    "FACT": (151, (346, 136)),
+    "FAEL": (435, (37, 82)),
+    "FAGG": (648, (89,)),
+    "FAHT": (1801, ()),
+    "FAKM": (3950, (359, 80)),
+    "FAKN": (2829, (34,)),
+    "FALA": (4517, (57,)),
+    "FALE": (295, (37,)),
+    "FAMG": (495, (22,)),
+    "FAMM": (4181, (23,)),
+    "FAMU": (400, (157,)),
+    "FAOR": (5558, (14,)),
+    "FAPE": (226, (58, 146)),
+    "FAPH": (1432, (354,)),
+    "FAPM": (2423, (142,)),
+    "FAPP": (4076, (359, 38)),
+    "FARB": (109, (34,)),
+    "FASS": (3848, (153,)),
+    "FASZ": (1020, (156,)),
+    "FAUP": (2782, (350, 59, 153)),
+    "FAUT": (2400, (69, 113)),
+}
+
+HISTORY = timedelta(minutes=20)
+MAX_GAP = timedelta(minutes=3)
+
+
+@dataclass(frozen=True)
+class Observation:
+    time: datetime
+    distance: float
+    altitude: float | None
+    ground: bool
+    approaching: bool
+
+
+def _row(p: Record, distance: float, status: str, when: datetime) -> Record:
+    return {
+        "id": p["id"],
+        "flight": p["callsign"],
+        "registration": p["registration"],
+        "aircraft_type": p["aircraft_type"],
+        "airport_distance_km": round(distance, 1),
+        "status": status,
+        "time": when.isoformat(),
+        "time_source": "calculated" if status == "Approaching" else "observed",
+    }
+
+
+def _eta(
+    now: datetime,
+    observed: datetime,
+    distance: float,
+    closure: float,
+    height: float,
+    vertical: float,
+) -> datetime:
+    """Approximate time to the field. Blend horizontal and vertical estimates.
+
+    Closure is in knots, vertical rate in feet/min. Limit the weight of short
+    descent bursts. Allow for slowing toward the field on longer approaches.
+    """
+    minutes = distance * 60 / (1.852 * closure)
+    if closure > 155:
+        minutes *= min(1.35, 1 + (closure - 155) / 400)
+    if vertical <= -150 and height > 0:
+        descent = height / -vertical
+        minutes = 0.7 * minutes + 0.3 * min(1.6 * minutes, max(0.7 * minutes, descent))
+    return max(now + timedelta(seconds=10), observed + timedelta(minutes=minutes)).replace(
+        microsecond=0
+    )
+
+
+class MovementTracker:
+    """One per entry. Keep short-lived tracks and deduplicated events in memory."""
+
+    def __init__(self, icao: str):
+        airport = AIRPORTS[icao]
+        self.centre = (airport.lat, airport.lon)
+        self.elevation, self.headings = FIELDS[icao]
+        self.previous: dict[str, Observation] = {}
+        self.last_approach: dict[str, datetime] = {}
+        self.landings: dict[str, Record] = {}
+        self.departures: dict[str, Record] = {}
+
+    def update(self, planes: list[Record], now: datetime) -> Record:
+        """Infer approaches and new departures. Signal loss never means landed."""
+        self.previous = {k: v for k, v in self.previous.items() if now - v.time <= MAX_GAP}
+        self.last_approach = {k: t for k, t in self.last_approach.items() if now - t <= MAX_GAP}
+        for events in (self.landings, self.departures):
+            for key in list(events):
+                if now - datetime.fromisoformat(events[key]["time"]) >= HISTORY:
+                    del events[key]
+        approaching = []
+        for p in planes:
+            when = datetime.fromisoformat(p["observed"])
+            if now - when > timedelta(seconds=90):
+                continue
+            east, north = offset(p["latitude"], p["longitude"], self.centre)
+            distance = math.hypot(east, north)
+            if distance > 40:
+                continue
+            ident = p["id"]
+            prev = self.previous.get(ident)
+            if prev and when < prev.time:
+                continue
+            if p["ground"]:
+                if (
+                    distance <= 4
+                    and prev
+                    and prev.approaching
+                    and prev.distance <= 16
+                    and when > prev.time
+                ):
+                    self.landings[ident] = _row(p, distance, "Landed", when)
+                if distance <= 4:
+                    p["movement"] = "Taxiing" if (p["speed_kt"] or 0) > 3 else "On ground"
+                self.previous[ident] = Observation(when, distance, None, distance <= 4, False)
+                continue
+
+            alt = p["altitude_ft"]
+            if alt is None:
+                continue
+            height = alt - self.elevation
+            speed = p["speed_kt"]
+            heading = p["track"]
+            vertical = p["vertical_fpm"]
+            # A missing vertical velocity can be recovered from two fresh samples.
+            if vertical is None and prev and prev.altitude is not None:
+                dt = (when - prev.time).total_seconds()
+                if dt >= 10:
+                    vertical = (alt - prev.altitude) * 60 / dt
+            approaching_now = False
+            if (
+                speed is not None
+                and 35 <= speed <= 380
+                and heading is not None
+                and 0 <= heading <= 360
+                and vertical is not None
+                and -600 <= height <= 11000
+            ):
+                angle = math.radians(heading)
+                radial = (east * math.sin(angle) + north * math.cos(angle)) / max(distance, 0.01)
+                miss = abs(east * math.cos(angle) - north * math.sin(angle))
+                aligned = not self.headings or any(
+                    abs((heading - h + 90) % 180 - 90) <= 22 for h in self.headings
+                )
+                closing = -radial * speed
+                # Do not project level overflights or distant crossing traffic.
+                inbound = (
+                    radial < -0.70
+                    and closing >= 30
+                    and miss <= max(2.6, distance * 0.27)
+                    and height <= 1200 + distance * 265
+                    and vertical <= -130
+                    and (aligned or (prev and prev.distance > distance + 0.3 and distance > 8))
+                )
+                outbound = (
+                    prev and prev.ground and when > prev.time and distance <= 20 and vertical >= 120
+                )
+                initial_climb = (
+                    distance <= 14
+                    and radial > 0.65
+                    and miss <= 3
+                    and aligned
+                    and vertical >= 350
+                    and height <= 500 + distance * 450
+                    and ident not in self.last_approach
+                )
+                if inbound:
+                    self.last_approach[ident] = when
+                    eta = _eta(now, when, distance, closing, height, vertical)
+                    p.update(movement="Approaching", calculated_eta=eta.isoformat())
+                    approaching.append(_row(p, distance, "Approaching", eta))
+                    approaching_now = True
+                elif outbound or (initial_climb and ident not in self.landings):
+                    p["movement"] = "Climbing"
+                    self.departures.setdefault(ident, _row(p, distance, "Departed", when))
+                elif ident in self.departures and vertical > 0:
+                    p["movement"] = "Climbing"
+
+            self.previous[ident] = Observation(when, distance, alt, False, approaching_now)
+
+        approaching.sort(key=lambda r: r["time"])
+        landed = sorted(self.landings.values(), key=lambda r: r["time"], reverse=True)
+        departed = sorted(self.departures.values(), key=lambda r: r["time"], reverse=True)
+        return {
+            "live_arrivals": len(approaching),
+            "live_departures": len(departed),
+            "recent_landings": len(landed),
+            "calculated_eta": datetime.fromisoformat(approaching[0]["time"])
+            if approaching
+            else None,
+            "movements": {
+                "arrivals": approaching[:25] + landed[:15],
+                "departures": departed[:25],
+                "updated": now.isoformat(),
+            },
+        }

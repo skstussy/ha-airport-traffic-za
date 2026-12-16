@@ -1,12 +1,15 @@
 """Provider clients and normalisation, independent of Home Assistant."""
 
 import math
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from .const import AIRPORTS, links
+
+if TYPE_CHECKING:
+    from .movements import MovementTracker
 
 type Record = dict[str, Any]
 
@@ -27,7 +30,7 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             params=params,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "HA-Airport-Traffic-ZA/0.1 (+https://github.com/skstussy/ha-airport-traffic-za)",
+                "User-Agent": "HA-Airport-Traffic-ZA/0.2 (+https://github.com/skstussy/ha-airport-traffic-za)",
                 **(headers or {}),
             },
             timeout=ClientTimeout(total=15),
@@ -89,7 +92,7 @@ def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list
             continue
         lat, lon = number(r.get("lat")), number(r.get("lon"))
         ident = label(r.get("hex"), r.get("fr24_id"), r.get("reg"))
-        if lat is None or lon is None or not ident:
+        if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180 or not ident:
             continue
         x, y = offset(lat, lon, centre)
         distance = math.hypot(x, y)
@@ -99,7 +102,7 @@ def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list
             if reported
             else number(r.get("seen_pos", r.get("seen")))
         )
-        if distance > radius or (age is not None and age > 120):
+        if distance > radius or (age is not None and not -10 <= age <= 120):
             continue
         alt = r.get("alt" if fr24 else "alt_baro")
         # FR24 reports altitude zero on the ground. ADS-B uses the literal 'ground'.
@@ -107,6 +110,7 @@ def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list
         reg = label(r.get("reg"), r.get("r"))
         found[ident] = {
             "id": ident,
+            "observed": (now - timedelta(seconds=max(0, age or 0))).isoformat(),
             "callsign": label(r.get("callsign"), r.get("flight"), reg, ident),
             "registration": reg,
             "aircraft_type": label(r.get("type" if fr24 else "t")),
@@ -127,8 +131,12 @@ def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list
     return sorted(found.values(), key=lambda p: p["distance_km"])
 
 
-async def radar(session, icao, centre, radius, overhead, token):
+async def radar(
+    session, icao, centre, radius, overhead, token, tracker: "MovementTracker | None" = None
+):
     lat, lon = centre
+    apt = AIRPORTS[icao]
+    coverage = radius
     if token:
         dy = radius / 111
         dx = dy / math.cos(math.radians(abs(lat) + dy))
@@ -140,18 +148,30 @@ async def radar(session, icao, centre, radius, overhead, token):
             limit=100,
         )
     else:
+        # One free request covers the map and a separate, airport-centred 40 km circle.
+        # Never expand a metered request.
+        if tracker:
+            coverage = max(radius, math.hypot(*offset(apt.lat, apt.lon, centre)) + 40)
         result = await fetch(
             session,
-            f"https://api.adsb.lol/v2/point/{lat}/{lon}/{math.ceil(radius / 1.852)}",
+            f"https://api.adsb.lol/v2/point/{lat}/{lon}/{math.ceil(coverage / 1.852)}",
         )
     rows = result.get("data" if token else "ac") if isinstance(result, dict) else None
     if not isinstance(rows, list):
         raise FeedError("Unexpected radar response")
     now = datetime.now(UTC)
-    planes = aircraft(rows, centre, radius, bool(token), now)
+    snapshot = now
+    if not token and (stamp := number(result.get("now"))) is not None:
+        seconds = stamp / 1000 if stamp > 1e11 else stamp
+        if not -30 <= now.timestamp() - seconds <= 120:
+            raise FeedError("Radar snapshot is out of date")
+        snapshot = datetime.fromtimestamp(min(seconds, now.timestamp()), UTC)
+    all_planes = aircraft(rows, centre, coverage, bool(token), snapshot)
+    movements = tracker.update(all_planes, now) if tracker else {}
+    planes = [p for p in all_planes if p["distance_km"] <= radius]
     flying = [p for p in planes if not p["ground"] and p["altitude_ft"] is not None]
-    apt = AIRPORTS[icao]
     return {
+        **movements,
         "airborne": len(flying),
         "on_ground": sum(p["ground"] for p in planes),
         "overhead": sum(p["distance_km"] <= overhead for p in flying),

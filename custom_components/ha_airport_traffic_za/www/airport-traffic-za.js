@@ -137,12 +137,35 @@ function details(p) {
   return `<section class="details"><div><strong>${esc(p.callsign)}</strong><small>${esc(p.aircraft_type)} · ${route}</small></div>
   <div>${p.ground ? "Ground" : num(p.altitude_ft, " ft")}<small>Altitude</small></div>
   <div>${num(p.speed_kt, " kt")}<small>Speed</small></div>
-  <div>${esc(p.distance_km.toFixed(1))} km<small>Distance</small></div></section>`;
+  <div>${p.calculated_eta ? `<span class="mint">${clock(p.calculated_eta)}</span><small>Calc. ETA</small>` : `${esc(p.distance_km.toFixed(1))} km<small>${esc(p.movement || "Distance")}</small>`}</div></section>`;
+}
+
+function liveBoard(rows, tab, planes) {
+  if (!rows)
+    return "<p>Live movement sensor unavailable. Check the airport’s Live arrivals and Live departures sensors.</p>";
+  if (!rows.length)
+    return tab === "arrivals"
+      ? "<p>No approaching aircraft or recent landings detected.</p>"
+      : "<p>No departures detected in the last 20 minutes.</p>";
+  return rows
+    .map((r) => {
+      const eta = r.time_source === "calculated";
+      const active = planes.some((p) => p.id === r.id);
+      const tag = active ? "button" : "div";
+      const action = active
+        ? `data-id="${esc(r.id)}" title="Show aircraft on radar"`
+        : "";
+      return `<${tag} class="row movement" ${action}>
+      <div><b>${esc(r.flight)}</b><small>${esc(r.aircraft_type || r.registration)}</small></div>
+      <div class="${eta ? "mint" : ""}">${esc(r.status)}<small>${eta ? num(r.airport_distance_km, " km") : esc(r.registration)}</small></div>
+      <div><b>${clock(r.time)}</b><small>${eta ? "Calc. ETA" : "Observed"}</small></div>
+    </${tag}>`;
+    })
+    .join("");
 }
 
 function schedule(rows) {
-  if (!rows)
-    return "<p>Enable FlightAware AeroAPI under Configure to see this board.</p>";
+  if (!rows) return "<p>Schedule unavailable.</p>";
   if (!rows.length) return "<p>No scheduled flights returned.</p>";
   return rows
     .map(
@@ -174,14 +197,17 @@ class AirportTrafficZA extends HTMLElement {
       }
     });
     this.shadowRoot.addEventListener("click", (e) => {
-      const el = e.target.closest("[data-id],[data-tab],[data-zoom]");
+      const el = e.target.closest(
+        "[data-id],[data-tab],[data-zoom],[data-mode]",
+      );
       if (!el) return;
       if (el.dataset.id) {
         this.selected = el.dataset.id;
         this.tab = "traffic";
         const p = this.planes.find((p) => p.id === this.selected);
         if (p && p.distance_km > this.data.radius_km / this.zoom) this.zoom = 1;
-      } else if (el.dataset.tab) this.tab = el.dataset.tab;
+      } else if (el.dataset.mode) this.mode = el.dataset.mode;
+      else if (el.dataset.tab) this.tab = el.dataset.tab;
       else
         this.zoom = Math.max(
           1,
@@ -201,6 +227,7 @@ class AirportTrafficZA extends HTMLElement {
     this.config = config;
     this.zoom = 1;
     this.tab = "traffic";
+    this.mode = "live";
     this.trails = new Map();
     this.selected = null;
     this.last = [];
@@ -230,7 +257,9 @@ class AirportTrafficZA extends HTMLElement {
     }
     const weather = hass.states[this.siblings.temperature],
       board = hass.states[this.siblings.inbound];
-    const current = [radar, weather, board];
+    const arrivals = hass.states[this.siblings.live_arrivals],
+      departures = hass.states[this.siblings.live_departures];
+    const current = [radar, weather, board, arrivals, departures];
     if (current.every((v, i) => v === this.last[i]) && this.last.length) return;
     this.last = current;
     const attrs = radar?.attributes;
@@ -257,6 +286,17 @@ class AirportTrafficZA extends HTMLElement {
       this.data = attrs;
     } else this.trails.clear();
     this.planes = this.online ? attrs.aircraft : [];
+    this.movements = {
+      arrivals:
+        arrivals?.state === "unavailable"
+          ? undefined
+          : arrivals?.attributes.arrivals,
+      departures:
+        departures?.state === "unavailable"
+          ? undefined
+          : departures?.attributes.departures,
+    };
+    if (!this.data?.board_enabled) this.mode = "live";
     if (!this.planes.some((p) => p.id === this.selected))
       this.selected = (
         this.planes.find((p) => !p.ground) || this.planes[0]
@@ -270,6 +310,13 @@ class AirportTrafficZA extends HTMLElement {
       b = this.board;
     const current = this.planes.find((p) => p.id === this.selected);
     const traffic = this.tab === "traffic";
+    const live = this.mode === "live";
+    const next = this.movements.arrivals?.find(
+      (r) => r.time_source === "calculated",
+    );
+    const acsa = d.acsa?.startsWith("https://www.airports.co.za/airports/")
+      ? d.acsa
+      : null;
     const scroll = root.querySelector(".list")?.scrollTop || 0;
     const focus = root.activeElement;
     const range = d.radius_km / this.zoom;
@@ -315,7 +362,9 @@ class AirportTrafficZA extends HTMLElement {
             ).length)
           : "—",
       ],
-      ["Avg delay", num(b?.average_delay, " min")],
+      live
+        ? ["Calc. ETA", this.online && next ? clock(next.time) : "—"]
+        : ["Avg delay", num(b?.average_delay, " min")],
     ];
     root.innerHTML = `<style>${styles}</style><ha-card><div class="frame">
       <header><div class="code">${esc(d.iata || this.icao)}</div>
@@ -335,24 +384,29 @@ class AirportTrafficZA extends HTMLElement {
         </div>${details(current)}
       </div><aside>
         <nav>${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}</button>`).join("")}</nav>
+        ${!traffic && d.board_enabled ? `<div class="modes"><button data-mode="live" aria-pressed="${live}">Live radar</button><button data-mode="schedule" aria-pressed="${!live}">FlightAware</button></div>` : ""}
         <div class="list">${
           traffic
             ? rows ||
               `<p>${this.online ? "No aircraft reported in range." : "Radar unavailable."}</p>`
-            : this.last[2]?.state === "unavailable" || (d.board_enabled && !b)
-              ? "<p>FlightAware unavailable.</p>"
-              : schedule(b?.[this.tab])
+            : live
+              ? this.online
+                ? liveBoard(this.movements[this.tab], this.tab, this.planes)
+                : "<p>Radar unavailable.</p>"
+              : !b
+                ? "<p>FlightAware unavailable.</p>"
+                : schedule(b?.[this.tab])
         }</div>
-        ${!traffic && b ? `<small class="stamp">Board updated ${clock(b.updated)} SAST · FlightAware</small>` : ""}
+        ${!traffic && live ? `<small class="stamp">Radar estimates · SAST · 20 min history</small>` : !traffic && b ? `<small class="stamp">Board updated ${clock(b.updated)} SAST · FlightAware</small>` : ""}
       </aside></main>
       <footer><div title="${esc(w?.report)}">${w ? `<b>${num(w.temperature_c, " °C")}</b> · ${esc(w.category || w.sky)} &nbsp; Wind ${wind} ${num(w.speed_kt, " kt")} · ${clock(w.observed)}` : "METAR unavailable"}</div>
-      <div>${fr24 ? `<a target="_blank" rel="noopener noreferrer" href="https://www.flightradar24.com/data/airports/${encodeURI(fr24).replaceAll('"', "%22")}">Delay index ↗</a>` : ""}
+      <div>${acsa ? `<a target="_blank" rel="noopener noreferrer" href="${esc(acsa)}">ACSA flights ↗</a>` : ""}${fr24 ? `<a target="_blank" rel="noopener noreferrer" href="https://www.flightradar24.com/data/airports/${encodeURI(fr24).replaceAll('"', "%22")}">Delay index ↗</a>` : ""}
       <a target="_blank" rel="noopener noreferrer" href="https://www.flightaware.com/live/airport/${encodeURIComponent(this.icao)}">FlightAware ↗</a></div></footer>
       <small class="credit">${esc(d.attribution || "Radar offline")} · NOAA AWC · Natural Earth${d.truncated ? " · Partial coverage" : ""}</small>
     </div></ha-card>`;
     const list = root.querySelector(".list");
-    if (this.previousTab === this.tab) list.scrollTop = scroll;
-    this.previousTab = this.tab;
+    if (this.previousTab === this.tab + this.mode) list.scrollTop = scroll;
+    this.previousTab = this.tab + this.mode;
     if (focus) {
       const replacement = [...root.querySelectorAll("button,.target")].find(
         (el) =>
@@ -394,6 +448,12 @@ const styles = `
   .details {padding:14px 16px;justify-content:space-between;gap:6px;background:#102537}
   .details strong {color:#74f3d9;font-size:15px}
   aside {border-left:1px solid #253b4e;display:flex;flex-direction:column;min-height:0}
+  .movement>div:nth-child(2) {width:36%}
+  .movement>div:first-child {width:36%}
+  .movement>div:last-child {width:28%}
+  .modes {padding:8px 12px;display:flex;gap:6px}
+  .modes button {padding:6px 10px;border-radius:6px;font-size:12px}
+  .modes [aria-pressed=true] {color:#75f2d8;background:#163745}
   nav {border-bottom:1px solid #253b4e}
   button {appearance:none;color:inherit;cursor:pointer;border:0;background:transparent;font:inherit}
   button:hover {background:#153346}
@@ -413,7 +473,7 @@ const styles = `
   .amber {color:#ffbe71}
   footer {border-top:1px solid #284156;justify-content:space-between;gap:8px;padding:14px 18px 6px;color:#c5d9e8;font-size:13px;flex-wrap:wrap}
   a {color:#80dce2;text-decoration:none;margin-right:8px}
-  .credit,.stamp {padding:4px 18px 14px;font-size:11px;color:#8ba6bb}
+  .credit,.stamp {padding:8px 14px 12px;font-size:11px;color:#8ba6bb}
   p {color:#a5bbce;text-align:center;padding:18px}
   @container(max-width:710px){
     main {display:block}

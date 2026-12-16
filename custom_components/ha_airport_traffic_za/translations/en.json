@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Choose a South African airport",
-        "description": "Start with adsb.lol radar and NOAA airport weather. Use Configure after setup to adjust coverage or connect paid feeds.",
+        "description": "Free radar, live movements, calculated arrival times and weather. No API key required.",
         "data": {
           "airport": "Airport"
         }
@@ -18,15 +18,15 @@
     "step": {
       "init": {
         "title": "Radar and flight data",
-        "description": "Enabling Flightradar24 or FlightAware starts metered requests immediately. Check your plan first. Leave a key blank to retain it. Switching a provider off deletes its key.",
+        "description": "The live board and ETA estimates are free. Both switches below are optional metered alternatives. Leave them off for free operation. Switching a provider off removes its stored key. Leave a key blank to keep it.",
         "data": {
           "home": "Centre radar on Home Assistant",
           "radius": "Radar radius (km)",
           "overhead": "Overhead radius (km)",
           "radar_interval": "Radar refresh (seconds)",
-          "use_fr24": "Use Flightradar24 instead of adsb.lol",
+          "use_fr24": "Replace free radar with Flightradar24 (metered)",
           "fr24_token": "Flightradar24 API token",
-          "use_board": "Enable FlightAware flight board",
+          "use_board": "Add FlightAware schedules (metered)",
           "aeroapi_key": "FlightAware AeroAPI key",
           "board_interval": "Flight board refresh (minutes)"
         },
@@ -89,6 +89,18 @@
       },
       "delayed": {
         "name": "Delayed flights"
+      },
+      "live_arrivals": {
+        "name": "Live arrivals"
+      },
+      "live_departures": {
+        "name": "Live departures"
+      },
+      "recent_landings": {
+        "name": "Recent landings"
+      },
+      "calculated_eta": {
+        "name": "Calculated ETA"
       }
     }
   }

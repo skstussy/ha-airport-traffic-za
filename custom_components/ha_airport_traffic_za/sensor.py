@@ -35,6 +35,10 @@ SENSORS = {
         description("on_ground", "airplane-landing"),
         description("overhead", "radar"),
         description("nearest", "airplane-marker"),
+        description("live_arrivals", "airplane-landing"),
+        description("live_departures", "airplane-takeoff"),
+        description("recent_landings", "airplane-landing"),
+        description("calculated_eta", "airplane-clock", Class.TIMESTAMP),
     ],
     "weather": [
         description("temperature", "thermometer", Class.TEMPERATURE, UnitOfTemperature.CELSIUS),
@@ -115,6 +119,18 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
             )
         if key == "nearest":
             attrs.update(data.get("nearest") or {})
+        if key in {"live_arrivals", "live_departures", "calculated_eta", "recent_landings"}:
+            board = data.get("movements", {})
+            attrs["source"] = "radar"
+            attrs["updated"] = board.get("updated")
+            if key == "live_arrivals":
+                attrs["arrivals"] = board.get("arrivals", [])
+            if key == "live_departures":
+                attrs["departures"] = board.get("departures", [])
+            if key in {"recent_landings", "live_departures"}:
+                attrs["window_minutes"] = 20
+            if key == "calculated_eta" and data.get(key):
+                attrs.update(board["arrivals"][0])
         if key == "temperature":
             attrs.update(data.get("conditions", {}))
         if key == "inbound":

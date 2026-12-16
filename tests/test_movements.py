@@ -1,0 +1,138 @@
+"""Airport-relative, synthetic, time-controlled track replays."""
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from custom_components.ha_airport_traffic_za.const import ACSA_PAGES, AIRPORTS, links
+from custom_components.ha_airport_traffic_za.feeds import FeedError, aircraft, radar
+from custom_components.ha_airport_traffic_za.movements import FIELDS, MovementTracker
+
+T = datetime(2026, 12, 14, 21, 59, tzinfo=UTC)
+APPROACH = dict(
+    hex="abc",
+    flight="ZA01",
+    lat=-33.90,
+    lon=18.59,
+    alt_baro=1650,
+    track=166,
+    gs=150,
+    baro_rate=-680,
+)
+GROUND = dict(APPROACH, lat=-33.974, lon=18.604, alt_baro="ground", baro_rate=None, gs=7)
+CLIMB = dict(APPROACH, lat=-34.04, lon=18.62, baro_rate=1300, alt_baro=2200)
+
+
+def replay(tracker, sec, *rows):
+    now = T + timedelta(seconds=sec)
+    planes = aircraft(rows, tracker.centre, 80, False, now)
+    return tracker.update(planes, now)
+
+
+def test_coverage():
+    assert set(FIELDS) == set(AIRPORTS)
+    assert len(ACSA_PAGES) == 9
+    for code in AIRPORTS:
+        assert ("acsa" in links(code)) == (code in ACSA_PAGES)
+
+
+def test_arrival_eta_sorted_and_landing():
+    tracker = MovementTracker("FACT")
+    result = replay(tracker, 0, dict(APPROACH, lat=-33.84, hex="def"), APPROACH)
+    assert result["live_arrivals"] == 2
+    assert T + timedelta(minutes=1) < result["calculated_eta"] < T + timedelta(minutes=3)
+    first = result["movements"]["arrivals"][0]
+    assert first["flight"] == "ZA01"
+    assert first["time_source"] == "calculated"
+    assert first["time"] == result["calculated_eta"].isoformat()
+    landed = replay(tracker, 90, GROUND)
+    assert landed["recent_landings"] == 1 and landed["live_arrivals"] == 0
+    assert landed["calculated_eta"] is None
+    assert landed["movements"]["arrivals"][0]["status"] == "Landed"
+    assert replay(tracker, 180, GROUND)["movements"]["arrivals"] == landed["movements"]["arrivals"]
+    assert replay(tracker, 1290)["recent_landings"] == 0
+
+
+def test_no_landing_on_signal_loss_or_stale_transition():
+    tracker = MovementTracker("FACT")
+    replay(tracker, 0, APPROACH)
+    lost = replay(tracker, 60)
+    assert lost["recent_landings"] == 0 and lost["calculated_eta"] is None
+    assert replay(tracker, 200, GROUND)["recent_landings"] == 0
+
+
+def test_go_around_suppresses_departure():
+    tracker = MovementTracker("FACT")
+    replay(tracker, 0, APPROACH)
+    assert replay(tracker, 60, CLIMB)["live_departures"] == 0
+    assert replay(tracker, 120, dict(CLIMB, lat=-34.075))["live_departures"] == 0
+
+
+def test_departure_once_and_expiry():
+    tracker = MovementTracker("FACT")
+    assert replay(tracker, 0, GROUND)["live_departures"] == 0
+    d = replay(tracker, 60, CLIMB)
+    assert d["live_departures"] == 1 and d["live_arrivals"] == 0
+    event = d["movements"]["departures"][0]
+    assert event["time"] == (T + timedelta(seconds=60)).isoformat()
+    assert event["time_source"] == "observed"
+    assert replay(tracker, 120, CLIMB)["movements"]["departures"] == [event]
+    assert replay(tracker, 1260)["live_departures"] == 0
+    assert replay(MovementTracker("FACT"), 0, CLIMB)["live_departures"] == 1
+
+
+def test_high_altitude_airport():
+    p = dict(APPROACH, lat=-26.07, lon=28.26, track=194, alt_baro=7100)
+    assert replay(MovementTracker("FAOR"), 0, p)["live_arrivals"] == 1
+    assert replay(MovementTracker("FACT"), 0, dict(APPROACH, alt_baro=7100))["live_arrivals"] == 0
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"baro_rate": 0},
+        {"track": 89},
+        {"gs": None},
+        {"track": None},
+        {"seen_pos": 96},
+        {"baro_rate": None},
+        {"alt_baro": None},
+        {"alt_baro": 32000},
+        {"gs": 0},
+        {"lat": -33.52},
+        {"track": 346},
+        {"baro_rate": 1200},
+    ],
+)
+def test_false_positives(override):
+    result = replay(MovementTracker("FACT"), 0, {**APPROACH, **override})
+    assert result["calculated_eta"] is None
+    assert result["live_departures"] == result["live_arrivals"] == 0
+
+
+def test_vertical_rate_fallback():
+    t = MovementTracker("FACT")
+    replay(t, 0, dict(APPROACH, baro_rate=None, lat=-33.87, alt_baro=2250))
+    assert replay(t, 50, dict(APPROACH, baro_rate=None))["live_arrivals"] == 1
+
+
+async def test_home_centre_one_request():
+    free = AsyncMock(return_value={"ac": [APPROACH, dict(CLIMB, hex="def")]})
+    with patch("custom_components.ha_airport_traffic_za.feeds.fetch", free):
+        data = await radar(None, "FACT", (-33.7, 18.35), 5, 1, None, MovementTracker("FACT"))
+    free.assert_called_once()
+    assert free.call_args.args[1].startswith("https://api.adsb.lol/v2/point/")
+    assert len(free.call_args.args) == 2
+    assert data["airborne"] == data["overhead"] == 0
+    assert data["live_arrivals"] == data["live_departures"] == 1
+    assert data["traffic"]["aircraft"] == []
+
+
+async def test_stale_feed_not_reused():
+    with patch(
+        "custom_components.ha_airport_traffic_za.feeds.fetch",
+        return_value={"now": 1, "ac": [APPROACH]},
+    ):
+        with pytest.raises(FeedError, match="out of date"):
+            await radar(None, "FACT", (-33.97403, 18.60433), 40, 5, None, MovementTracker("FACT"))

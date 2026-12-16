@@ -25,6 +25,10 @@ Cape Town examples assume default entity names. Confirm your IDs in **Developer 
 | `sensor.cpt_on_ground` | Ground reports anywhere inside the radar circle |
 | `sensor.cpt_overhead` | Airborne reports inside the smaller circle at any altitude |
 | `sensor.cpt_nearest_aircraft` | Closest airborne callsign with position, altitude in feet, speed in knots, registration, type and distance |
+| `sensor.cpt_live_arrivals` | Likely approaches now. The `arrivals` attribute lists approaching flights and recent landings. |
+| `sensor.cpt_live_departures` | Departures detected in the last 20 minutes with the `departures` list |
+| `sensor.cpt_recent_landings` | Landings detected in the last 20 minutes |
+| `sensor.cpt_calculated_eta` | Earliest calculated arrival as a timestamp with a `flight` attribute. Unknown when no approach qualifies. |
 | Temperature, wind speed, wind gust, wind direction, pressure, flight category | METAR observations. A variable wind gives an unknown numeric direction. Gusts may be absent. |
 | En route | Airborne inbound count and two flight lists. Requires FlightAware. |
 | Next arrival, next departure | Earliest non-cancelled time on each board. Requires FlightAware. |
@@ -51,7 +55,29 @@ mode: single
 
 ## Flight board
 
-Enable **FlightAware** under Configure and enter an AeroAPI key with access to airport flights. A board update fetches one page of `/airports/{ICAO}/flights`. The integration keeps up to 15 upcoming arrivals and 15 upcoming departures from that page. Tap **Arrivals** or **Departures** for the next flights. Times use estimates when available and schedules otherwise. Gate times take priority over runway times within each group. The board can lag between polls. It is a sample, particularly at busy airports.
+### Free live movements
+
+The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Refresh every 30–60 seconds for best coverage. Longer intervals may skip an entire movement.
+
+| Label | How to read it |
+| --- | --- |
+| Approaching · Calc. ETA | A descending aircraft is heading toward the airport. The estimate combines speed toward the airport, distance and descent rate, with an allowance for slowing down. |
+| Landed · Observed | The receiver saw an approaching aircraft report ground status near the field. A lost signal alone never counts as a landing. |
+| Departed · Observed | The receiver saw an aircraft climb after a ground report, or a nearby initial climb away from the field along a runway direction. The time is the first qualifying observation. |
+
+The detector uses local elevation and true runway headings from [OurAirports](https://ourairports.com/data/). Where heading data is missing it uses the flight path relative to the field. Track changes, nearby airports, missing ground coverage and gaps in reports can all cause errors. The ETA estimates arrival near the airport. It cannot include holding instructions or taxi time. Only aircraft that still appear on the map can be selected from the board.
+
+History is held in memory for 20 minutes and clears when the entry reloads or Home Assistant restarts. The lists show up to 25 approaches, 15 recent landings and 25 recent departures. Each row includes a UTC `time` and a `time_source` of `calculated` or `observed`. Home Assistant displays timestamp sensors in the viewer’s time zone. The card uses South African time.
+
+### Official airport information
+
+**ACSA flights** opens the selected airport’s live search at CPT, JNB, DUR, BFN, PLZ, UTN, ELS, GRJ and KIM. For example, the [Cape Town flight board](https://www.airports.co.za/airports/cape-town-international-airport/the-airport/flight-information) provides scheduled and updated flight details. ACSA’s [website terms](https://www.airports.co.za/globals/terms-and-conditions) restrict reuse in other works. The integration links directly to the site and does not copy or poll its board.
+
+### Optional schedules
+
+The following options can incur charges. To use the free live board, keep both provider switches off. If you use Flightradar24 as the radar source, movement detection only sees the configured map area to avoid increasing metered usage.
+
+Enable **FlightAware** under Configure and enter an AeroAPI key with access to airport flights. A board update fetches one page of `/airports/{ICAO}/flights`. The integration keeps up to 15 upcoming arrivals and 15 upcoming departures from that page. Open either tab and select **FlightAware** for upcoming flights. Choose **Live radar** to return to the movement estimates. Times use estimates when available and schedules otherwise. Gate times take priority over runway times within each group. The board can lag between polls. It is a sample, particularly at busy airports.
 
 En route means the provider reported takeoff but has yet to report landing. Ground counts come from the radar feed independently. For delay calculations, each non-cancelled flight must have both a scheduled and an estimated time for the same event. Early flights contribute zero minutes. No comparable times gives an unknown average. **Delay index** opens Flightradar24’s own airport page.
 
