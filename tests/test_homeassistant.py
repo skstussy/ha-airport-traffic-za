@@ -346,6 +346,9 @@ async def test_schedule_options_and_alerts(hass):
             ("SA303", 20),
         ]
         assert hass.states.get("sensor.cpt_matched_flights").state == "2"
+        assert {t["origin"] for t in triggered} == {"CPT", "JNB"}
+        assert {t["destination"] for t in triggered} == {"CPT", "DUR"}
+        assert all(t["duration_min"] and t["distance_km"] for t in triggered)
         assert hass.states.get("sensor.cpt_estimated_late_flights").state == "1"
         assert float(hass.states.get("sensor.cpt_estimated_average_delay").state) == 10
         for remove in removes:

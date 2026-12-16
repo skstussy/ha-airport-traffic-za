@@ -20,9 +20,17 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.6.0
+## What’s new in 0.7.0
 
-**See which flights are early or late without an API key.** Under **Devices & services → HA Airport Traffic ZA → Configure → Free schedule source**, choose **Cape Town public timetable (free)** for CPT or a dedicated **Home Assistant calendar** for any of the 22 airports. The source starts off. Leave the metered switches off for free operation.
+**See where a flight is going and how long the trip takes.** In **Timetable**, tap a flight to expand its route, full airport names, duration, direct distance and source status. For aircraft currently in range, check the live details and tap **Show on radar**. The bundled lookup covers 192 airports and 31 airlines. Logos and flags load locally.
+
+**Duration** is the published gate-to-gate time. **Est. duration** is a rough local estimate for a known route. Neither affects the radar ETA or delay alerts. [How flight details work](docs/guide.md#flight-details-and-duration)
+
+![Example of an expanded flight between Johannesburg and Cape Town with aircraft details and a Show on radar button](docs/route.png)
+
+## Free timetable and delay alerts
+
+**See which flights are early or late without an API key.** Under **Devices & services → HA Airport Traffic ZA → Configure → Free schedule source**, choose **Cape Town public timetable (free)** for CPT or a dedicated **Home Assistant calendar** for any of the 22 airports. New installations start with the timetable off. Your existing choice survives upgrades. Leave the metered switches off for free operation.
 
 Open **Arrivals** or **Departures → Timetable**. Each matched flight shows its scheduled time and either the calculated arrival ETA or a detected movement. The difference is an estimate because aircraft can spend time taxiing between a runway and a gate. A missing radar signal never counts as a delay.
 
@@ -100,6 +108,8 @@ If the integration has been useful, you can support development here.
 Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway headings from [OurAirports](https://ourairports.com/data/).
 
 The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
+
+Airport and city names and coordinates come from [OurAirports](https://ourairports.com/data/). Country flags are from [country-flag-icons](https://github.com/catamphetamine/country-flag-icons) under its [MIT licence](custom_components/ha_airport_traffic_za/www/routes/LICENSE-flags.txt). Airline marks come from the [airlines-logos-dataset](https://github.com/imgmongelli/airlines-logos-dataset). The marks belong to their respective owners and are displayed for carrier identification. No airline endorsement is implied.
 
 Relief uses [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) accessed on 16 December 2026. Global GMTED2010 and SRTM elevation data courtesy of the U.S. Geological Survey. Global ETOPO1 data from NOAA. [Terrain attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 

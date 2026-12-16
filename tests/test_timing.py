@@ -24,7 +24,15 @@ PAGE = (
 
 def test_parse_page():
     assert parse_page(PAGE, "arrivals", BLOCK) == [
-        dict(flight="SA303", airport="JNB", scheduled=NOW + timedelta(minutes=5), cancelled=False)
+        dict(
+            flight="SA303",
+            airport="JNB",
+            scheduled=NOW + timedelta(minutes=5),
+            cancelled=False,
+            city="City",
+            airline=None,
+            reported_status="Scheduled",
+        )
     ]
     assert parse_page(PAGE.replace("Scheduled", "Cancelled"), "arrivals", BLOCK)[0]["cancelled"]
     assert parse_page(HEADER + '<div class="flights-not-found"></div>', "arrivals", BLOCK) == []

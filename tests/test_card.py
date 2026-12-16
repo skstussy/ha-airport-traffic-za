@@ -156,6 +156,11 @@ def open_dashboard(browser, width):
             "editor.js",
         }:
             route.fulfill(path=WWW / name, content_type="text/javascript")
+        elif "/routes/" in route.request.url:
+            route.fulfill(
+                path=WWW / "routes" / name,
+                content_type="image/png" if name.endswith(".png") else "image/svg+xml",
+            )
         elif name == "icon.png":
             route.fulfill(path=WWW / name, content_type="image/png")
         elif name.endswith(".webp"):
@@ -198,7 +203,7 @@ def test_card(browser, width):
     def check_layout():
         assert (
             page.evaluate("""() => Array.from(card.shadowRoot.querySelectorAll(
-          'ha-card, header, .stats, .scope, .row, .details, .weather, footer, nav, .extra'
+          'ha-card, header, .stats, .scope, .row, .details, .weather, footer, nav, .extra, .journey, .journey button, .route-panel, .route, .journey-times'
         )).filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)""")
             == []
         )
@@ -308,6 +313,28 @@ def test_card(browser, width):
             departures=[],
         ),
     }
+    from custom_components.ha_airport_traffic_za.timing import route_info
+
+    attrs = timing["attributes"]
+    attrs.update(places={}, home_airport="CPT")
+    attrs["arrivals"][0].update(
+        id="ZS-SZF",
+        callsign="SAA327",
+        reported_status="En Route - Delayed",
+        duration_min=135,
+        duration_source="scheduled",
+    )
+    attrs["departures"] = [
+        dict(
+            flight="FA160",
+            airport="DUR",
+            scheduled="2026-12-16T13:20:00Z",
+            reported_status="Scheduled",
+        )
+    ]
+    for direction in ("arrivals", "departures"):
+        for r in attrs[direction]:
+            route_info(r, "CPT", direction, attrs["places"])
     state["states"][timing["entity_id"]] = timing
     page.evaluate("h=>card.hass=h", state)
     page.locator("[data-tab=arrivals]").click()
@@ -326,6 +353,45 @@ def test_card(browser, width):
     check_layout()
     if __name__ == "__main__" and width == 960:
         page.locator("airport-traffic-za").screenshot(path=ROOT / "docs" / "timetable.png")
+    assert "Johannesburg" in board_text and "Cape Town" in board_text
+    assert "South African Airways" in board_text and "2h 15m" in board_text
+    assert "London Heathrow" in board_text and "Est. duration" in board_text
+    if width >= 756:
+        assert (
+            page.locator("main").bounding_box()["height"]
+            <= page.locator(".chart").bounding_box()["height"] + 2
+        )
+    assert page.locator(".journey img").evaluate_all(
+        "async els=>{await Promise.all(els.map(e=>e.decode()));return els.every(e=>e.naturalWidth>0)}"
+    )
+    page.locator("[data-flight]").first.click()
+    panel = page.locator(".route-panel")
+    for label in [
+        "O.R. Tambo International",
+        "Scheduled duration",
+        "ZS-SZF",
+        "A320",
+        "200 ft",
+        "167 kt",
+        "Show on radar",
+    ]:
+        assert label in panel.inner_text()
+    check_layout()
+    page.evaluate("h=>card.hass=h", state)
+    assert panel.count() == 1
+    if __name__ == "__main__" and width == 960:
+        page.locator("airport-traffic-za").screenshot(path=ROOT / "docs" / "route.png")
+    page.locator(".locate").click()
+    assert "SAA327" in page.locator(".details").inner_text()
+    assert "JNB → CPT" in page.locator(".details").inner_text()
+    assert page.locator(".target.locked").get_attribute("data-id") == "ZS-SZF"
+    page.locator("[data-tab=departures]").click()
+    page.locator("[data-mode=timing]").click()
+    route = page.locator(".route").inner_text()
+    assert route.index("Cape Town") < route.index("Durban")
+    page.locator("[data-flight]").first.click()
+    assert not page.locator(".locate").count()
+    page.locator("[data-tab=arrivals]").click()
     timing["state"] = "unavailable"
     page.evaluate("h=>card.hass=h", state)
     assert "Timetable unavailable" in page.locator(".list").inner_text()

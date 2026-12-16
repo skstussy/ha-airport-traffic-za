@@ -84,6 +84,7 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
             "report",
             "centre",
             "airport_position",
+            "places",
         }
     )
 
@@ -162,7 +163,15 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
             attrs.update(
                 {
                     k: data.get(k)
-                    for k in ("arrivals", "departures", "updated", "source", "estimated_delay")
+                    for k in (
+                        "arrivals",
+                        "departures",
+                        "updated",
+                        "source",
+                        "estimated_delay",
+                        "places",
+                        "home_airport",
+                    )
                 }
             )
         if key in {"estimated_late", "estimated_delay"}:

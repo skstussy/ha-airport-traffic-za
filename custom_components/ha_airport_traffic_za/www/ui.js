@@ -150,27 +150,132 @@ export function schedule(rows) {
     .join("");
 }
 
-export function timetable(rows, updated) {
-  if (!rows) return empty("Timetable unavailable", "Live radar works independently.", "warning");
-  if (!rows.length) return empty("No scheduled flights in view", "No recent matches or upcoming services in this window.", "clock");
-  const date = (iso) => new Date(iso).toLocaleDateString("en-GB", {
-    timeZone: "Africa/Johannesburg", day: "numeric", month: "short",
-  });
+const routeIcon = (file) => new URL("routes/" + file, import.meta.url).href;
+function endpoint(code, places, fallback) {
+  const place = places?.[code];
+  const flag = /^[A-Z]{2}$/.test(place?.country)
+    ? `<img class="nation" alt="${place.country}" src="${routeIcon("flag-" + place.country + ".svg")}">`
+    : "";
+  const city = place?.city || fallback;
+  return `<span>${flag}${esc(city || code)}${city && code ? ` <em>${esc(code)}</em>` : ""}</span>`;
+}
+
+function duration(r) {
+  const mins = r.duration_min;
+  if (!Number.isFinite(mins)) return "";
+  return [
+    mins >= 60 ? Math.floor(mins / 60) + "h" : "",
+    mins % 60 ? (mins % 60) + "m" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function routePanel(r, places, active, from, to) {
+  const metric = (name, value) =>
+    value != null && value !== ""
+      ? `<div><small>${name}</small><b>${esc(value)}</b></div>`
+      : "";
+  const airport = (code) =>
+    places?.[code]?.name || (code === r.airport && r.city) || code;
+  return `<div class="route-panel">
+    ${metric("From", airport(from))}
+    ${metric("To", airport(to))}
+    ${metric(r.duration_source === "scheduled" ? "Scheduled duration" : "Estimated duration", duration(r))}
+    ${metric("Direct distance", r.distance_km != null ? num(r.distance_km, " km") : null)}
+    ${metric("Timetable status", r.reported_status)}
+    ${metric("Callsign", r.callsign)}
+    ${metric("Registration", active?.registration || r.registration)}
+    ${metric("Aircraft", active?.aircraft_type || r.aircraft_type)}
+    ${
+      active
+        ? `${metric("Altitude", active.ground ? "Ground" : num(active.altitude_ft, " ft"))}
+      ${metric("Speed", num(active.speed_kt, " kt"))}
+      <button data-id="${esc(active.id)}" class="locate">${icon("radar", 17)} Show on radar</button>`
+        : ""
+    }
+    ${!from || !to ? "<small>Route information unavailable for this flight.</small>" : ""}
+  </div>`;
+}
+
+export function timetable(board, tab, planes, expanded) {
+  const rows = board?.[tab];
+  if (!rows)
+    return empty(
+      "Timetable unavailable",
+      "Live radar works independently.",
+      "warning",
+    );
+  if (!rows.length)
+    return empty(
+      "No scheduled flights in view",
+      "No recent matches or upcoming services in this window.",
+      "clock",
+    );
+  const date = (iso) =>
+    new Date(iso).toLocaleDateString("en-GB", {
+      timeZone: "Africa/Johannesburg",
+      day: "numeric",
+      month: "short",
+    });
   const labels = { approaching: "ETA", landed: "Landed", departed: "Departed" };
-  return '<small class="timing-note">Estimated differences use runway times. Gate times may vary.</small>' +
-    rows.map((r) => {
-      const delta = r.delay_min;
-      const matched = Number.isFinite(delta);
-      const tone = delta > 0 ? "late" : delta < 0 ? "early" : "";
-      const status = matched
-        ? delta === 0 ? "On time" : Math.abs(delta) + " min " + tone
-        : r.cancelled ? "Cancelled / diverted" : "Awaiting radar";
-      const day = date(r.scheduled) === date(updated) ? "Scheduled" : date(r.scheduled);
-      return `<div class="row schedule timing">
-        <div><b>${esc(r.flight)}</b><small>${esc(r.airport)}</small></div>
-        <div>${clock(r.scheduled)}<small>${day}</small></div>
-        <div class="${tone}">${matched ? `<b>${clock(r.time)}</b> ${esc(labels[r.movement])}` : ""}
-          <small class="${tone}">${status}</small></div>
-      </div>`;
-    }).join("");
+  return (
+    '<small class="timing-note">Radar estimates use runway times. Gate times may vary.</small>' +
+    rows
+      .map((r) => {
+        const key = [tab, r.flight, r.scheduled].join("|");
+        const open = expanded === key;
+        const delta = r.delay_min;
+        const matched = Number.isFinite(delta);
+        const active =
+          matched &&
+          r.id &&
+          planes.find(
+            (p) =>
+              p.id === r.id &&
+              (!p.registration ||
+                !r.registration ||
+                p.registration === r.registration),
+          );
+        const status = matched
+          ? delta === 0
+            ? "On time"
+            : Math.abs(delta) + " min " + (delta > 0 ? "late" : "early")
+          : r.reported_status ||
+            (r.cancelled ? "Cancelled / diverted" : "Awaiting radar");
+        const tone = r.cancelled
+          ? "cancel"
+          : delta > 0 || (!matched && /delay/i.test(status))
+            ? "late"
+            : matched || /en route|on-time/i.test(status)
+              ? "early"
+              : "";
+        const day =
+          date(r.scheduled) === date(board.updated)
+            ? ""
+            : date(r.scheduled) + " · ";
+        const origin =
+          r.origin || (tab === "arrivals" ? r.airport : board.home_airport);
+        const dest =
+          r.destination ||
+          (tab === "arrivals" ? board.home_airport : r.airport);
+        const airline = /^[A-Z]{3}$/.test(r.operator)
+          ? `<img class="carrier" src="${routeIcon(r.operator + ".png")}" alt="">`
+          : jet(45, 19);
+        const length = duration(r);
+        return `<section class="journey">
+        <button data-flight="${esc(key)}" aria-expanded="${open}">
+          <span class="carrier-line">${airline}<b>${esc(r.flight)}</b><span>${esc(r.airline || r.callsign || "")}</span>${icon("chevron", 15)}</span>
+          <span class="route">${endpoint(origin, board.places, tab === "arrivals" ? r.city : null)}<span aria-label="to">→</span>${endpoint(dest, board.places, tab === "departures" ? r.city : null)}</span>
+          <span class="journey-times">
+            <span><small>${day}Scheduled</small><b>${clock(r.scheduled)}</b></span>
+            ${length ? `<span><small>${r.duration_source === "scheduled" ? "Duration" : "Est. duration"}</small><b>${length}</b></span>` : ""}
+            <span class="journey-status ${tone}">${matched ? `<small>${esc(labels[r.movement])} ${clock(r.time)}</small>` : ""}<b>${esc(status)}</b></span>
+          </span>
+        </button>
+        ${open ? routePanel(r, board.places, active, origin, dest) : ""}
+      </section>`;
+      })
+      .join("")
+  );
 }

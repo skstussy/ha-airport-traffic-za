@@ -1,7 +1,9 @@
-"""Keyless timetables. Keep only a scheduled time, direction, route and flight."""
+"""Keyless flight schedules and published service details."""
 
+import asyncio
 import re
 from datetime import UTC, datetime, timedelta, timezone
+from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
 
@@ -46,6 +48,8 @@ class _Board(HTMLParser):
         for field in ("dest", "hour", "flight", "status", "airline"):
             if f"flight-col__{field}" in classes:
                 self.field = field
+        if tag == "a" and self.field == "airline":
+            self.field = "carrier"
         if tag == "a" and self.field == "flight":
             query = parse_qs(urlsplit(attrs.get("href") or "").query)
             if values := query.get(self.direction[:-1]):
@@ -54,13 +58,13 @@ class _Board(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "option":
             self.selected = False
-        if tag == "a" and self.field == "status":
+        if tag == "a" and self.field in ("status", "carrier"):
             self.field = None
 
     def handle_data(self, data):
         if self.selected:
             self.labels.add(data.strip())
-        if self.rows and self.field in ("dest", "hour", "status"):
+        if self.rows and self.field in ("dest", "hour", "status", "carrier"):
             self.rows[-1].setdefault(self.field, "")
             self.rows[-1][self.field] += data.strip()
 
@@ -91,11 +95,15 @@ def parse_page(html, direction, block):
         if not block <= when < block + timedelta(hours=6):
             continue
         route = re.search(r"\(([A-Z]{3})\)", item.get("dest", ""))
+        city = item.get("dest", "").split("(")[0].strip()[:64]
         rows.append(
             {
                 "flight": flight,
                 "airport": route[1] if route else None,
                 "scheduled": when.astimezone(UTC),
+                "city": city or None,
+                "airline": item.get("carrier", "").strip()[:64] or None,
+                "reported_status": item["status"].split("[")[0].strip()[:50],
                 "cancelled": "cancel" in status or "divert" in status,
             }
         )
@@ -108,12 +116,17 @@ async def read_page(session, direction, block, today):
     params = {"tp": block.hour}
     if block.date() != today:
         params["day"] = "yesterday" if block.date() < today else "tomorrow"
+    html = await _read_html(session, direction, params)
+    return parse_page(html, direction, block)
+
+
+async def _read_html(session, page, params):
     try:
         async with session.get(
-            f"https://{CPT}/{direction}.php",
+            f"https://{CPT}/{page}.php",
             params=params,
             headers={
-                "User-Agent": "HA-Airport-Traffic-ZA/0.6.0 (+https://github.com/skstussy/ha-airport-traffic-za)"
+                "User-Agent": "HA-Airport-Traffic-ZA/0.7.0 (+https://github.com/skstussy/ha-airport-traffic-za)"
             },
             allow_redirects=False,
             timeout=ClientTimeout(total=10),
@@ -130,7 +143,44 @@ async def read_page(session, direction, block, today):
                     raise FeedError("Unexpected Cape Town timetable size")
     except (ClientError, TimeoutError):
         raise FeedError("Cape Town timetable unavailable") from None
-    return parse_page(content.decode("utf-8", "replace"), direction, block)
+    return content.decode("utf-8", "replace")
+
+
+def published_duration(html, flight, direction):
+    """Only accept a gate duration for the same service, route, date and scheduled time."""
+    when = flight["scheduled"].astimezone(SAST)
+    text = " ".join(unescape(re.sub(r"<[^>]*>", " ", html)).split())
+    event = direction[:-1].title()
+    month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[when.month - 1]
+    if not (
+        re.search(rf"\b{re.escape(flight['flight'])}\b", text)
+        and f"({flight['airport']})" in text
+        and "(CPT)" in text
+        and re.search(rf"\b{event} .{{0,100}}?{month}[a-z]* 0?{when.day}, {when.year}\b", text)
+        and f"Scheduled {event} Time: {when:%H:%M}" in text
+    ):
+        return None
+    duration = re.search(r"scheduled flight time gate to gate is: (\d{1,2}):([0-5]\d) hours", text)
+    if duration and 15 <= (minutes := int(duration[1]) * 60 + int(duration[2])) <= 1440:
+        return minutes
+    return None
+
+
+async def add_durations(session, board, now):
+    """Best effort, bounded to the next two flights each way on today's public board."""
+    for direction in DIRECTIONS:
+        services = [
+            r
+            for r in board[direction]
+            if not r["cancelled"]
+            and r["airport"]
+            and r["scheduled"] >= now
+            and r["scheduled"].astimezone(SAST).date() == now.date()
+        ]
+        for row in sorted(services, key=lambda f: f["scheduled"])[:2]:
+            html = await _read_html(session, "flight-status", {direction[:-1]: row["flight"]})
+            if minutes := published_duration(html, row, direction):
+                row.update(duration_min=minutes, duration_source="scheduled")
 
 
 async def cape_town(session):
@@ -143,6 +193,12 @@ async def cape_town(session):
         for direction in DIRECTIONS:
             board[direction].extend(await read_page(session, direction, block, now.date()))
         block += timedelta(hours=6)
+    try:
+        async with asyncio.timeout(12):
+            await add_durations(session, board, now)
+    except (FeedError, TimeoutError):
+        # Route estimates remain available if the detail site is unavailable.
+        pass
     return dict(board, source=CPT, updated=now.astimezone(UTC).isoformat())
 
 

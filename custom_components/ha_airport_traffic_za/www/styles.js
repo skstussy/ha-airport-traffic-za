@@ -71,6 +71,9 @@ nav button{flex:1;white-space:nowrap;font-size:13px;font-weight:600;padding:18px
 nav button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
 nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;padding:0 4px;background:#194043;border-radius:5px;margin-left:5px}
 .list{height:0;min-height:180px;flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#3d5a73 transparent}
+@container(min-width:756px){
+  main:not(.expanded) .list{contain:size;flex:1 1 0px}
+}
 .row{display:grid;grid-template-columns:32px minmax(0,1.38fr) minmax(0,.78fr) minmax(0,1fr);padding:14px 16px;gap:10px;width:100%;border-bottom:1px solid #203248;font-size:13px}
 .badge{width:32px;height:32px;color:#acd2f0;background:#1b3045;border-radius:50%}
 .badge.amber{background:#3a3129}
@@ -83,11 +86,38 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .row.movement{grid-template-columns:32px minmax(0,1fr) minmax(0,1.15fr) minmax(0,.85fr)}
 .row.schedule{grid-template-columns:1fr 1.1fr .9fr}
 .modes{flex-wrap:wrap}
-.row.timing{grid-template-columns:1fr 1fr 1.25fr;gap:6px;font-variant-numeric:tabular-nums}
-.timing b{font-size:14px}
-.timing .late{color:#ffbb80}
-.timing .early{color:var(--mint)}
-.timing-note{padding:10px 16px;background:#0e2034;border-bottom:1px solid var(--line);line-height:1.5}
+.timing-note{padding:10px 15px;background:#0e2034;line-height:1.45}
+.journey{border-bottom:1px solid var(--line)}
+.journey button{display:grid;width:100%;padding:13px 15px;gap:9px;font-size:13px;text-align:left}
+.journey button[aria-expanded=true]{background:#123039;box-shadow:inset 3px 0 var(--mint)}
+.carrier-line{display:flex;align-items:center;gap:9px;font-weight:500;color:#bdd1e7}
+.carrier-line b{font-size:15px;color:white}
+.carrier-line span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.carrier-line .icon:last-child{margin-left:auto}
+.journey [aria-expanded=true] .icon:last-child{transform:rotate(180deg)}
+.carrier{width:64px;height:25px;background:#fff;object-fit:contain;padding:3px 4px;border-radius:5px}
+.route,.journey-times{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+.route{font-weight:550;letter-spacing:-.1px;overflow-wrap:anywhere}
+.route em,.route span[aria-label]{color:var(--sub);font-size:11px;font-style:normal}
+.route span[aria-label]{color:var(--mint);font-size:17px}
+.nation{width:17px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.journey-times{align-items:end;gap:6px 16px}
+.journey small{font-size:11px;line-height:1.5}
+.journey-status{margin-left:auto;text-align:right;flex:1;min-width:72px;color:#b2c8df;overflow-wrap:anywhere}
+.journey-status b{font-size:12px}
+.journey-status.late{color:var(--amber)}
+.journey-status.early{color:var(--mint)}
+.journey-status.cancel{color:#ffa59c}
+.route-panel{display:grid;grid-template-columns:1fr 1fr;padding:14px 15px;gap:12px;background:#102435;font-size:12px;overflow-wrap:anywhere}
+.route-panel b{font-weight:550}
+.journey .locate{grid-column:1/-1;display:flex;align-items:center;justify-content:center;background:#194548;color:var(--mint);border-radius:8px;padding:9px;font-weight:600}
+.journey .locate:hover{background:#245e5e}
+@container(max-width:385px){
+ .journey button{font-size:12px;padding:12px 10px}
+ .route{column-gap:6px}
+ .journey-times{column-gap:10px}
+ .carrier{width:55px}
+}
 .chosen{background:linear-gradient(90deg,#103c42,#122d3b);box-shadow:inset 3px 0 var(--mint)}
 .chosen b{color:var(--mint)}
 .stamp,.modes{padding:12px 16px;gap:7px;border-block:1px solid var(--line)}

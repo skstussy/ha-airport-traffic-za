@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .const import DOMAIN
+from .const import AIRPORTS, DOMAIN
 from .feeds import FeedError, operations, radar, weather
 from .movements import MovementTracker
 from .timetable import calendar_board, cape_town
@@ -30,7 +30,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.6.0")
+    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.7.0")
     return True
 
 
@@ -127,7 +127,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if radar_feed.last_update_success
                 else {}
             )
-            data = comparisons(schedule.data, movements, datetime.now(UTC))
+            data = comparisons(schedule.data, movements, datetime.now(UTC), AIRPORTS[icao].iata)
             initial = timing.data is None
             timing.async_set_updated_data(data)
             async_dispatcher_send(hass, timing_signal(icao), data, initial)

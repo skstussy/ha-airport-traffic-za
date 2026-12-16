@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.6.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.7.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -138,13 +138,13 @@ Each airport keeps its own history. The first successful radar report after setu
 ### Matching flights and airlines
 
 - **Flight number** matches the complete identifier. For listed airlines, numeric callsigns and booking numbers match across airline codes and leading zeros. For example, `4Z123` matches `LNK0123`. The shorter `4Z12` does not.
-- **Airline** matches the reported operator prefix. The dropdown includes 21 carriers, including Airlink, CemAir, FlySafair, LIFT and South African Airways. For another operator, enter its three-letter ICAO code.
+- **Airline** matches the reported operator prefix. The dropdown includes 31 carriers, including Airlink, CemAir, FlySafair, LIFT and South African Airways. For another operator, enter its three-letter ICAO code.
 - **Registration** matches the reported tail number. Use this to follow one airframe across different flight numbers. A missing registration cannot match.
 - Case, spaces and hyphens are ignored. The free feed generally supplies a radio callsign. A codeshare number or a different operational callsign may have no direct match. In that case use the exact callsign displayed on the radar. No schedule subscription is needed.
 
 ## Free timetable
 
-The timetable starts **off**, including after an upgrade. Choose one source per airport. The existing live radar, weather and movement triggers work with either source or with the timetable off.
+The timetable starts **off** on new entries. An upgrade keeps your existing source. Choose one source per airport. The existing live radar, weather and movement triggers work with either source or with the timetable off.
 
 1. Open **Settings → Devices & services → HA Airport Traffic ZA** and choose **Configure** for your airport.
 2. Under **Free schedule source**, select **Cape Town public timetable (free)** for CPT, or **Home Assistant calendar (free)** for any supported airport. For the calendar option, also select **Flight calendar**.
@@ -153,11 +153,28 @@ The timetable starts **off**, including after an upgrade. Choose one source per 
 
 ![Example timetable with estimated delays, a landing and upcoming flights](timetable.png)
 
-*Illustrative data. Times are in South African Standard Time (SAST).* The board lists radar matches first, followed by up to 12 upcoming entries in each direction. **Awaiting radar** means there is a schedule without a matching observation. A scheduled flight can disappear after its booked time and reappear when detected. Absence alone never means late, landed or cancelled.
+*Illustrative data. Times are in South African Standard Time (SAST).* The board lists radar matches first, then up to three recent timetable reports from the last 20 minutes and up to 12 upcoming entries per direction. **Awaiting radar** means there is a schedule without a matching observation. A scheduled flight can disappear after its booked time and reappear when detected. Absence alone never means late, landed or cancelled.
+
+### Flight details and duration
+
+1. Open **Arrivals → Timetable** for flights to your airport or **Departures → Timetable** for flights from it. Read the route from left to right. For example, **London Heathrow LHR → Cape Town CPT** is an inbound service. Flags identify the countries of the two airports.
+2. Tap the flight to see full airport names, direct distance and flight duration. **Duration** is a published gate-to-gate time. **Est. duration** uses a rough calculation based on distance. **ETA** is the predicted arrival clock time from a live approach. All clock times on the card use SAST.
+3. When the flight matches a current track, the panel can show its callsign, registration, aircraft type, altitude and speed. Tap **Show on radar** to switch to Traffic and select that aircraft. If the aircraft is outside the configured radar circle or its track has expired, the button is hidden.
+4. Tap the flight again to collapse the panel. The panel stays open during updates while the same service remains listed.
+
+![Expanded flight showing airports, distance, duration and the matching aircraft](route.png)
+
+*Illustrative data.* The timetable may report a flight as en route before it appears on local radar. For a matched movement, the main status shows the calculated difference from schedule. Expand the row to check the separate source status, which can be up to an hour old. A provider’s **Delayed** label alone never starts a radar alert.
+
+**Distance and duration.** The integration calculates the shortest distance between airport coordinates. Actual paths can be longer. The fallback estimate assumes 590–860 km/h depending on distance, adds 32 minutes for ground movement, climb and descent, and rounds to five minutes. Wind, routing, aircraft type and holds can change actual time considerably. It is the duration of the whole sector, independent of the remaining time to landing.
+
+The local directory covers 192 airports, including all 22 selectable airports. A route outside the directory falls back to the supplied city or code. Missing coordinates leave distance and local duration estimates blank. Unknown carriers use a generic aircraft symbol. For calendar entries include the other airport code to enable the route calculations.
 
 ### Cape Town public timetable
 
-Home Assistant reads the independent [arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages once on setup and hourly afterwards. It requests four to six pages per refresh, covering the current and next six-hour windows plus the previous window when needed. Only the selected period and day are sent. No home coordinates, calendar entries or tracked flight numbers go to this site.
+Home Assistant reads the independent [arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages once on setup and hourly afterwards. Each refresh reads four to six board pages for the current and adjacent time windows. It can also request up to four detail pages, using the next two non-cancelled services with routes in each direction for today. Published durations must match the service, route, day and scheduled time. If details are unavailable the card can still use local estimates.
+
+The requests use public flight numbers from the board. The site receives no home coordinates, calendar entries, radar observations or automation filters. The calendar source makes no airport website requests.
 
 This is a public website, so a format change, access restriction or wrong date can make the timetable unavailable. The integration keeps radar and weather running independently. For a second opinion check the [Trip.com CPT board](https://www.trip.com/flights/status/cpt/) or [ACSA](#official-airport-information). These two sites are for manual checks only.
 
@@ -205,7 +222,7 @@ Cape Town examples assume default entity names. Confirm your IDs in **Developer 
 | `sensor.cpt_recent_landings` | Landings detected in the last 20 minutes |
 | `sensor.cpt_calculated_eta` | Earliest calculated arrival as a timestamp with a `flight` attribute. Unknown when no approach qualifies. |
 | Temperature, wind speed, wind gust, wind direction, pressure, flight category | METAR observations. A variable wind gives an unknown numeric direction. Gusts may be absent. |
-| Matched flights | Number of radar matches. Carries both timetable lists, source and last update. Requires a free schedule source. |
+| Matched flights | Number of radar matches. Carries both timetable lists, airport directory for the displayed flights, source and last update. Each route can include origin, destination, airline, distance in km, duration in minutes and its source. Requires a free schedule source. |
 | Scheduled arrival, scheduled departure | Next non-cancelled scheduled time in each direction from the free source |
 | Estimated average delay, estimated late flights | Average minutes late and number at least 15 minutes late in the free matched sample |
 | En route | Airborne inbound count and two flight lists. Requires FlightAware. |

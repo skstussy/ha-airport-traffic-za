@@ -36,7 +36,7 @@ class AirportTrafficZA extends HTMLElement {
     });
     this.shadowRoot.addEventListener("click", (e) => {
       const el = e.target.closest(
-        "[data-id],[data-tab],[data-zoom],[data-mode],[data-action]",
+        "[data-id],[data-tab],[data-zoom],[data-mode],[data-action],[data-flight]",
       );
       if (!el) return;
       if (el.dataset.action) {
@@ -54,9 +54,16 @@ class AirportTrafficZA extends HTMLElement {
         } else if (["expanded", "labels", "detail", "metar"].includes(action)) {
           this[action] = !this[action];
         }
+      } else if (el.dataset.flight) {
+        this.openFlight =
+          this.openFlight === el.dataset.flight ? null : el.dataset.flight;
       } else if (el.dataset.id) {
         if (this.tab !== "traffic") this.filter = "all";
         this.selected = el.dataset.id;
+        if (el.classList.contains("locate")) {
+          this.mode = "live";
+          this.detail = true;
+        }
         this.tab = "traffic";
         const p = this.planes.find((p) => p.id === this.selected);
         if (p && p.distance_km > this.data.radius_km / this.zoom) this.zoom = 1;
@@ -71,6 +78,19 @@ class AirportTrafficZA extends HTMLElement {
           Math.min(8, this.zoom * Number(el.dataset.zoom)),
         );
       this.render();
+      if (el.classList.contains("locate"))
+        this.shadowRoot
+          .querySelector(".chart")
+          ?.scrollIntoView({ block: "nearest" });
+      if (el.dataset.flight && this.openFlight) {
+        const list = this.shadowRoot.querySelector(".list");
+        const selected = list.querySelector(
+          "[data-flight][aria-expanded=true]",
+        ).parentElement;
+        list.scrollTop +=
+          selected.getBoundingClientRect().top -
+          list.getBoundingClientRect().top;
+      }
     });
   }
   getCardSize() {
@@ -84,6 +104,7 @@ class AirportTrafficZA extends HTMLElement {
     this.expanded = this.options.stacked;
     this.labels = this.options.labels;
     this.metar = false;
+    this.openFlight = null;
     this.detail = this.options.details;
     this.icao = null;
     this.mapKey = null;
@@ -172,8 +193,11 @@ class AirportTrafficZA extends HTMLElement {
     };
     this.hasTiming = !!timing;
     this.timing = timing?.state === "unavailable" ? null : timing?.attributes;
-    if ((this.mode === "schedule" && !this.data?.board_enabled) ||
-        (this.mode === "timing" && !this.hasTiming)) this.mode = "live";
+    if (
+      (this.mode === "schedule" && !this.data?.board_enabled) ||
+      (this.mode === "timing" && !this.hasTiming)
+    )
+      this.mode = "live";
     if (!this.online) this.filter = "all";
     this.render();
   }
@@ -216,6 +240,19 @@ class AirportTrafficZA extends HTMLElement {
       planes.find(air) ||
       planes[0];
     this.selected = current?.id;
+    const route =
+      current &&
+      [
+        ...(this.timing?.arrivals || []),
+        ...(this.timing?.departures || []),
+      ].find(
+        (r) =>
+          r.id &&
+          r.id === current.id &&
+          r.callsign === current.callsign &&
+          r.origin &&
+          r.destination,
+      );
     const fr24 =
       this.icao === "FACT"
         ? "723/cape-town-international-airport"
@@ -283,10 +320,10 @@ class AirportTrafficZA extends HTMLElement {
           ? liveBoard(this.movements[this.tab], this.tab, this.planes)
           : empty("Radar unavailable")
         : timing
-          ? timetable(b?.[this.tab], b?.updated)
-        : b
-          ? schedule(b?.[this.tab])
-          : empty("FlightAware unavailable", "", "warning");
+          ? timetable(b, this.tab, this.planes, this.openFlight)
+          : b
+            ? schedule(b?.[this.tab])
+            : empty("FlightAware unavailable", "", "warning");
     const wind = w?.wind === "VRB" ? "VRB" : num(w?.wind, "°");
     const link = (url, text) =>
       `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${text} ${icon("link", 12)}</a>`;
@@ -319,15 +356,19 @@ class AirportTrafficZA extends HTMLElement {
       }
       <main class="${this.expanded ? "expanded" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
-          ${details(current, this.detail)}
+          ${details(route ? { ...current, origin: route.origin, destination: route.destination } : current, this.detail)}
         </div>
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>
-          ${!traffic && (d.board_enabled || this.hasTiming) ? `<div class="modes">
+          ${
+            !traffic && (d.board_enabled || this.hasTiming)
+              ? `<div class="modes">
             <button data-mode="live" aria-pressed="${live}">Live radar</button>
             ${this.hasTiming ? `<button data-mode="timing" aria-pressed="${timing}">Timetable</button>` : ""}
             ${d.board_enabled ? `<button data-mode="schedule" aria-pressed="${this.mode === "schedule"}">FlightAware</button>` : ""}
-          </div>` : ""}
+          </div>`
+              : ""
+          }
           <div class="list">${rows}</div>
           ${!traffic && live ? `<small class="stamp">${icon("radar", 14)} Radar estimates · SAST · 20 min history</small>` : !traffic && b ? `<small class="stamp">${timing ? esc(b.source) : "FlightAware"} · ${clock(b.updated)} SAST</small>` : ""}
         </aside>
