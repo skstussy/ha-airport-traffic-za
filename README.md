@@ -20,7 +20,9 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.4.0
+## What’s new in 0.4.1
+
+**The airport picker stays usable when radar is offline.** A missed report no longer removes your airport from the list. You can set up the card before the first successful radar update. It resumes automatically when the feed returns.
 
 **Set up the card visually, without YAML.** Pick your airport by name, choose the opening tab and zoom, and use the switches to customise the radar. Each card remembers its own settings. Try a full radar on your tablet and a compact arrivals view on your phone.
 

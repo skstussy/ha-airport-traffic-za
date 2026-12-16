@@ -158,7 +158,7 @@ class AirportTrafficEditor extends HTMLElement {
       ? "Saved airport unavailable"
       : list.length
         ? "Choose an airport"
-        : "No airports configured";
+        : "Waiting for airport sensors";
     select.innerHTML =
       (!selected || missing
         ? `<option disabled value="">${placeholder}</option>`
@@ -172,7 +172,7 @@ class AirportTrafficEditor extends HTMLElement {
     select.value = missing ? "" : selected || "";
     select.disabled = !list.length;
     status.textContent = !list.length
-      ? "Add HA Airport Traffic ZA in Devices & services and enable its Airborne sensor."
+      ? "Waiting for Home Assistant to load airport sensors. If none appear, check HA Airport Traffic ZA in Devices & services and enable Airborne."
       : missing
         ? "Check the saved airport’s Airborne sensor or choose another airport."
         : "";

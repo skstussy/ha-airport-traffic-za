@@ -107,7 +107,7 @@ class AirportTrafficZA extends HTMLElement {
         this.config.entity ? "Airport unavailable" : "Choose an airport",
         this.config.entity
           ? "Check the Airborne sensor or select another airport in the card settings."
-          : "Add HA Airport Traffic ZA in Devices & services, then select an airport in the card settings.",
+          : "Choose a configured airport in the card settings. If the list is empty, wait for Home Assistant to finish loading or check Devices & services.",
       )}</ha-card>`;
       return;
     }
@@ -175,7 +175,7 @@ class AirportTrafficZA extends HTMLElement {
 
   render() {
     const root = this.shadowRoot,
-      d = this.data || {},
+      d = this.data || this.last[0]?.attributes || {},
       w = this.weather,
       b = this.board;
     const traffic = this.tab === "traffic",

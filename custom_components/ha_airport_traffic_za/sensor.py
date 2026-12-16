@@ -100,6 +100,17 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
         self._attr_attribution = ATTRIBUTIONS[feed]
 
     @property
+    def capability_attributes(self):
+        """Keep sensor identity available even when the coordinator is offline."""
+        key = self.entity_description.key
+        attrs = dict(super().capability_attributes or {})
+        attrs.update(airport_icao=self.icao, za_sensor=key)
+        if key == "airborne":
+            airport = AIRPORTS[self.icao]
+            attrs.update(airport=airport.name, iata=airport.iata)
+        return attrs
+
+    @property
     def native_value(self):
         key = self.entity_description.key
         value = (self.coordinator.data or {}).get(key)
@@ -109,7 +120,7 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         data = self.coordinator.data if self.available else {}
         key = self.entity_description.key
-        attrs = {"airport_icao": self.icao, "za_sensor": key}
+        attrs = {}
         if key == "airborne":
             attrs.update(data.get("traffic", {}))
             attrs.update(

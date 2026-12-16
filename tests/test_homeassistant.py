@@ -16,6 +16,40 @@ from custom_components.ha_airport_traffic_za.feeds import FeedError
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
+async def test_airport_identity_during_radar_outage(hass):
+    """Exercise actual HA state serialization before, during and after an outage."""
+    package = f"custom_components.{DOMAIN}"
+    with (
+        patch(f"{package}.feeds.fetch", side_effect=FeedError("Radar unavailable")) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        coordinator = entry.runtime_data["radar"]
+        identity = {
+            "za_sensor": "airborne",
+            "airport_icao": "FACT",
+            "airport": "Cape Town International",
+            "iata": "CPT",
+        }
+        for index, offline in enumerate((True, False, True, False)):
+            if index:
+                free.side_effect = FeedError("Radar unavailable") if offline else None
+                free.return_value = {"ac": []}
+                await coordinator.async_refresh()
+                await hass.async_block_till_done()
+            state = hass.states.get("sensor.cpt_airborne")
+            assert state.state == ("unavailable" if offline else "0")
+            assert identity.items() <= state.attributes.items()
+            assert ("aircraft" in state.attributes) is not offline
+            assert ("updated" in state.attributes) is not offline
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_airport(hass):
     entries = hass.config_entries
     package = f"custom_components.{DOMAIN}"

@@ -433,6 +433,51 @@ def test_visual_editor(browser, width):
     page.close()
 
 
+def test_editor_radar_outage(browser):
+    """The airport is still selectable before the very first successful poll."""
+    page, errors = open_dashboard(browser, 460)
+    online = snapshot()
+    entity = "sensor.cpt_airborne"
+    radar = online["states"][entity]
+    offline = snapshot()
+    offline["states"][entity] = {
+        "entity_id": entity,
+        "state": "unavailable",
+        "attributes": {
+            k: radar["attributes"][k] for k in ("airport_icao", "za_sensor", "airport", "iata")
+        },
+    }
+    page.evaluate(
+        """hass=>{
+        const Card=customElements.get('airport-traffic-za');
+        window.card=document.querySelector('airport-traffic-za');
+        window.editor=Card.getConfigElement();
+        document.body.prepend(editor);
+        window.changes=0;
+        editor.addEventListener('config-changed',()=>changes++);
+        const config=Card.getStubConfig(hass);
+        editor.setConfig(config);
+        card.setConfig(config);
+        editor.hass=card.hass=hass;
+    }""",
+        offline,
+    )
+    select = page.locator("airport-traffic-za-editor [name=entity]")
+    for hass in (offline, online, offline, online):
+        page.evaluate("hass=>{editor.hass=card.hass=hass}", hass)
+        assert select.is_enabled()
+        assert select.input_value() == entity
+        assert "Cape Town International (CPT / FACT)" in select.inner_text()
+        assert ("Offline" in select.inner_text()) == (hass is offline)
+        assert "Cape Town International" in page.locator("header").inner_text()
+        assert ("OFFLINE" in page.locator("header").inner_text()) == (hass is offline)
+        assert page.locator(".target").count() == (0 if hass is offline else 7)
+        assert "21" in page.locator(".weather").inner_text()
+        assert page.evaluate("changes") == 0
+    assert not errors
+    page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         chrome = pw.chromium.launch()
