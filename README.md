@@ -1,53 +1,60 @@
-<img align="right" width="96" src="custom_components/ha_airport_traffic_za/brand/icon.png" alt="">
+<p align="center">
+  <img src="custom_components/ha_airport_traffic_za/brand/icon.png" width="112" alt="HA Airport Traffic ZA">
+</p>
 
-# HA Airport Traffic ZA
+<h1 align="center">HA Airport Traffic ZA</h1>
+<p align="center">A live aircraft radar and airport board for Home Assistant at 22 South African airports.</p>
 
-Track aircraft around **22 South African airports** in Home Assistant. Watch approaching flights, see calculated arrival times and check recent departures. **Radar, live movements, ETAs and weather are free. No account or API key required.**
+<p align="center">
+  <a href="https://github.com/skstussy/ha-airport-traffic-za/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/skstussy/ha-airport-traffic-za?color=168772"></a>
+  <a href="https://github.com/skstussy/ha-airport-traffic-za/actions/workflows/validate.yml"><img alt="Validate" src="https://github.com/skstussy/ha-airport-traffic-za/actions/workflows/validate.yml/badge.svg"></a>
+  <a href="https://hacs.xyz/"><img alt="HACS custom integration" src="https://img.shields.io/badge/HACS-Custom-41BDF5?logo=homeassistant&logoColor=white"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-5874a1"></a>
+</p>
 
-[![Validate](https://github.com/skstussy/ha-airport-traffic-za/actions/workflows/validate.yml/badge.svg)](https://github.com/skstussy/ha-airport-traffic-za/actions/workflows/validate.yml)
-[![HACS custom integration](https://img.shields.io/badge/HACS-Custom-41BDF5?logo=homeassistant&logoColor=white)](https://hacs.xyz/)
-[![License MIT](https://img.shields.io/badge/License-MIT-318676)](LICENSE)
+[Install](#install) · [User manual](docs/guide.md) · [Check your setup](docs/guide.md#check-your-setup) · [Airport list](#south-african-coverage) · [Support](#support)
 
-[Install](#install) · [Radar and automations](docs/guide.md) · [Mobile preview](docs/mobile.png) · [Report an issue](https://github.com/skstussy/ha-airport-traffic-za/issues)
+**No account, subscription or API key needed.** Tap an aircraft to see its altitude, speed and direction. Follow approaches, check calculated arrival times and trigger a notification when a flight passes over your home.
 
-![Cape Town radar with two calculated arrivals and a recent landing](docs/arrivals.png)
+![The Cape Town card with local terrain, selectable aircraft, traffic list and airport weather](docs/radar.png)
 
-*Illustrative Cape Town data. [Traffic view](docs/radar.png) · [Phone layout](docs/mobile.png)*
+*Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-**New in 0.2.0** — Open **Arrivals** for likely approaches, calculated ETAs and recent landings. Open **Departures** for aircraft detected taking off in the last 20 minutes. Select a flight still on the map to inspect its track. Times on the card use SAST.
+## What’s new in 0.3.0
 
-The live board infers movements from aircraft positions. It cannot predict future departures or confirm a gate time. At nine airports, **ACSA flights** opens the official board for scheduled flights and updates. [How detection works](docs/guide.md#flight-board)
+- Shaded terrain makes the coastline, valleys and mountain ranges easier to recognise. All 22 local maps ship with the integration.
+- Tap **Airborne**, **On ground** or **Overhead** to filter the map and list together. Tap **Calc. ETA** to open the arrivals board.
+- Expand the radar, hide labels or zoom in. Tap the flight strip for vertical speed, heading and position time. Tap the weather strip for the raw airport observation.
 
 ## Install
 
+Requires **Home Assistant 2026.4 or newer** and internet access for flight and weather reports.
+
 1. In **HACS → ⋮ → Custom repositories**, add `https://github.com/skstussy/ha-airport-traffic-za` as an **Integration**. Download **HA Airport Traffic ZA** and restart Home Assistant.
-2. Open **Settings → Devices & services → Add integration → HA Airport Traffic ZA**. Choose Cape Town (CPT / FACT) or another South African airport.
-3. Refresh the browser and add **Airport Traffic ZA** to your dashboard. For a manual card, paste the YAML below. Change the entity ID to your airport’s **Airborne** sensor if needed.
+2. Open **Settings → Devices & services → Add integration → HA Airport Traffic ZA**. Choose your airport. Leave both optional provider switches off for free operation.
+3. Refresh your browser. On a dashboard, add a **Manual** card and paste the example below. Replace `sensor.cpt_airborne` with the **Airborne** entity from your airport’s device.
 
 ```yaml
 type: custom:airport-traffic-za
 entity: sensor.cpt_airborne
 ```
 
-The integration registers the card automatically. Give it a wide section for a side-by-side map and board. On phones the list moves below the radar.
+Use a wide section for the side-by-side layout. The card stacks vertically on phones. Home Assistant loads the card with the integration.
 
-**Manual install** works on Home Assistant 2026.4 or newer. Copy [ha_airport_traffic_za](custom_components/ha_airport_traffic_za) into `/config/custom_components/`, including `www` and `translations`. Restart and follow steps 2 and 3.
+**Already installed?** Update in HACS, restart Home Assistant and refresh any open dashboards. Your airports, settings and YAML stay in place. [Manual installation and recovery](docs/guide.md#installation-and-updates)
 
-**Updating from 0.1.0?** Update in HACS, restart Home Assistant and reload the dashboard. Keep your existing card YAML. To run entirely free, leave both optional provider switches off. Existing metered integrations stay enabled if you previously configured them.
+## What the free board shows
 
-## Choose your feeds
+| View | What to look for |
+| --- | --- |
+| Traffic | Nearby aircraft, callsigns, registrations, aircraft types and up to 12 recent positions per track |
+| Arrivals | Likely approaches, calculated ETAs and landings detected during the last 20 minutes |
+| Departures | Takeoffs and initial climbs detected during the last 20 minutes |
+| Weather | Airport observation time, wind, temperature, flight category and the raw METAR where available |
 
-| Feature | Source | Default interval |
-| --- | --- | --- |
-| Radar, nearest aircraft, overhead and ground counts | [adsb.lol](https://api.adsb.lol/docs) · no key | 60 seconds |
-| Arrival and departure detection, calculated ETA | Local calculations on radar updates · no extra requests | 60 seconds |
-| METAR, wind, gusts, temperature, pressure and flight category | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) · no key | 10 minutes |
-| Alternative radar with route and ETA fields where supplied | [Flightradar24 API](https://fr24api.flightradar24.com/) · optional token | 60 seconds |
-| Optional schedules, gates and provider delays | [FlightAware AeroAPI](https://www.flightaware.com/commercial/aeroapi/) · optional key | 30 minutes |
+The board estimates movements from reported positions. It can miss flights, especially on the ground. For scheduled departures and confirmed changes, **ACSA flights** opens the official board at nine airports. See [how estimates work](docs/guide.md#flight-board).
 
-**Paid requests start when you enable a provider in Configure.** Check your API plan first. One airport at the default intervals makes about 1,440 radar requests and, if enabled, 48 board requests per day, plus reloads. Flightradar24 replaces the free radar source. FlightAware runs independently. The live board uses the same radar data as the map.
-
-Open [Flightradar24 Cape Town](https://www.flightradar24.com/data/airports/723/cape-town-international-airport) for its disruption index or [FlightAware FACT](https://www.flightaware.com/live/airport/FACT) for the full airport board. The card’s **Avg delay** reports the mean delay in its current FlightAware sample. [Read about coverage and calculations](docs/guide.md#flight-board).
+The free setup uses [adsb.lol](https://api.adsb.lol/docs) every minute and [NOAA AWC](https://aviationweather.gov/data/api/) every ten minutes. The radar and movement board share a request. Flightradar24 and FlightAware remain [optional metered providers](docs/guide.md#optional-schedules). Previously enabled providers stay enabled after an update.
 
 ## South African coverage
 
@@ -65,8 +72,20 @@ Open [Flightradar24 Cape Town](https://www.flightradar24.com/data/airports/723/c
 
 Availability depends on local receivers, airport reports and provider coverage. Missing observations can leave individual sensors unavailable. Use this integration for personal information only. It is unsuitable for navigation or flight operations.
 
+## Support
+
+[Report a bug](https://github.com/skstussy/ha-airport-traffic-za/issues/new) · [Troubleshooting](docs/guide.md#troubleshooting) · [Contributing](CONTRIBUTING.md)
+
+**Testing paid providers.** I use the free feeds. The optional Flightradar24 and FlightAware paths are tested with simulated responses. If you can help reproduce a provider-specific bug, [open an issue](https://github.com/skstussy/ha-airport-traffic-za/issues) with the provider, airport code, expected behaviour and what you saw. A redacted example usually helps. If you can offer temporary access, mention that in the issue so we can arrange it privately. Use a provider-approved, revocable test account with a spending limit and expiry. Never post keys, passwords, billing details or unredacted logs.
+
+If the integration has been useful, you can support development here.
+
+[Buy me a coffee on Ko-fi](https://ko-fi.com/skstussy43571) · [Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU)
+
 ## Credits
 
-Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway headings from [OurAirports](https://ourairports.com/data/). Weather from NOAA AWC. Optional feeds are subject to their providers’ terms. This independent project has no affiliation with the providers.
+Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway headings from [OurAirports](https://ourairports.com/data/).
 
-[MIT licence](LICENSE) · [Development](CONTRIBUTING.md)
+Relief uses [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) accessed on 16 December 2026. Global GMTED2010 and SRTM elevation data courtesy of the U.S. Geological Survey. Global ETOPO1 data from NOAA. [Terrain attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+
+Independent community project developed with generative AI assistance. Optional feeds are subject to their providers’ terms. [MIT licence](LICENSE)

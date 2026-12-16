@@ -1,13 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="59" fill="#0b1928"/>
-  <g fill="none" stroke="#54e5c8">
-    <circle cx="128" cy="128" r="99" stroke-width="7"/>
-    <circle cx="128" cy="128" r="66" stroke-width="4" opacity=".52"/>
-    <path d="M128 21v214M21 128h214" stroke-width="3" opacity=".3"/>
+  <title>Airport Traffic ZA</title>
+  <defs>
+    <linearGradient id="base" x2=".8" y2="1">
+      <stop stop-color="#124674"/><stop offset="1" stop-color="#071426"/>
+    </linearGradient>
+    <linearGradient id="radar" x1="0" y1="1" x2=".95" y2="0">
+      <stop stop-color="#34c3fc"/><stop offset="1" stop-color="#5cffc1"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="white"/><stop offset=".6" stop-color="#f2fcff"/><stop offset="1" stop-color="#b7ddff"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="256" height="256" rx="60"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#base)"/>
+    <g fill="none" stroke="url(#radar)" stroke-linecap="round">
+      <path d="M57 196A99 99 0 0 1 166 37M219 89A99 99 0 0 1 80 215" stroke-width="11"/>
+      <circle cx="128" cy="128" r="68" stroke-width="5" opacity=".38"/>
+      <path d="M30 128H226M128 30V226" stroke-width="3" opacity=".25"/>
+    </g>
+    <g transform="rotate(44 128 128)">
+      <path fill="#007f67" d="M121 170 68 284H188L135 170Z"/>
+      <path fill="#e33938" d="M115 164 0 239V284H49Z"/>
+      <path fill="#3479eb" d="M141 164 256 239V284H207Z"/>
+      <path fill="#ffbf32" d="M128 184 88 284H168Z"/>
+      <path fill="#071523" d="M128 202 98 284H158Z"/>
+      <path fill="url(#wing)" stroke="#0b2740" stroke-width="5" stroke-linejoin="round" paint-order="stroke"
+        d="M128 8 Q141 14 141 42 L141 75 217 132 Q220 135 220 142 V150 L141 122 137 165 163 185 V196 L128 186 93 196 V185 L119 165 115 122 36 150 V142 Q36 135 39 132 L115 75 115 42 Q115 14 128 8Z"/>
+    </g>
+    <rect x="2" y="2" width="252" height="252" rx="58" fill="none" stroke="#bce8ff" stroke-opacity=".23" stroke-width="4"/>
   </g>
-  <path d="M57 198l69-68" stroke="#54e5c8" stroke-width="6" stroke-linecap="round" stroke-dasharray="8 12"/>
-  <g transform="translate(137 117) rotate(42) scale(5)">
-    <path d="M0-14 Q2-14 2-9 L2-4 12 3 12 6 2 3 1.5 9 5 12 5 14 0 12 -5 14 -5 12 -1.5 9 -2 3 -12 6 -12 3 -2-4 -2-9 Q-2-14 0-14Z" fill="#f4fbff" stroke="#0b1928" stroke-width="1.7" paint-order="stroke"/>
-  </g>
-  <circle cx="61" cy="82" r="10" fill="#ffbe71" stroke="#0b1928" stroke-width="4"/>
 </svg>

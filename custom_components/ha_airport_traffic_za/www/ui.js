@@ -1,0 +1,151 @@
+const esc = (value) =>
+  String(value ?? "—").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const num = (n, suffix = "") =>
+  Number.isFinite(n) ? Math.round(n).toLocaleString("en-ZA") + suffix : "—";
+const clock = (iso, seconds = false) => {
+  const d = new Date(iso);
+  return !iso || isNaN(d)
+    ? "—"
+    : d.toLocaleTimeString("en-GB", {
+        timeZone: "Africa/Johannesburg",
+        hour: "2-digit",
+        minute: "2-digit",
+        ...(seconds ? { second: "2-digit" } : {}),
+      });
+};
+const plane =
+  "M0 -14 Q2 -14 2 -9 L2 -4 12 3 12 6 2 3 1.5 9 5 12 5 14 0 12 -5 14 -5 12 -1.5 9 -2 3 -12 6 -12 3 -2 -4 -2 -9 Q-2 -14 0 -14Z";
+
+export { esc, plane, num, clock };
+
+const shapes = {
+  flight:
+    "M2 17h20M6 14l10.8-9.6c1.8-1.6 4.4-.2 3.2 1.9L9 15l-5-3 1-1z M12 8 6 7l2-2 7 1 M18 8l-2 6",
+  ground: "M3 20h18 M3 8l3 2 12 4c3.3 1 4 4 1 4L6 14l-4-4z M10 11 8 5l2-1 6 9",
+  radar:
+    "M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12 20 4 M12 11a1 1 0 1 0 .01 0",
+  clock: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7v5l3 2",
+  weather:
+    "M9 19h9a4 4 0 1 0-1-7.9A6 6 0 1 0 9 19 M17 3v2 M21 5l-1 1 M21 9h2 M13 5l1 1",
+  wind: "M2 8h10a3 3 0 1 0-3-3 M2 12h17a3 3 0 1 0-3-3 M5 16h9a3 3 0 1 1-3 3",
+  compass: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7l4 10-4-2-4 2z",
+  fit: "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5",
+  shrink: "M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5",
+  labels: "M3 3h9l9 9-9 9-9-9z M8 7a1 1 0 1 0 0 2a1 1 0 1 0 0-2",
+  plus: "M4 12h16M12 4v16",
+  minus: "M4 12h16",
+  reset: "M4 11a8 8 0 1 1 2 7M4 5v6h6",
+  chevron: "M6 9l6 6 6-6",
+  link: "M5 19 19 5M7 5h12v12",
+  expand: "M10 6l6 6-6 6",
+  up: "M5 16 17 4 M7 4h10v10",
+  down: "M5 4l12 12 M7 16h10V6",
+  check: "M4 12l5 5L20 6",
+  warning: "M12 4 2 21h20z M12 10v4 M12 17v.1",
+};
+export function icon(key, size = 18) {
+  return `<svg class="icon" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${shapes[key]}"/></svg>`;
+}
+export function jet(angle = 45, size = 20) {
+  return `<svg class="icon" aria-hidden="true" viewBox="-17 -17 34 34" width="${size}" height="${size}"><path d="${plane}" fill="currentColor" transform="rotate(${Number(angle) || 0})"/></svg>`;
+}
+export const flag = `<svg class="flag" aria-label="South Africa" role="img" viewBox="0 0 30 20"><path fill="#ed4a46" d="M0 0h30v10H0z"/><path fill="#375cc7" d="M0 10h30v10H0z"/><path d="M0 0 15 10 0 20M15 10H30" fill="#131b23" stroke="#fff" stroke-width="10"/><path d="M0 0 15 10 0 20" fill="#141a20" stroke="#ffbe43" stroke-width="10" stroke-linejoin="bevel"/><path d="M0 0 15 10 0 20M15 10H30" stroke="#129c66" stroke-width="6" fill="none"/></svg>`;
+export function empty(title, note = "", key = "radar") {
+  return `<div class="empty"><span>${icon(key, 26)}</span><b>${esc(title)}</b>${note ? `<small>${esc(note)}</small>` : ""}</div>`;
+}
+export function details(p, open) {
+  if (!p) return "";
+  const angle = Number.isFinite(p.track) ? Math.round(p.track) % 360 : null;
+  const route =
+    p.origin && p.destination
+      ? `${esc(p.origin)} → ${esc(p.destination)}`
+      : esc(p.registration);
+  const metric = (label, value) =>
+    `<div><small>${label}</small><b>${value}</b></div>`;
+  const values = [
+    ["Registration", esc(p.registration)],
+    ["Track", angle == null ? "—" : angle + "°"],
+    ["Vertical speed", num(p.vertical_fpm, " ft/min")],
+    ["Distance", esc(p.distance_km.toFixed(1)) + " km"],
+    ["Movement", esc(p.movement || (p.ground ? "On ground" : "Airborne"))],
+    ["Position time", clock(p.observed, true)],
+  ];
+  if (p.eta) values.push(["Provider ETA", clock(p.eta)]);
+  return `<section class="details">
+   <button data-action="detail" aria-expanded="${open}" aria-label="Flight details for ${esc(p.callsign)}">
+    <span class="mark">${jet(angle ?? 45, 25)}</span>
+    <span class="identity"><strong>${esc(p.callsign)}</strong><small>${esc(p.aircraft_type)} · ${route}</small></span>
+    ${metric("Altitude", p.ground ? "Ground" : num(p.altitude_ft, " ft"))}
+    ${metric("Speed", num(p.speed_kt, " kt"))}
+    ${p.calculated_eta ? metric("Calc. ETA", `<span class="mint">${clock(p.calculated_eta)}</span>`) : metric("Distance", esc(p.distance_km.toFixed(1)) + " km")}
+    ${icon("chevron", 16)}
+   </button>${open ? `<div class="extra">${values.map((args) => metric(...args)).join("")}</div>` : ""}
+  </section>`;
+}
+
+export function trafficRow(p, current) {
+  const climb = Number(p.vertical_fpm) || 0;
+  const status = p.ground ? "Ground" : num(p.altitude_ft, " ft");
+  return `<button class="row traffic ${p === current ? "chosen" : ""}" data-id="${esc(p.id)}" aria-pressed="${p === current}">
+    <span class="badge ${p.ground ? "amber" : ""}">${jet(p.track ?? 45, 21)}</span>
+    <div><b>${esc(p.callsign)}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small></div>
+    <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
+    <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(p.movement || (p.ground ? "On ground" : climb > 125 ? "Climbing" : climb < -125 ? "Descending" : "Airborne"))}</small></div>
+  </button>`;
+}
+
+export function liveBoard(rows, tab, planes) {
+  if (!rows)
+    return empty(
+      "Movement data unavailable",
+      "Check the Live arrivals and Live departures sensors.",
+      "warning",
+    );
+  if (!rows.length)
+    return tab === "arrivals"
+      ? empty(
+          "No approaching aircraft",
+          "No landings detected in the last 20 minutes.",
+          "ground",
+        )
+      : empty(
+          "No departures detected",
+          "Showing the last 20 minutes.",
+          "flight",
+        );
+  return rows
+    .map((r) => {
+      const eta = r.time_source === "calculated";
+      const active = planes.some((p) => p.id === r.id);
+      const tag = active ? "button" : "div";
+      const action = active
+        ? `data-id="${esc(r.id)}" title="Show aircraft on radar"`
+        : "";
+      return `<${tag} class="row movement" ${action}>
+      <span class="badge ${eta ? "mint" : ""}">${icon(eta ? "ground" : tab === "arrivals" ? "check" : "flight", 20)}</span>
+      <div><b>${esc(r.flight)}</b><small>${esc(r.aircraft_type || r.registration)}</small></div>
+      <div class="${eta ? "mint" : ""}">${esc(r.status)}<small>${eta ? num(r.airport_distance_km, " km") : esc(r.registration)}</small></div>
+      <div><b>${clock(r.time)}</b><small>${eta ? "Calc. ETA" : "Observed"}</small></div></${tag}>`;
+    })
+    .join("");
+}
+
+export function schedule(rows) {
+  if (!rows) return empty("Schedule unavailable", "", "warning");
+  if (!rows.length) return empty("No scheduled flights returned.", "", "clock");
+  return rows
+    .map(
+      (r) => `<div class="row schedule">
+    <div><b>${esc(r.flight)}</b><small>${esc(r.aircraft_type)}</small></div>
+    <div>${esc(r.airport)}<small>${r.cancelled ? "Cancelled" : r.en_route ? "En route" : esc(r.status)}</small></div>
+    <div>${clock(r.time)}<small class="${r.delay_min >= 15 ? "amber" : ""}">${r.delay_min > 0 ? "+" + num(r.delay_min, " min") : r.estimated ? "Est." : "Sched."}</small></div>
+    </div>`,
+    )
+    .join("");
+}

@@ -28,7 +28,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.2.0")
+    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.3.0")
     return True
 
 

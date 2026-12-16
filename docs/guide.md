@@ -1,19 +1,90 @@
-# Radar and automations
+<img align="right" src="../custom_components/ha_airport_traffic_za/brand/icon.png" width="84" alt="">
 
-## Set up your view
+# HA Airport Traffic ZA user manual
+
+**Version 0.3.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+
+Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
+
+[Install](#installation-and-updates) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
+
+## Installation and updates
+
+### Install through HACS
+
+1. Use Home Assistant 2026.4 or newer. In HACS, open the three-dot menu and choose **Custom repositories**.
+2. Paste `https://github.com/skstussy/ha-airport-traffic-za`, choose **Integration**, then download **HA Airport Traffic ZA**. The dashboard card is part of this download.
+3. Restart Home Assistant. Open **Settings → Devices & services → Add integration** and search for **HA Airport Traffic ZA**.
+4. Pick your airport. Cape Town International (CPT / FACT) is the default. Leave the two optional provider switches off. No keys are needed.
+5. Open the new airport device and copy the entity ID of **Airborne**. The ID depends on the airport and any custom names.
+6. Reload the dashboard in your browser. Choose **Edit dashboard → Add card → Manual**. Paste the following YAML and substitute your entity ID.
+
+```yaml
+type: custom:airport-traffic-za
+entity: sensor.cpt_airborne
+```
+
+The card finds the other sensors belonging to the same airport. Keep **Airborne**, **Live arrivals**, **Live departures** and **Temperature** enabled. Add a separate card for each airport.
+
+### Install manually
+
+Download the versioned `ha-airport-traffic-za-*.zip` asset from [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases/latest). Extract it into the Home Assistant configuration directory. The final path should be `/config/custom_components/ha_airport_traffic_za/manifest.json`. Keep the `brand`, `translations` and `www` folders, including all terrain files. Restart and continue from step 3 above.
+
+### Upgrade or roll back
+
+Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. Your card YAML stays the same. A restart clears recent track history. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
+
+## Check your setup
+
+| Check | Expected result |
+| --- | --- |
+| Open Configure | Both metered provider switches are off for a free installation. |
+| Look at the header | The airport name and codes match your choice. The time beside **RADAR** advances after a successful refresh, normally every minute. |
+| Tap **On ground** | The map and list show only ground reports. Tap the same counter or the filter name on the map to clear it. An empty filtered list is normal. |
+| Tap a plane or traffic row | The aircraft highlights in mint and the strip beneath the map shows its callsign. Tap the strip to expand its details. |
+| Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
+| Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
+| Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## Using the card
+
+![Radar controls and flight selection](radar.png)
+
+*Illustrative Cape Town traffic. The controls work with the free sources.*
+
+| Control | Action |
+| --- | --- |
+| **Airborne**, **On ground**, **Overhead** | Filter the map and the traffic list. Counts refer to the configured circles, independent of zoom. |
+| **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the earliest qualifying approach. The selected flight can have a different ETA. |
+| **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. Tap the multiplier to reset. |
+| Tag symbol | Hide or show callsigns. The selected aircraft keeps priority when labels overlap. |
+| Corner brackets | Put the radar above the flight list. Tap again to restore the default layout. |
+| Flight strip | Show registration, track in degrees, vertical speed, distance, movement and position time. A dash means a field was missing. |
+| Weather strip | Show or hide the original METAR airport weather report. |
+| **Traffic**, **Arrivals**, **Departures** | Switch lists. Select an active movement to locate its aircraft. The Traffic tab clears map filters. |
+
+On narrow cards the list sits below the radar. For a tablet or desktop, allow more than 755 pixels of card width to see both panels side by side. Use **Tab** to move between interactive controls and **Enter** or **Space** to activate a focused aircraft.
+
+<p align="center">
+  <img src="mobile.png" width="300" alt="Phone radar and traffic list">
+  <img src="details.png" width="300" alt="Expanded aircraft details and METAR on a phone">
+</p>
+
+### Reading the radar
+
+- **White** indicates an aircraft position, **amber** indicates a ground report and **mint** highlights the selection. The small central diamond marks the airport when it is in view. A marker can have an unknown altitude and be excluded from airborne and overhead counts.
+- North is up. The range badge gives the outer ring’s radius. The three inner rings divide that radius into quarters. Zoom changes the map while the traffic list keeps its configured range.
+- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. Only radar and weather readings require network access in free mode.
+- Trails join up to 12 reported positions while the dashboard is open. They clear on reload, lost contact or a long gap. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
+- Header time is the last radar refresh. Position time belongs to a specific aircraft. Weather time is the airport observation time. Card times use South African Standard Time (UTC+2). Altitude is in feet, speed in knots and distance in kilometres.
+
+### Track aircraft near home
 
 Each airport has its own device and settings. Add the integration again to monitor another airport. Duplicate entries for the same airport are blocked.
 
 Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure**. The default radar covers 40 km around the airport. Choose 5–150 km for the radar and 1–20 km for the overhead count. The smaller radius must fit inside the larger one.
 
 **Centre radar on Home Assistant** moves both circles to your configured home location if it is within 100 km of the airport. This sends coordinates rounded to three decimal places to the selected radar service and includes the centre in the Airborne sensor attributes. Share dashboard access accordingly. Reload the entry after moving Home Assistant. If home is out of range after a move, radar falls back to the airport. Weather and schedules always refer to the airport.
-
-### Reading the radar
-
-- North is at the top. Rings divide the displayed radius into four equal distances in kilometres. The diamond marks the airport. Use **+** and **−** to zoom locally without fetching more data.
-- Mint symbols show aircraft positions, amber marks ground reports and white highlights the selected aircraft. Select a marker or list row for the aircraft details. Unknown altitudes are excluded from airborne and overhead counts. Ground status is approximate, especially for zero-altitude Flightradar24 reports.
-- Trails connect up to 12 observed positions while the card is open. They reset on reload, loss of contact or a long gap. The card shows up to 100 aircraft. The list covers the configured radius even when zoomed in.
-- The time in the header is the last radar refresh in South African Standard Time (UTC+2). The weather line shows the observation time. Hover over it for the raw report.
 
 ## Sensors and alerts
 
@@ -55,6 +126,10 @@ mode: single
 
 ## Flight board
 
+![Live approaches with calculated ETAs and recent observed landings](arrivals.png)
+
+*Sample board. The live and optional schedule sources are displayed separately.*
+
 ### Free live movements
 
 The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Refresh every 30–60 seconds for best coverage. Longer intervals may skip an entire movement.
@@ -75,7 +150,7 @@ History is held in memory for 20 minutes and clears when the entry reloads or Ho
 
 ### Optional schedules
 
-The following options can incur charges. To use the free live board, keep both provider switches off. If you use Flightradar24 as the radar source, movement detection only sees the configured map area to avoid increasing metered usage.
+These optional features can incur charges. To use the free live board, keep both provider switches off. If you use Flightradar24 as the radar source, movement detection only sees the configured map area to avoid increasing metered usage.
 
 Enable **FlightAware** under Configure and enter an AeroAPI key with access to airport flights. A board update fetches one page of `/airports/{ICAO}/flights`. The integration keeps up to 15 upcoming arrivals and 15 upcoming departures from that page. Open either tab and select **FlightAware** for upcoming flights. Choose **Live radar** to return to the movement estimates. Times use estimates when available and schedules otherwise. Gate times take priority over runway times within each group. The board can lag between polls. It is a sample, particularly at busy airports.
 
@@ -86,9 +161,20 @@ En route means the provider reported takeoff but has yet to report landing. Grou
 | Symptom | Check |
 | --- | --- |
 | Card missing | Refresh your browser after restart. Confirm that the integration loaded and that the card points to the Airborne entity. The bundled module is served at `/ha_airport_traffic_za/airport-traffic-za.js`. |
+| Map or icon looks outdated | Restart Home Assistant after the upgrade. Hard-refresh the browser or reopen the companion app. Check that the latest `www` files installed together. |
+| No aircraft after filtering | Tap **Traffic** to clear the filter, then tap the zoom multiplier to reset the view. |
+| No arrivals or departures | Confirm that the movement sensors are enabled. Allow time for a qualifying track. The ground receiver may miss a landing. |
 | Radar shows zero | Increase the radius and check the observation time. Short overflights can fall between polls. Receiver coverage and ground visibility vary. |
 | Weather unavailable | The station must return a METAR less than three hours old. Other feeds keep updating. |
 | Paid feed unavailable | Check Home Assistant logs, API entitlements and credits. Access denials retry after at least an hour. Rate limits retry after at least 15 minutes. Correcting a key in Configure reloads the entry immediately. |
 | Replace or remove an API key | With a provider enabled, a blank password field retains its key. Switch it off and save to remove the stored key. Protect your Home Assistant backups. |
 
 When reporting a problem, include the airport code, Home Assistant version and integration diagnostics. Exclude API keys, home coordinates and raw state dumps.
+
+## Feedback and support
+
+**Testing paid providers.** I use the free feeds. The optional Flightradar24 and FlightAware paths are tested with simulated responses. If you can help reproduce a provider-specific bug, [open an issue](https://github.com/skstussy/ha-airport-traffic-za/issues) with the provider, airport code, expected behaviour and what you saw. A redacted example usually helps. If you can offer temporary access, mention that in the issue so we can arrange it privately. Use a provider-approved, revocable test account with a spending limit and expiry. Never post keys, passwords, billing details or unredacted logs.
+
+[Buy me a coffee on Ko-fi](https://ko-fi.com/skstussy43571) · [Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU)
+
+[Back to the project](../README.md) · [Data sources and credits](../README.md#credits)

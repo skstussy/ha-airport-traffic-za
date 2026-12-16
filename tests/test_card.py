@@ -34,6 +34,8 @@ def snapshot():
                 ground=ft == 0,
                 altitude_ft=ft,
                 speed_kt=kt,
+                observed="2026-12-16T12:35:58Z",
+                vertical_fpm=-720 if ident == "SAA327" else None,
             )
         )
 
@@ -46,6 +48,9 @@ def snapshot():
 
     eta = "2026-12-16T12:39:00Z"
     traffic[0].update(calculated_eta=eta, movement="Approaching")
+    traffic[4].update(calculated_eta="2026-12-16T12:44:00Z", movement="Approaching")
+    traffic[3].update(movement="Climbing", vertical_fpm=950, track=157)
+    traffic[6].update(movement="Taxiing")
 
     def movement(idx, status, when):
         p = traffic[idx]
@@ -82,6 +87,7 @@ def snapshot():
             category="VFR",
             wind=170,
             speed_kt=13,
+            report="METAR FACT 161200Z 17013KT CAVOK 21/15 Q1016",
             observed="2026-12-16T12:00:00Z",
         ),
         sensor(
@@ -129,16 +135,25 @@ def browser():
         chrome.close()
 
 
-@pytest.mark.parametrize("width", [360, 960])
+@pytest.mark.parametrize("width", [300, 360, 420, 600, 768, 960, 1280])
 def test_card(browser, width):
     page = browser.new_page(viewport={"width": width, "height": 1100}, device_scale_factor=1.5)
     errors = []
+    page.set_default_timeout(5000)
     page.on("pageerror", lambda exc: errors.append(str(exc)))
 
     def serve(route):
+        if not route.request.url.startswith("http://test.local/"):
+            errors.append("Unexpected network request")
+            route.abort()
+            return
         name = route.request.url.split("/")[-1]
-        if name in {"airport-traffic-za.js", "map.js"}:
+        if name in {"airport-traffic-za.js", "map.js", "ui.js", "scope.js", "styles.js"}:
             route.fulfill(path=WWW / name, content_type="text/javascript")
+        elif name == "icon.png":
+            route.fulfill(path=WWW / name, content_type="image/png")
+        elif name.endswith(".webp"):
+            route.fulfill(path=WWW / "terrain" / name, content_type="image/webp")
         else:
             route.fulfill(
                 content_type="text/html",
@@ -162,10 +177,55 @@ def test_card(browser, width):
     assert not errors
     assert page.locator(".target").count() == 7
     assert page.evaluate("document.documentElement.scrollWidth") <= width
+    assert (
+        page.locator("header img").evaluate("async el=>{await el.decode();return el.naturalWidth}")
+        == 128
+    )
+    assert page.locator(".map image").get_attribute("href").endswith("/terrain/FACT.webp")
+
+    def check_layout():
+        assert (
+            page.evaluate("""() => Array.from(card.shadowRoot.querySelectorAll(
+          'ha-card, header, .stats, .scope, .row, .details, .weather, footer, nav, .extra'
+        )).filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)""")
+            == []
+        )
+
+    check_layout()
     if __name__ == "__main__":
         target = ROOT / "docs" / ("mobile.png" if width == 360 else "radar.png")
         target.parent.mkdir(exist_ok=True)
         page.locator("airport-traffic-za").screenshot(path=target)
+    page.locator("[data-action=detail]").click()
+    assert "-720 ft/min" in page.locator(".extra").inner_text()
+    page.locator("[data-action=metar]").click()
+    assert "CAVOK" in page.locator(".report").inner_text()
+    check_layout()
+    if __name__ == "__main__" and width == 360:
+        page.locator("airport-traffic-za").screenshot(path=ROOT / "docs" / "details.png")
+    page.locator("[data-action=detail]").click()
+    page.locator("[data-action=metar]").click()
+    page.locator("[data-action=ground]").click()
+    assert page.locator(".target").count() == 1
+    assert "SAA336" in page.locator(".details").inner_text()
+    page.locator("[data-action=air]").click()
+    assert page.locator(".target").count() == 6
+    page.locator("[data-action=overhead]").click()
+    assert page.locator(".target").count() == 0
+    assert "Clear the filter" in page.locator(".empty").inner_text()
+    page.locator("[data-action=all]").click()
+    page.locator("[data-action=labels]").click()
+    assert page.locator(".target text").count() == 1
+    page.locator("[data-action=labels]").click()
+    page.locator("[data-action=expanded]").click()
+    assert page.locator("main.expanded").count() == 1
+    check_layout()
+    page.locator("[data-action=expanded]").click()
+    page.locator("[data-action=eta]").click()
+    assert page.locator(".movement").count() == 3
+    page.locator("[data-tab=traffic]").click()
+    page.locator(".target[data-id='PH-BVO']").press("Enter")
+    assert "KLM597" in page.locator(".details").inner_text()
     page.locator(".target").filter(has_text="KLM597").click()
     assert "KLM597" in page.locator(".details").inner_text()
     page.get_by_label("Zoom in").click()
@@ -175,6 +235,7 @@ def test_card(browser, width):
     assert "14:39" in page.locator(".list").inner_text()
     assert "Calc. ETA" in page.locator(".list").inner_text()
     assert "Landed" in page.locator(".list").inner_text()
+    check_layout()
     assert (
         page.get_by_text("ACSA flights")
         .get_attribute("href")
@@ -190,6 +251,9 @@ def test_card(browser, width):
     assert "Departed" in page.locator(".list").inner_text()
     assert "14:29" in page.locator(".list").inner_text()
     assert "Observed" in page.locator(".list").inner_text()
+    check_layout()
+    # No paid board or browser network dependencies in free mode.
+    assert not errors
     state["states"]["sensor.cpt_en_route"] = paid_board()
     state["states"]["sensor.cpt_airborne"]["attributes"]["board_enabled"] = True
     page.evaluate("h=>card.hass=h", state)
@@ -203,8 +267,19 @@ def test_card(browser, width):
     attr["aircraft"][0]["callsign"] = "<img src=x onerror=alert(1)>"
     attr["updated"] = "2026-12-16T12:37:00Z"
     page.evaluate("h=>card.hass=h", state)
-    assert page.locator("img").count() == 0
+    assert page.locator("img").count() == 1
+    assert page.locator("img[src=x]").count() == 0
+    assert "<img src=x" in page.locator(".list").inner_text()
     assert page.evaluate("card.trails.get('ZS-SZF').length") == 2
+    attr["aircraft"] = [
+        dict(attr["aircraft"][0], id=str(i), callsign=f"TEST{i}", east_km=i % 4, north_km=i % 5)
+        for i in range(100)
+    ]
+    page.evaluate("h=>card.hass=h", state)
+    assert page.locator(".target").count() == 100
+    assert page.locator(".target text").count() <= 14
+    page.locator(".traffic").last.click()
+    assert page.locator(".locked").get_attribute("data-id") == "99"
     attr["aircraft"] = []
     page.evaluate("h=>card.hass=h", state)
     assert "No aircraft" in page.locator(".list").inner_text()
@@ -217,6 +292,19 @@ def test_card(browser, width):
     assert "14:39" not in page.locator(".list").inner_text()
     assert not errors
     page.close()
+
+
+def test_local_assets():
+    from custom_components.ha_airport_traffic_za.const import AIRPORTS
+
+    terrain = WWW / "terrain"
+    assert {p.stem for p in terrain.glob("*.webp")} == set(AIRPORTS)
+    for airport in AIRPORTS:
+        data = (terrain / f"{airport}.webp").read_bytes()
+        assert data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    for size, name in [(128, "www/icon.png"), (256, "brand/icon.png"), (512, "brand/icon@2x.png")]:
+        data = (WWW.parent / name).read_bytes()
+        assert data[16:24] == size.to_bytes(4, "big") * 2
 
 
 if __name__ == "__main__":
