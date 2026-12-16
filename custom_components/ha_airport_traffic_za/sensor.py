@@ -1,0 +1,126 @@
+"""Stable per-airport sensors with bounded, recorder-friendly attributes."""
+
+from homeassistant.components.sensor import SensorDeviceClass as Class
+from homeassistant.components.sensor import (
+    SensorEntity,
+    SensorEntityDescription,
+)
+from homeassistant.const import (
+    UnitOfPressure,
+    UnitOfSpeed,
+    UnitOfTemperature,
+    UnitOfTime,
+)
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import AIRPORTS, ATTRIBUTIONS, DOMAIN, NAME, links
+
+PARALLEL_UPDATES = 0
+
+
+def description(key, icon, device_class=None, unit=None):
+    return SensorEntityDescription(
+        key=key,
+        translation_key=key,
+        icon=f"mdi:{icon}",
+        device_class=device_class,
+        native_unit_of_measurement=unit,
+    )
+
+
+SENSORS = {
+    "radar": [
+        description("airborne", "airplane"),
+        description("on_ground", "airplane-landing"),
+        description("overhead", "radar"),
+        description("nearest", "airplane-marker"),
+    ],
+    "weather": [
+        description("temperature", "thermometer", Class.TEMPERATURE, UnitOfTemperature.CELSIUS),
+        description("wind_speed", "weather-windy", Class.WIND_SPEED, UnitOfSpeed.KNOTS),
+        description("wind_gust", "weather-windy", Class.WIND_SPEED, UnitOfSpeed.KNOTS),
+        description("wind_direction", "compass-outline", None, "°"),
+        description("pressure", "gauge", Class.ATMOSPHERIC_PRESSURE, UnitOfPressure.HPA),
+        description("category", "weather-cloudy"),
+    ],
+    "board": [
+        description("inbound", "airplane-landing"),
+        description("next_arrival", "airplane-clock", Class.TIMESTAMP),
+        description("next_departure", "airplane-takeoff", Class.TIMESTAMP),
+        description("average_delay", "clock-alert-outline", Class.DURATION, UnitOfTime.MINUTES),
+        description("delayed", "timer-alert-outline"),
+    ],
+}
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities(
+        AirportSensor(entry, feed, desc) for feed in entry.runtime_data for desc in SENSORS[feed]
+    )
+
+
+class AirportSensor(CoordinatorEntity, SensorEntity):
+    """Use an ICAO-based unique ID even if display names or providers change."""
+
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset(
+        {
+            "aircraft",
+            "arrivals",
+            "departures",
+            "updated",
+            "report",
+            "centre",
+            "airport_position",
+        }
+    )
+
+    def __init__(self, entry, feed, desc):
+        super().__init__(entry.runtime_data[feed])
+        self.entity_description = desc
+        self.icao = entry.data["airport"]
+        self.board_enabled = "board" in entry.runtime_data
+        airport = AIRPORTS[self.icao]
+        self._attr_unique_id = f"{self.icao}_{desc.key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, self.icao)},
+            name=airport.iata,
+            entry_type=DeviceEntryType.SERVICE,
+            manufacturer=NAME,
+            model=airport.name,
+            configuration_url=links(self.icao)["flightradar24"],
+        )
+        if feed == "radar":
+            feed = "fr24" if entry.options.get("fr24_token") else "adsb"
+        self._attr_attribution = ATTRIBUTIONS[feed]
+
+    @property
+    def native_value(self):
+        key = self.entity_description.key
+        value = (self.coordinator.data or {}).get(key)
+        return value.get("callsign") if key == "nearest" and value else value
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data if self.available else {}
+        key = self.entity_description.key
+        attrs = {"airport_icao": self.icao, "za_sensor": key}
+        if key == "airborne":
+            attrs.update(data.get("traffic", {}))
+            attrs.update(
+                board_enabled=self.board_enabled,
+                ground_count=data.get("on_ground"),
+                overhead_count=data.get("overhead"),
+            )
+        if key == "nearest":
+            attrs.update(data.get("nearest") or {})
+        if key == "temperature":
+            attrs.update(data.get("conditions", {}))
+        if key == "inbound":
+            attrs.update(data.get("board", {}))
+            attrs.update(
+                average_delay=data.get("average_delay"),
+                sample_size=data.get("sample_size"),
+            )
+        return attrs

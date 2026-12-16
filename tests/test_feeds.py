@@ -1,0 +1,169 @@
+"""Offline tests for radar, airport reports and the FlightAware board."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from custom_components.ha_airport_traffic_za import feeds
+from custom_components.ha_airport_traffic_za.const import AIRPORTS, links
+from custom_components.ha_airport_traffic_za.diagnostics import async_get_config_entry_diagnostics
+
+CPT = (-33.97403, 18.60433)
+NOW = datetime.now(UTC)
+
+
+def client(result, status=200):
+    session = MagicMock()
+    session.get.return_value.__aenter__.return_value = SimpleNamespace(
+        status=status, headers={}, json=AsyncMock(return_value=result)
+    )
+    return session
+
+
+def test_metadata():
+    folder = Path(feeds.__file__).parent
+    assert json.loads((folder / "strings.json").read_text(encoding="utf-8")) == json.loads(
+        (folder / "translations/en.json").read_text(encoding="utf-8")
+    )
+    assert len(AIRPORTS) == len({a.iata for a in AIRPORTS.values()}) == 22
+    assert all(
+        -35 < a.lat < -22 and 16 < a.lon < 33 and k.startswith("FA") for k, a in AIRPORTS.items()
+    )
+    assert links("FACT")["flightradar24"].endswith("723/cape-town-international-airport")
+
+
+async def test_adsb():
+    p = dict(lat=-33.97, lon=18.61, hex="abc", flight="  SAA123 ", alt_baro=3100, gs=120, t="A320")
+    rows = [
+        p,
+        p,
+        {**p, "hex": "g", "alt_baro": "ground"},
+        {**p, "hex": "far", "lat": -33.66, "lon": 18.96},
+        {**p, "hex": "missing", "lat": None},
+        {**p, "hex": "stale", "seen_pos": 121},
+        None,
+        {**p, "hex": "unknown", "alt_baro": None},
+    ]
+    session = client({"ac": rows})
+    data = await feeds.radar(session, "FACT", CPT, 40, 5, None)
+    assert session.get.call_args.args[0].endswith("/22")
+    assert "Authorization" not in session.get.call_args.kwargs["headers"]
+    assert data["airborne"] == data["overhead"] == data["on_ground"] == 1
+    assert data["nearest"]["callsign"] == "SAA123"
+    assert len(data["traffic"]["aircraft"]) == 3
+
+
+async def test_fr24():
+    plane = {
+        "fr24_id": "abc",
+        "callsign": "LNK97",
+        "lat": -34.12,
+        "lon": 18.62,
+        "alt": 6000,
+        "gspeed": 230,
+        "type": "E190",
+        "timestamp": NOW.isoformat(),
+    }
+    session = client(
+        {
+            "data": [
+                plane,
+                {**plane, "fr24_id": "2", "alt": 0},
+                {**plane, "fr24_id": "3", "timestamp": (NOW - timedelta(minutes=3)).isoformat()},
+            ]
+        }
+    )
+    result = await feeds.radar(session, "FACT", CPT, 40, 5, "token")
+    args = session.get.call_args.kwargs
+    assert args["headers"]["Authorization"] == "Bearer token"
+    assert args["headers"]["Accept-Version"] == "v1"
+    north, south, west, east = map(float, args["params"]["bounds"].split(","))
+    assert north > CPT[0] > south and west < CPT[1] < east
+    assert result["nearest"]["aircraft_type"] == "E190"
+    assert result["on_ground"] == result["airborne"] == 1
+    assert result["overhead"] == 0
+
+
+async def test_metar():
+    r = {
+        "icaoId": "FACT",
+        "obsTime": NOW.timestamp(),
+        "rawOb": "METAR FACT",
+        "wdir": "VRB",
+        "temp": 0,
+        "wspd": 12,
+    }
+    w = await feeds.weather(client([r]), "FACT")
+    assert (
+        w["wind_direction"] is None and w["conditions"]["wind"] == "VRB" and w["temperature"] == 0
+    )
+    for rows in ([], [{**r, "obsTime": 0}], None):
+        with pytest.raises(feeds.FeedError):
+            await feeds.weather(client(rows), "FACT")
+
+
+async def test_board():
+    a = {
+        "scheduled_in": "2026-12-01T10:15:00Z",
+        "estimated_in": "2026-12-01T10:32:00Z",
+        "actual_off": "2026-12-01T08:00:00Z",
+        "ident": "SAA327",
+        "origin": {"code_iata": "JNB"},
+    }
+    d = {"scheduled_off": "2026-12-01T08:00:00Z", "estimated_off": "2026-12-01T07:56:00Z"}
+    session = client(
+        {
+            "scheduled_arrivals": [
+                a,
+                {**a, "cancelled": True, "estimated_in": "2026-12-01T09:02:00Z"},
+            ],
+            "scheduled_departures": [d],
+        }
+    )
+    result = await feeds.operations(session, "FACT", "secret")
+    assert session.get.call_args.kwargs["params"] == {"max_pages": 1}
+    assert session.get.call_args.kwargs["headers"]["x-apikey"] == "secret"
+    assert result["inbound"] == result["delayed"] == 1
+    assert result["next_arrival"].minute == 32
+    assert result["average_delay"] == 8.5
+    assert result["board"]["arrivals"][1]["airport"] == "JNB"
+    assert (
+        feeds.flight({"scheduled_in": a["scheduled_in"], "estimated_on": a["estimated_in"]}, True)[
+            "delay_min"
+        ]
+        is None
+    )
+
+
+async def test_empty():
+    data = await feeds.radar(client({"ac": []}), "FACT", CPT, 40, 5, None)
+    assert data["nearest"] is None and data["airborne"] == 0
+    board = feeds.parse_board({"scheduled_arrivals": [], "scheduled_departures": []})
+    assert board["average_delay"] is board["next_departure"] is None
+    with pytest.raises(feeds.FeedError):
+        await feeds.radar(client({}), "FACT", CPT, 40, 5, None)
+
+
+@pytest.mark.parametrize("status", [301, 401, 403, 429, 503])
+async def test_safe_failures(status):
+    session = client({"message": "secret"}, status)
+    with pytest.raises(feeds.FeedError) as exc:
+        await feeds.operations(session, "FACT", "secret")
+    assert "secret" not in str(exc.value)
+    assert session.get.call_args.kwargs["allow_redirects"] is False
+    if status == 429:
+        assert exc.value.retry >= 900
+
+
+async def test_diagnostics():
+    entry = SimpleNamespace(
+        data={"airport": "FACT"},
+        options={"fr24_token": "secret", "aeroapi_key": "private"},
+        runtime_data={},
+    )
+    diagnostics = await async_get_config_entry_diagnostics(None, entry)
+    assert diagnostics == {"airport": "FACT", "radar_source": "Flightradar24", "feeds": {}}

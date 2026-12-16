@@ -1,0 +1,95 @@
+{
+  "title": "HA Airport Traffic ZA",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose a South African airport",
+        "description": "Start with adsb.lol radar and NOAA airport weather. Use Configure after setup to adjust coverage or connect paid feeds.",
+        "data": {
+          "airport": "Airport"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This airport is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Radar and flight data",
+        "description": "Enabling Flightradar24 or FlightAware starts metered requests immediately. Check your plan first. Leave a key blank to retain it. Switching a provider off deletes its key.",
+        "data": {
+          "home": "Centre radar on Home Assistant",
+          "radius": "Radar radius (km)",
+          "overhead": "Overhead radius (km)",
+          "radar_interval": "Radar refresh (seconds)",
+          "use_fr24": "Use Flightradar24 instead of adsb.lol",
+          "fr24_token": "Flightradar24 API token",
+          "use_board": "Enable FlightAware flight board",
+          "aeroapi_key": "FlightAware AeroAPI key",
+          "board_interval": "Flight board refresh (minutes)"
+        },
+        "data_description": {
+          "home": "Sends your home coordinates rounded to three decimals to the radar provider. Home must be within 100 km of the airport.",
+          "radar_interval": "One request per update. Flightradar24 charges credits based on results.",
+          "board_interval": "One page per update. At 30 minutes, expect 48 requests per day per airport, plus reloads."
+        }
+      }
+    },
+    "error": {
+      "too_wide": "Overhead distance cannot exceed the radar radius.",
+      "invalid_key": "Enter an API credential without spaces.",
+      "outside_area": "Home must be within 100 km of this airport."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "airborne": {
+        "name": "Airborne"
+      },
+      "on_ground": {
+        "name": "On ground"
+      },
+      "overhead": {
+        "name": "Overhead"
+      },
+      "nearest": {
+        "name": "Nearest aircraft"
+      },
+      "temperature": {
+        "name": "Temperature"
+      },
+      "wind_speed": {
+        "name": "Wind speed"
+      },
+      "wind_gust": {
+        "name": "Wind gust"
+      },
+      "wind_direction": {
+        "name": "Wind direction"
+      },
+      "pressure": {
+        "name": "Pressure"
+      },
+      "category": {
+        "name": "Flight category"
+      },
+      "inbound": {
+        "name": "En route"
+      },
+      "next_arrival": {
+        "name": "Next arrival"
+      },
+      "next_departure": {
+        "name": "Next departure"
+      },
+      "average_delay": {
+        "name": "Average delay"
+      },
+      "delayed": {
+        "name": "Delayed flights"
+      }
+    }
+  }
+}
