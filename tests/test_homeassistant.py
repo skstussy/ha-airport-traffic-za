@@ -149,7 +149,7 @@ async def test_visual_flight_triggers(hass):
         await hass.async_block_till_done()
         entry = result["result"]
         radar = entry.runtime_data["radar"]
-        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "FACT")})
+        (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
         offered = await async_get_device_automations(
             hass, DeviceAutomationType.TRIGGER, [device.id]
         )

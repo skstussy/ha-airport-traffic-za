@@ -2,11 +2,11 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.4.1** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.5.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
-[Install](#installation-and-updates) · [Card settings](#card-settings) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
+[Install](#installation-and-updates) · [Card settings](#card-settings) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Flight alerts](#flight-alerts) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
 
 ## Installation and updates
 
@@ -102,6 +102,46 @@ Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure*
 
 **Centre radar on Home Assistant** moves both circles to your configured home location if it is within 100 km of the airport. This sends coordinates rounded to three decimal places to the selected radar service and includes the centre in the Airborne sensor attributes. Share dashboard access accordingly. Reload the entry after moving Home Assistant. If home is out of range after a move, radar falls back to the airport. Weather and schedules always refer to the airport.
 
+## Flight alerts
+
+Use the Home Assistant automation editor to watch a flight number, airline or aircraft registration. You can use these triggers without a dashboard card. They use your existing airport radar and work with both paid switches off.
+
+### Create a flight alert
+
+1. Open **Settings → Automations & scenes → Create automation** and start an empty automation.
+2. Choose **Add trigger → Device**. Select the airport device you configured, for example **CPT** or the name you gave it. Select the device itself to see its flight triggers.
+3. Choose one of the three triggers below and fill in its matching field.
+4. Open **When to trigger** and choose a movement. The default is **Appears on radar**.
+5. Under **Then do**, add a notification or another action. For a phone alert, choose your mobile app’s notification action and type a message such as “SA327 is approaching Cape Town.”
+6. Name the automation and save. To check a real match, open the automation’s traces after the flight. Running the actions manually only tests the action.
+
+| Trigger | Enter or select | Example movement |
+| --- | --- | --- |
+| **Track a flight number** | `SA327` or the broadcast callsign `SAA327` | **Approaches the airport** |
+| **Track an airline** | **FlySafair (FA / SFR)** or a custom three-letter ICAO airline code | **Departure detected** |
+| **Track an aircraft registration** | `ZS-ABC` or `ZSABC` | **Enters the overhead radius** |
+
+The examples illustrate matching. Actual flights and times vary. For simultaneous matches, consider **Parallel** automation mode if your actions take time.
+
+### When to trigger
+
+| Choice | What the radar must observe |
+| --- | --- |
+| Appears on radar | A matching track appears inside the configured radar circle. Ground reports count too. |
+| Enters the overhead radius | A matching airborne track appears inside the smaller circle. [Enable home centring](#track-aircraft-near-home) to use your home as the centre. |
+| Approaches the airport | A matching aircraft qualifies for the live arrivals board and gets a calculated ETA. A revised ETA alone does not trigger again. |
+| Landing detected | A recent qualifying approach is followed by a nearby ground report. A lost signal alone cannot confirm a landing. |
+| Departure detected | The radar detects a takeoff or qualifying initial climb. The 20-minute history does not repeat the alert on each poll. |
+
+Each airport keeps its own history. The first successful radar report after setup, reload or restart establishes a baseline without triggering alerts. A single missed observation or a failed request does not rearm a match. Two consecutive successful reports without the match allow it to trigger again. Separate aircraft can trigger independently. Fast movements between polls, limited receiver coverage and missing identifiers can prevent alerts.
+
+### Matching flights and airlines
+
+- **Flight number** matches the complete identifier. For listed airlines, numeric callsigns and booking numbers match across airline codes and leading zeros. For example, `4Z123` matches `LNK0123`. The shorter `4Z12` does not.
+- **Airline** matches the reported operator prefix. The dropdown includes 21 carriers, including Airlink, CemAir, FlySafair, LIFT and South African Airways. For another operator, enter its three-letter ICAO code.
+- **Registration** matches the reported tail number. Use this to follow one airframe across different flight numbers. A missing registration cannot match.
+- Case, spaces and hyphens are ignored. The free feed generally supplies a radio callsign. A codeshare number or a different operational callsign may have no direct match. In that case use the exact callsign displayed on the radar. No schedule subscription is needed.
+
 ## Sensors and alerts
 
 Cape Town examples assume default entity names. Confirm your IDs in **Developer Tools → States** before creating automations.
@@ -167,7 +207,7 @@ En route means the provider reported takeoff but has yet to report landing. Grou
 | Symptom | Check |
 | --- | --- |
 | **Offline** next to an airport | The airport is configured and selectable. Save the card as usual. The radar retries automatically. Weather can still update independently. |
-| Airport missing from settings | Wait for Home Assistant to finish loading. Check **Devices & services** for the airport and confirm that its **Airborne** sensor is enabled. If you renamed the sensor, choose the airport again and save. |
+| Flight triggers missing | Check that **HA Airport Traffic ZA** is at least 0.5.0, restart Home Assistant, then select the airport device under **Add trigger → Device**. |\n| Airport missing from settings | Wait for Home Assistant to finish loading. Check **Devices & services** for the airport and confirm that its **Airborne** sensor is enabled. If you renamed the sensor, choose the airport again and save. |
 | Editor missing after an update | Restart Home Assistant and reload the dashboard with a hard refresh, or fully reopen the companion app. Check that Marketplace or HACS shows version 0.4.1 or newer. |
 | Card missing | Refresh your browser after restart. Confirm that the integration loaded and search for **Airport Traffic ZA** in **Add card**. The bundled module is served at `/ha_airport_traffic_za/airport-traffic-za.js`. |
 | Map or icon looks outdated | Restart Home Assistant after the upgrade. Hard-refresh the browser or reopen the companion app. Check that the latest `www` files installed together. |

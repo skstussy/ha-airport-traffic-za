@@ -20,9 +20,13 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.4.1
+## What’s new in 0.5.0
 
-**The airport picker stays usable when radar is offline.** A missed report no longer removes your airport from the list. You can set up the card before the first successful radar update. It resumes automatically when the feed returns.
+**Build an alert for one flight, an airline or a specific aircraft.** In the visual automation editor, choose the airport device, select **Track a flight number**, **Track an airline** or **Track an aircraft registration**, then choose when to trigger. All three use the existing radar feed. No YAML or extra API calls are needed.
+
+For example, select **Track an airline → FlySafair → Approaches the airport** and add a phone notification. Each approaching aircraft can trigger independently, even when the total number of arrivals stays the same.
+
+[Visual automation guide](docs/guide.md#flight-alerts) · [Flight number and callsign matching](docs/guide.md#matching-flights-and-airlines)
 
 **Set up the card visually, without YAML.** Pick your airport by name, choose the opening tab and zoom, and use the switches to customise the radar. Each card remembers its own settings. Try a full radar on your tablet and a compact arrivals view on your phone.
 
@@ -39,7 +43,7 @@ Requires **Home Assistant 2026.4 or newer** and internet access for flight and w
 
 To change a card later, open **Edit dashboard** and tap the pencil on the card. Use a wide section for the side-by-side layout. The card stacks vertically on phones. Home Assistant loads the card with the integration.
 
-**Already installed?** Update in HACS, restart Home Assistant and refresh any open dashboards. Existing cards work with the visual editor. [Manual installation and recovery](docs/guide.md#installation-and-updates)
+**Already installed?** Update in Marketplace or HACS, restart Home Assistant and refresh any open dashboards. Existing cards work with the visual editor. [Manual installation and recovery](docs/guide.md#installation-and-updates)
 
 ## What the free board shows
 
