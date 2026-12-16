@@ -9,7 +9,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.config_validation import custom_serializer
-from voluptuous_serialize import convert
+from probatio import to_field_list
 
 from custom_components.ha_airport_traffic_za.const import DOMAIN
 from custom_components.ha_airport_traffic_za.feeds import FeedError
@@ -46,7 +46,7 @@ async def test_airport(hass):
         )
         assert duplicate["reason"] == "already_configured"
         flow = await entries.options.async_init(entry.entry_id)
-        assert convert(flow["data_schema"], custom_serializer=custom_serializer)
+        assert to_field_list(flow["data_schema"], custom_serializer=custom_serializer)
         options = {
             "radius": 40,
             "overhead": 5,

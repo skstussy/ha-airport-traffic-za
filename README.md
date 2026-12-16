@@ -1,3 +1,5 @@
+<img align="right" width="96" src="custom_components/ha_airport_traffic_za/brand/icon.png" alt="">
+
 # HA Airport Traffic ZA
 
 Track aircraft around **22 South African airports** in Home Assistant. Tap a plane to see its callsign, type, altitude, speed and distance. Use a smaller radius around home to trigger an automation when a flight passes overhead.

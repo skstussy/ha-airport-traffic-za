@@ -2,13 +2,17 @@
 
 import math
 
-import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import AIRPORTS, DEFAULT_AIRPORT, DOMAIN
 from .feeds import offset
+
+try:
+    import probatio as vol
+except ImportError:  # Home Assistant versions before the Probatio migration
+    import voluptuous as vol
 
 
 def centre_for(hass, icao, home):
