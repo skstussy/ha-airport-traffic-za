@@ -135,8 +135,7 @@ def browser():
         chrome.close()
 
 
-@pytest.mark.parametrize("width", [300, 360, 420, 600, 768, 960, 1280])
-def test_card(browser, width):
+def open_dashboard(browser, width):
     page = browser.new_page(viewport={"width": width, "height": 1100}, device_scale_factor=1.5)
     errors = []
     page.set_default_timeout(5000)
@@ -148,7 +147,14 @@ def test_card(browser, width):
             route.abort()
             return
         name = route.request.url.split("/")[-1]
-        if name in {"airport-traffic-za.js", "map.js", "ui.js", "scope.js", "styles.js"}:
+        if name in {
+            "airport-traffic-za.js",
+            "map.js",
+            "ui.js",
+            "scope.js",
+            "styles.js",
+            "editor.js",
+        }:
             route.fulfill(path=WWW / name, content_type="text/javascript")
         elif name == "icon.png":
             route.fulfill(path=WWW / name, content_type="image/png")
@@ -165,6 +171,12 @@ def test_card(browser, width):
 
     page.route("**/*", serve)
     page.goto("http://test.local/")
+    return page, errors
+
+
+@pytest.mark.parametrize("width", [300, 360, 420, 600, 768, 960, 1280])
+def test_card(browser, width):
+    page, errors = open_dashboard(browser, width)
     state = snapshot()
     page.evaluate(
         """hass => {
@@ -307,9 +319,124 @@ def test_local_assets():
         assert data[16:24] == size.to_bytes(4, "big") * 2
 
 
+@pytest.mark.parametrize("width", [320, 460])
+def test_visual_editor(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    state["states"]["sensor.johannesburg_radar"] = {
+        "entity_id": "sensor.johannesburg_radar",
+        "state": "0",
+        "attributes": {
+            **state["states"]["sensor.cpt_airborne"]["attributes"],
+            "airport_icao": "FAOR",
+            "airport": "O.R. Tambo International",
+            "iata": "JNB",
+            "aircraft": [],
+            "centre": [-26.14, 28.24],
+            "airport_position": [-26.14, 28.24],
+        },
+    }
+    page.evaluate(
+        """hass=>{
+        window.hass=hass;
+        window.Card=customElements.get("airport-traffic-za");
+        window.card=document.querySelector("airport-traffic-za");
+        window.editor=Card.getConfigElement();
+        window.changed=[];
+        document.body.style="margin:0;background:#fff";
+        document.body.prepend(editor);
+        document.body.addEventListener("config-changed",event=>{
+          if(!event.composed||!event.bubbles)throw Error("Editor event did not propagate");
+          changed.push(event.detail.config);
+          editor.setConfig(event.detail.config);
+          card.setConfig(event.detail.config);
+        });
+        window.original=Object.freeze({
+           type:"custom:airport-traffic-za",...Card.getStubConfig(hass),
+           grid_options:{columns:12},visibility:[{condition:"screen",media_query:"(min-width: 300px)"}]
+        });
+        card.hass=hass;
+        card.setConfig(original);
+        editor.setConfig(original);
+        editor.hass=hass;
+    }""",
+        state,
+    )
+    editor = page.locator("airport-traffic-za-editor")
+    select = editor.locator("[name=entity]")
+    assert select.input_value() == "sensor.cpt_airborne"
+    assert len(select.locator("option").all()) == 2
+    assert "Cape Town International" in select.inner_text()
+    assert "O.R. Tambo" in select.inner_text()
+    assert (
+        page.evaluate("Card.getStubConfig(hass,['sensor.johannesburg_radar']).entity")
+        == "sensor.johannesburg_radar"
+    )
+    assert (
+        page.evaluate(
+            "window.customCards.find(c=>c.type==='airport-traffic-za').getEntitySuggestion(hass,'sensor.cpt_temperature')"
+        )
+        is None
+    )
+    assert page.evaluate("changed.length") == 0
+    assert editor.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    if __name__ == "__main__" and width == 460:
+        editor.screenshot(path=ROOT / "docs" / "editor.png")
+    select.select_option("sensor.johannesburg_radar")
+    assert "O.R. Tambo" in page.locator("header").inner_text()
+    assert page.locator(".target").count() == 0
+    select.select_option("sensor.cpt_airborne")
+    editor.locator("[name=title]").fill("Kitchen <radar>")
+    assert "Kitchen <radar>" in page.locator("header").inner_text()
+    assert page.locator("header radar").count() == 0
+    editor.locator("[name=default_tab]").select_option("arrivals")
+    assert "14:39" in page.locator(".list").inner_text()
+    editor.locator("[name=zoom]").select_option("2")
+    assert "20 km" in page.locator(".range").inner_text()
+    editor.locator("[name=stacked]").select_option("stacked")
+    for option in ("terrain", "rings", "labels", "trails", "stats", "weather", "links", "details"):
+        editor.locator(f"[name={option}]").click()
+    assert page.locator("main.expanded").count() == 1
+    assert page.locator(".map image,.stats,.weather,.links").count() == 0
+    assert page.locator(".target text").count() == 1
+    assert page.locator(".extra").count() == 1
+    assert page.evaluate("card.trails.size") == 0
+    assert page.evaluate("card.base.includes('stroke-dasharray')") is False
+    page.evaluate("""()=>{
+        window.saved=JSON.parse(JSON.stringify(changed.at(-1)));
+        editor.remove();
+        window.editor=Card.getConfigElement();
+        document.body.prepend(editor);
+        editor.hass=hass;
+        editor.setConfig(saved);
+        card.setConfig(saved);
+    }""")
+    assert editor.locator("[name=zoom]").input_value() == "2"
+    assert not editor.locator("[name=weather]").is_checked()
+    assert page.locator(".weather").count() == 0
+    editor.get_by_text("Reset display settings").click()
+    assert page.evaluate("JSON.stringify(changed.at(-1))===JSON.stringify(original)")
+    assert page.locator(".weather").count() == 1
+    assert page.locator(".target").count() == 7
+    page.evaluate("editor.hass={states:{}}")
+    assert select.is_disabled()
+    assert "Devices & services" in editor.locator(".status").inner_text()
+    page.evaluate("editor.hass=hass")
+    assert select.input_value() == "sensor.cpt_airborne"
+    page.evaluate("editor.setConfig({...original,entity:'sensor.deleted'})")
+    assert "Saved airport unavailable" in select.inner_text()
+    page.evaluate("editor.setConfig(Card.getStubConfig({states:{}}));card.setConfig({})")
+    assert "Choose an airport" in page.locator("ha-card").inner_text()
+    select.select_option("sensor.cpt_airborne")
+    assert page.locator(".target").count() == 7
+    assert not errors
+    page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         chrome = pw.chromium.launch()
         for size in (960, 360):
             test_card(chrome, size)
+        test_visual_editor(chrome, 460)
         chrome.close()

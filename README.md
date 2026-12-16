@@ -20,11 +20,11 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.3.0
+## What’s new in 0.4.0
 
-- Shaded terrain makes the coastline, valleys and mountain ranges easier to recognise. All 22 local maps ship with the integration.
-- Tap **Airborne**, **On ground** or **Overhead** to filter the map and list together. Tap **Calc. ETA** to open the arrivals board.
-- Expand the radar, hide labels or zoom in. Tap the flight strip for vertical speed, heading and position time. Tap the weather strip for the raw airport observation.
+**Set up the card visually, without YAML.** Pick your airport by name, choose the opening tab and zoom, and use the switches to customise the radar. Each card remembers its own settings. Try a full radar on your tablet and a compact arrivals view on your phone.
+
+[Preview the editor](docs/editor.png) · [Card settings](docs/guide.md#card-settings)
 
 ## Install
 
@@ -32,16 +32,12 @@ Requires **Home Assistant 2026.4 or newer** and internet access for flight and w
 
 1. In **HACS → ⋮ → Custom repositories**, add `https://github.com/skstussy/ha-airport-traffic-za` as an **Integration**. Download **HA Airport Traffic ZA** and restart Home Assistant.
 2. Open **Settings → Devices & services → Add integration → HA Airport Traffic ZA**. Choose your airport. Leave both optional provider switches off for free operation.
-3. Refresh your browser. On a dashboard, add a **Manual** card and paste the example below. Replace `sensor.cpt_airborne` with the **Airborne** entity from your airport’s device.
+3. Refresh your browser. Open **Edit dashboard → Add card** and search for **Airport Traffic ZA**.
+4. Select the card, choose your airport and adjust the preview. Select **Save → Done**.
 
-```yaml
-type: custom:airport-traffic-za
-entity: sensor.cpt_airborne
-```
+To change a card later, open **Edit dashboard** and tap the pencil on the card. Use a wide section for the side-by-side layout. The card stacks vertically on phones. Home Assistant loads the card with the integration.
 
-Use a wide section for the side-by-side layout. The card stacks vertically on phones. Home Assistant loads the card with the integration.
-
-**Already installed?** Update in HACS, restart Home Assistant and refresh any open dashboards. Your airports, settings and YAML stay in place. [Manual installation and recovery](docs/guide.md#installation-and-updates)
+**Already installed?** Update in HACS, restart Home Assistant and refresh any open dashboards. Existing cards work with the visual editor. [Manual installation and recovery](docs/guide.md#installation-and-updates)
 
 ## What the free board shows
 

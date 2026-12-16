@@ -14,15 +14,15 @@ import {
   schedule,
 } from "./ui.js";
 import { styles } from "./styles.js";
+import { cardOptions, firstAirport, isAirport } from "./editor.js";
 const mark = new URL("icon.png", import.meta.url).href;
 class AirportTrafficZA extends HTMLElement {
-  static getStubConfig(hass) {
-    return {
-      entity:
-        Object.keys(hass.states).find(
-          (k) => hass.states[k].attributes.za_sensor === "airborne",
-        ) || "sensor.cpt_airborne",
-    };
+  static getConfigElement() {
+    return document.createElement("airport-traffic-za-editor");
+  }
+  static getStubConfig(hass, entities) {
+    const entity = firstAirport(hass, entities);
+    return entity ? { entity } : {};
   }
   constructor() {
     super();
@@ -76,20 +76,17 @@ class AirportTrafficZA extends HTMLElement {
     return 13;
   }
   setConfig(config) {
-    if (!config.entity)
-      throw Error(
-        "Select an Airborne sensor using entity: sensor.cpt_airborne",
-      );
     this.config = config;
-    this.zoom = 1;
+    this.options = cardOptions(config);
+    this.zoom = this.options.zoom;
     this.filter = "all";
-    this.expanded = false;
-    this.labels = true;
+    this.expanded = this.options.stacked;
+    this.labels = this.options.labels;
     this.metar = false;
-    this.detail = false;
+    this.detail = this.options.details;
     this.icao = null;
     this.mapKey = null;
-    this.tab = "traffic";
+    this.tab = this.options.default_tab;
     this.mode = "live";
     this.trails = new Map();
     this.selected = null;
@@ -102,10 +99,16 @@ class AirportTrafficZA extends HTMLElement {
     this._hass = hass;
     if (!this.config) return;
     const radar = hass.states[this.config.entity];
-    const icao = radar?.attributes.airport_icao || this.data?.airport_icao;
+    const icao = isAirport(radar)
+      ? radar.attributes.airport_icao
+      : this.data?.airport_icao;
     if (!icao) {
-      this.shadowRoot.innerHTML =
-        "<ha-card><p style='padding:16px'>Waiting for the airport Airborne sensor. Check the entity ID.</p></ha-card>";
+      this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card>${empty(
+        this.config.entity ? "Airport unavailable" : "Choose an airport",
+        this.config.entity
+          ? "Check the Airborne sensor or select another airport in the card settings."
+          : "Add HA Airport Traffic ZA in Devices & services, then select an airport in the card settings.",
+      )}</ha-card>`;
       return;
     }
     const count = Object.keys(hass.states).length;
@@ -139,7 +142,7 @@ class AirportTrafficZA extends HTMLElement {
       weather?.state === "unavailable" ? null : weather?.attributes;
     this.board = board?.state === "unavailable" ? null : board?.attributes;
     if (this.online) {
-      if (this.data?.updated !== attrs.updated) {
+      if (this.options.trails && this.data?.updated !== attrs.updated) {
         if (
           String(this.data?.centre) !== String(attrs.centre) ||
           Date.parse(attrs.updated) - Date.parse(this.data?.updated) > 900000
@@ -189,7 +192,9 @@ class AirportTrafficZA extends HTMLElement {
       scale = 224 / range;
     const mapKey = [d.centre, d.airport_icao, range].join(":");
     if (this.online && this.mapKey !== mapKey) {
-      this.base = basemap(d, scale) + grid(range);
+      this.base =
+        basemap(d, scale, this.options.terrain) +
+        (this.options.rings ? grid(range) : "");
       this.mapKey = mapKey;
     }
     const air = (p) => !p.ground && p.altitude_ft != null;
@@ -283,13 +288,15 @@ class AirportTrafficZA extends HTMLElement {
     root.innerHTML = `<style>${styles}</style><ha-card>
       <header>
         <img alt="" width="50" height="50" src="${mark}">
-        <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(d.airport || this.icao)}</strong></div>
+        <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(this.options.title || d.airport || this.icao)}</strong></div>
         <div class="time">
           <span class="signal ${this.online ? "mint" : "amber"}"><i></i>${this.online ? "RADAR" : "OFFLINE"}</span>
           <span>${this.online ? clock(d.updated, true) + " SAST" : "Retrying"}</span>
         </div>
       </header>
-      <section class="stats" aria-label="Traffic filters and timing">
+      ${
+        this.options.stats
+          ? `<section class="stats" aria-label="Traffic filters and timing">
         ${stats
           .map(([key, label, value, mark]) => {
             const filter = !!match[key];
@@ -299,7 +306,9 @@ class AirportTrafficZA extends HTMLElement {
           </button>`;
           })
           .join("")}
-      </section>
+      </section>`
+          : ""
+      }
       <main class="${this.expanded ? "expanded" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
           ${details(current, this.detail)}
@@ -312,16 +321,18 @@ class AirportTrafficZA extends HTMLElement {
         </aside>
       </main>
       ${
-        w
-          ? `<button class="weather" data-action="metar" aria-expanded="${this.metar}" title="View METAR">
+        !this.options.weather
+          ? ""
+          : w
+            ? `<button class="weather" data-action="metar" aria-expanded="${this.metar}" title="View METAR">
         <span>${icon("weather", 22)}<b>${num(w.temperature_c, " °C")}</b> ${w.category || w.sky ? `<em>${esc(w.category || w.sky)}</em>` : ""}</span>
         <span>${icon("wind", 20)} ${wind} <b>${num(w.speed_kt, " kt")}</b></span>
         <span><span class="wide">METAR</span> ${clock(w.observed)} ${icon("chevron", 15)}</span>
       </button>${this.metar ? `<div class="report"><small>Airport weather · ${clock(w.observed)} SAST</small><code>${esc(w.report || "Raw report unavailable")}</code></div>` : ""}`
-          : `<div class="weather">${icon("weather")} METAR unavailable</div>`
+            : `<div class="weather">${icon("weather")} METAR unavailable</div>`
       }
       <footer>
-        <div class="links">${acsa ? link(acsa, "ACSA flights") : ""}${fr24 ? link("https://www.flightradar24.com/data/airports/" + fr24, "Delay index") : ""}${link("https://www.flightaware.com/live/airport/" + encodeURIComponent(this.icao), "FlightAware")}</div>
+        ${this.options.links ? `<div class="links">${acsa ? link(acsa, "ACSA flights") : ""}${fr24 ? link("https://www.flightradar24.com/data/airports/" + fr24, "Delay index") : ""}${link("https://www.flightaware.com/live/airport/" + encodeURIComponent(this.icao), "FlightAware")}</div>` : ""}
         <small class="credit">${esc(d.attribution || "Radar offline")} · NOAA AWC · Natural Earth · USGS / NOAA${d.truncated ? " · Partial coverage" : ""}</small>
       </footer>
     </ha-card>`;
@@ -346,7 +357,11 @@ if (!customElements.get("airport-traffic-za")) {
     type: "airport-traffic-za",
     name: "Airport Traffic ZA",
     preview: true,
+    getEntitySuggestion: (hass, entityId) =>
+      isAirport(hass.states[entityId])
+        ? { config: { type: "custom:airport-traffic-za", entity: entityId } }
+        : null,
     description:
-      "Explore nearby aircraft, weather and flight boards at South African airports.",
+      "Choose a South African airport and customise the radar, weather and flight boards.",
   });
 }

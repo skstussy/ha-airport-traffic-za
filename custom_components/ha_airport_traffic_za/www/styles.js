@@ -14,7 +14,7 @@ b,strong{font-weight:650}
 header,.stats,.stats button,.location,.signal,.details button,nav,.row,.weather,.weather span,.links,a,.range,.maptools,.zoom,.stamp,footer,.modes{display:flex;align-items:center}
 header{padding:19px 22px;gap:14px;background:radial-gradient(ellipse at 0 0,#18344a55,transparent 70%),#0e1b2d}
 header img{border-radius:22%;flex:none}
-.name{min-width:0}
+.name{min-width:0;overflow-wrap:anywhere}
 .name strong{font-size:clamp(18px,2.5cqw,26px);line-height:1.18;letter-spacing:-.65px;display:block;text-wrap:balance}
 .location,.signal,.range,.time>span:last-child{font:600 12px/1.3 ui-monospace,Consolas,monospace;letter-spacing:1px}
 .location{color:#bdd6e9;gap:9px;margin-bottom:4px}

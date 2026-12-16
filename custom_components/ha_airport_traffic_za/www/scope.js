@@ -24,7 +24,7 @@ const bounds = Object.fromEntries(
     }),
   ]),
 );
-export function basemap(data, scale) {
+export function basemap(data, scale, terrain = true) {
   const [lat, lon] = data.centre;
   const project = ([x, y]) => [
     300 + (x - lon) * 111.195 * Math.cos(((lat + y) * Math.PI) / 360) * scale,
@@ -71,6 +71,7 @@ export function basemap(data, scale) {
     : null;
   // For areas beyond the packaged relief footprint, switch to the vector map.
   const relief =
+    terrain &&
     url &&
     size / 2 >= Math.max(Math.abs(x - 300) + 300, Math.abs(y - 250) + 250);
   return `<rect width="600" height="500" fill="#061326"/>

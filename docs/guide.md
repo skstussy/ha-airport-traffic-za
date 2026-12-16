@@ -2,11 +2,11 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.3.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.4.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
-[Install](#installation-and-updates) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
+[Install](#installation-and-updates) · [Card settings](#card-settings) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
 
 ## Installation and updates
 
@@ -16,15 +16,10 @@ Start with the airport radar. You can enable home-centred tracking later without
 2. Paste `https://github.com/skstussy/ha-airport-traffic-za`, choose **Integration**, then download **HA Airport Traffic ZA**. The dashboard card is part of this download.
 3. Restart Home Assistant. Open **Settings → Devices & services → Add integration** and search for **HA Airport Traffic ZA**.
 4. Pick your airport. Cape Town International (CPT / FACT) is the default. Leave the two optional provider switches off. No keys are needed.
-5. Open the new airport device and copy the entity ID of **Airborne**. The ID depends on the airport and any custom names.
-6. Reload the dashboard in your browser. Choose **Edit dashboard → Add card → Manual**. Paste the following YAML and substitute your entity ID.
+5. Refresh the dashboard. Choose **Edit dashboard → Add card**, search for **Airport Traffic ZA** and select it.
+6. Pick an airport by name and code. Adjust the [card settings](#card-settings), check the preview and choose **Save → Done**.
 
-```yaml
-type: custom:airport-traffic-za
-entity: sensor.cpt_airborne
-```
-
-The card finds the other sensors belonging to the same airport. Keep **Airborne**, **Live arrivals**, **Live departures** and **Temperature** enabled. Add a separate card for each airport.
+The card finds the airport’s sensors automatically. Keep **Airborne**, **Live arrivals**, **Live departures** and **Temperature** enabled. To add a second airport, repeat steps 3–6.
 
 ### Install manually
 
@@ -32,7 +27,28 @@ Download the versioned `ha-airport-traffic-za-*.zip` asset from [Releases](https
 
 ### Upgrade or roll back
 
-Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. Your card YAML stays the same. A restart clears recent track history. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
+Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. You can open existing cards in the visual editor. A restart clears recent track history. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
+
+## Card settings
+
+Open **Edit dashboard** and tap the pencil on an Airport Traffic ZA card. Changes appear in the preview. Choose **Save** to keep them or **Cancel** to leave the card as it was. No YAML or entity IDs are required.
+
+<p align="center">
+  <img src="editor.png" width="400" alt="Airport Traffic ZA settings showing the airport selector, display controls and radar switches">
+</p>
+
+| Setting | What it changes |
+| --- | --- |
+| Airport | Choose from airports already added to Home Assistant. Each card displays one airport. |
+| Card title | Enter a name such as “Kitchen radar”. Leave it blank to show the airport name. |
+| Opening tab | Start on **Traffic**, **Arrivals** or **Departures**. |
+| Starting zoom | Choose 1×, 2×, 4× or 8×. The monitored area stays the same. |
+| Layout | **Automatic** puts the list beside the radar when space allows. **Radar above flight list** always stacks them. |
+| Radar | Toggle aircraft labels, flight trails, shaded terrain and range rings independently. The selected aircraft keeps its label. |
+| Card sections | Show or hide traffic counts, airport weather and airport links. Turn on **Open flight details** to start with the flight strip expanded. |
+| Reset display settings | Restore the default view and clear the custom title. The airport, dashboard layout and visibility rules are preserved. |
+
+Settings apply to one card. For example, you can have one Cape Town card open on **Arrivals** and a second on **Departures**. Tapping tabs or zoom controls while viewing a dashboard changes the current view only. To change coverage, update frequency or home centring for all cards using an airport, open [the integration settings](#track-aircraft-near-home).
 
 ## Check your setup
 
@@ -105,24 +121,14 @@ Cape Town examples assume default entity names. Confirm your IDs in **Developer 
 | Next arrival, next departure | Earliest non-cancelled time on each board. Requires FlightAware. |
 | Average delay, delayed flights | Mean delay in minutes and number at least 15 minutes late. Requires FlightAware. |
 
-This automation creates a Home Assistant notification when the overhead count crosses from zero to a positive number. For alerts near your house, enable home centring first.
+### Create an overhead alert
 
-```yaml
-alias: Aircraft overhead
-triggers:
-  - trigger: numeric_state
-    entity_id: sensor.cpt_overhead
-    above: 0
-actions:
-  - action: persistent_notification.create
-    data:
-      title: Aircraft overhead
-      message: >-
-        {{ states('sensor.cpt_overhead') }} aircraft inside the overhead radius.
-        Nearest {{ states('sensor.cpt_nearest_aircraft') }},
-        {{ state_attr('sensor.cpt_nearest_aircraft', 'distance_km') }} km away.
-mode: single
-```
+For an alert near your house, [enable home centring](#track-aircraft-near-home) first.
+
+1. Open **Settings → Automations & scenes → Create automation** and start an empty automation.
+2. Add a **Numeric state** trigger. Choose your airport’s **Overhead** sensor and set **Above** to **0**.
+3. Add the **Persistent notification** action to create a notification. Use “Aircraft overhead” as the title and “An aircraft entered the overhead radius” as the message.
+4. Save the automation. It triggers when the count crosses from zero to a positive number. It can trigger again after the count returns to zero.
 
 ## Flight board
 
@@ -160,7 +166,9 @@ En route means the provider reported takeoff but has yet to report landing. Grou
 
 | Symptom | Check |
 | --- | --- |
-| Card missing | Refresh your browser after restart. Confirm that the integration loaded and that the card points to the Airborne entity. The bundled module is served at `/ha_airport_traffic_za/airport-traffic-za.js`. |
+| Airport missing from settings | Add the airport in **Devices & services** and check that its **Airborne** sensor is enabled. If you renamed the sensor, choose the airport again and save. |
+| Editor missing after an update | Restart Home Assistant and reload the dashboard with a hard refresh, or fully reopen the companion app. Check that HACS shows version 0.4.0 or newer. |
+| Card missing | Refresh your browser after restart. Confirm that the integration loaded and search for **Airport Traffic ZA** in **Add card**. The bundled module is served at `/ha_airport_traffic_za/airport-traffic-za.js`. |
 | Map or icon looks outdated | Restart Home Assistant after the upgrade. Hard-refresh the browser or reopen the companion app. Check that the latest `www` files installed together. |
 | No aircraft after filtering | Tap **Traffic** to clear the filter, then tap the zoom multiplier to reset the view. |
 | No arrivals or departures | Confirm that the movement sensors are enabled. Allow time for a qualifying track. The ground receiver may miss a landing. |

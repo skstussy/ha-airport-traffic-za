@@ -1,0 +1,223 @@
+// Card-local preferences only. Provider credentials belong to the integration.
+import { esc } from "./ui.js";
+
+const views = {
+  traffic: "Traffic",
+  arrivals: "Arrivals",
+  departures: "Departures",
+};
+const zooms = [1, 2, 4, 8];
+const radarOptions = {
+  labels: ["Aircraft labels", true],
+  trails: ["Flight trails", true],
+  terrain: ["Shaded terrain", true],
+  rings: ["Range rings", true],
+};
+const sections = {
+  stats: ["Traffic counts", true],
+  details: ["Open flight details", false],
+  weather: ["Airport weather", true],
+  links: ["Airport links", true],
+};
+const toggles = { ...radarOptions, ...sections };
+const preferences = [
+  "title",
+  "default_tab",
+  "zoom",
+  "stacked",
+  ...Object.keys(toggles),
+];
+
+export function cardOptions(config) {
+  const result = {
+    title: typeof config.title === "string" ? config.title.trim() : "",
+    default_tab: Object.hasOwn(views, config.default_tab)
+      ? config.default_tab
+      : "traffic",
+    zoom: zooms.includes(Number(config.zoom)) ? Number(config.zoom) : 1,
+    stacked: config.stacked === true,
+  };
+  for (const [name, [, fallback]] of Object.entries(toggles)) {
+    result[name] = typeof config[name] === "boolean" ? config[name] : fallback;
+  }
+  return result;
+}
+
+export function isAirport(state) {
+  return (
+    state?.attributes?.za_sensor === "airborne" &&
+    !!state.attributes.airport_icao
+  );
+}
+function airports(hass) {
+  return Object.values(hass?.states || {})
+    .filter(isAirport)
+    .map((state) => {
+      const a = state.attributes;
+      const name = a.airport || a.friendly_name || a.airport_icao;
+      const code = [a.iata, a.airport_icao].filter(Boolean).join(" / ");
+      return {
+        id: state.entity_id,
+        label: `${name} (${code})${state.state === "unavailable" ? " · Offline" : ""}`,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+export function firstAirport(hass, unused = []) {
+  const options = airports(hass);
+  const preferred = new Set(unused || []);
+  return (options.find((item) => preferred.has(item.id)) || options[0])?.id;
+}
+
+const group = (label, entries) => `<fieldset><legend>${label}</legend>
+  <div class="pair">${Object.entries(entries)
+    .map(
+      ([key, [name]]) => `<label class="switch">
+    <input name="${key}" type="checkbox" role="switch"><span>${name}</span>
+  </label>`,
+    )
+    .join("")}</div></fieldset>`;
+
+class AirportTrafficEditor extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${styles}</style>
+      <div class="form">
+      <label>Airport<select name="entity"></select></label>
+      <p class="status" role="status" hidden></p>
+      <label>Card title <input type="text" name="title" maxlength="60" placeholder="Use airport name" autocomplete="off"></label>
+      <div class="pair">
+        <label>Opening tab<select name="default_tab">${Object.entries(views)
+          .map(([k, v]) => `<option value="${k}">${v}</option>`)
+          .join("")}</select></label>
+        <label>Starting zoom<select name="zoom">${zooms.map((z) => `<option value="${z}">${z}×</option>`).join("")}</select></label>
+      </div>
+      <label>Layout<select name="stacked"><option value="auto">Automatic</option><option value="stacked">Radar above flight list</option></select></label>
+      ${group("Radar", radarOptions)}
+      ${group("Card sections", sections)}
+      <div class="help">For another airport, radar radius or update interval, open <a href="/config/integrations" target="_blank" rel="noopener">Devices &amp; services ↗</a> and choose HA Airport Traffic ZA.</div>
+      <button type="button">Reset display settings</button>
+      </div>`;
+    this.fields = Object.fromEntries(
+      [...root.querySelectorAll("[name]")].map((el) => [el.name, el]),
+    );
+    root.addEventListener("input", (e) => {
+      if (e.target === this.fields.title) this.change("title", e.target.value);
+    });
+    root.addEventListener("change", ({ target }) => {
+      if (target === this.fields.title) return;
+      const key = target.name;
+      const value =
+        target.type === "checkbox"
+          ? target.checked
+          : key === "zoom"
+            ? Number(target.value)
+            : key === "stacked"
+              ? target.value === "stacked"
+              : target.value;
+      this.change(key, value);
+    });
+    root.querySelector("button").addEventListener("click", () => {
+      const config = { ...this.config };
+      for (const name of preferences) delete config[name];
+      this.commit(config);
+    });
+  }
+
+  setConfig(config) {
+    this.config = { ...config };
+    const options = cardOptions(config);
+    const fields = this.fields;
+    const title = typeof config.title === "string" ? config.title : "";
+    if (fields.title.value !== title) fields.title.value = title;
+    fields.default_tab.value = options.default_tab;
+    fields.zoom.value = String(options.zoom);
+    fields.stacked.value = options.stacked ? "stacked" : "auto";
+    for (const name of Object.keys(toggles))
+      fields[name].checked = options[name];
+    this.syncAirports();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this.syncAirports();
+  }
+
+  syncAirports() {
+    if (!this._hass || !this.config) return;
+    const list = airports(this._hass);
+    const selected = this.config.entity;
+    const signature = JSON.stringify([list, selected]);
+    if (signature === this.signature) return;
+    this.signature = signature;
+    const select = this.fields.entity;
+    const status = this.shadowRoot.querySelector(".status");
+    const missing = selected && !list.some((item) => item.id === selected);
+    const placeholder = missing
+      ? "Saved airport unavailable"
+      : list.length
+        ? "Choose an airport"
+        : "No airports configured";
+    select.innerHTML =
+      (!selected || missing
+        ? `<option disabled value="">${placeholder}</option>`
+        : "") +
+      list
+        .map(
+          ({ id, label }) =>
+            `<option value="${esc(id)}">${esc(label)}</option>`,
+        )
+        .join("");
+    select.value = missing ? "" : selected || "";
+    select.disabled = !list.length;
+    status.textContent = !list.length
+      ? "Add HA Airport Traffic ZA in Devices & services and enable its Airborne sensor."
+      : missing
+        ? "Check the saved airport’s Airborne sensor or choose another airport."
+        : "";
+    status.hidden = !status.textContent;
+  }
+
+  change(key, value) {
+    const config = { ...this.config, [key]: value };
+    if (key === "title" && !value) delete config.title;
+    this.commit(config);
+  }
+  commit(config) {
+    this.setConfig(config);
+    this.dispatchEvent(
+      new CustomEvent("config-changed", {
+        detail: { config },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+}
+
+const styles = `
+  :host{display:block;container-type:inline-size;color:var(--primary-text-color,#1c3142);font:14px/1.45 var(--primary-font-family,system-ui,sans-serif)}
+  *{box-sizing:border-box}
+  .form{display:grid;gap:15px;padding:6px 2px 14px}
+  label{display:grid;min-width:0;gap:5px;font-weight:550}
+  select,input[type=text]{font:inherit;font-weight:400;color:inherit;min-width:0;width:100%;height:44px;border:1px solid var(--divider-color,#bac7d3);border-radius:9px;padding:0 10px;background:var(--card-background-color,#fff);text-overflow:ellipsis}
+  option{color:var(--primary-text-color,#1c3142);background:var(--card-background-color,#fff)}
+  .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;row-gap:4px}
+  fieldset{min-width:0;border:1px solid var(--divider-color,#bac7d3);border-radius:12px;margin:0;padding:4px 12px 10px}
+  legend{font-weight:650;padding:0 6px}
+  .switch{display:flex;align-items:center;gap:9px;line-height:1.3;font-weight:400;min-height:40px;cursor:pointer}
+  input[type=checkbox]{appearance:none;cursor:pointer;width:34px;height:20px;margin:0;flex:none;background:var(--secondary-text-color,#60788f);border-radius:16px;padding:3px}
+  input[type=checkbox]:checked{background:var(--primary-color,#0284a0)}
+  input[type=checkbox]:before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:white}
+  input[type=checkbox]:checked:before{transform:translateX(14px)}
+  .help,.status{font-size:13px;color:var(--secondary-text-color,#53687b);margin:0}
+  .status{border-left:3px solid var(--warning-color,#f5a423);padding-left:10px}
+  button,a{color:var(--primary-color,#006a85);font:inherit;font-weight:600}
+  button{cursor:pointer;justify-self:start;padding:8px 0;background:transparent;border:0}
+  :focus-visible{outline:2px solid var(--primary-color,#038bb0);outline-offset:2px}
+  @container(max-width:370px){fieldset .pair{grid-template-columns:1fr}.pair{column-gap:8px}}
+`;
+
+if (!customElements.get("airport-traffic-za-editor"))
+  customElements.define("airport-traffic-za-editor", AirportTrafficEditor);
