@@ -8,6 +8,7 @@ from homeassistant.helpers import selector
 
 from .const import AIRPORTS, DEFAULT_AIRPORT, DOMAIN
 from .feeds import offset
+from .timetable import CPT
 
 try:
     import probatio as vol
@@ -108,6 +109,7 @@ class AirportOptions(config_entries.OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init",
             errors=errors,
+            description_placeholders={"public_board": CPT},
             data_schema=vol.Schema(
                 {
                     field("home", False): bool,

@@ -36,7 +36,7 @@
           "home": "Sends your home coordinates rounded to three decimals to the radar provider. Home must be within 100 km of the airport.",
           "radar_interval": "One request per update. Flightradar24 charges credits based on results.",
           "board_interval": "One page per update. At 30 minutes, expect 48 requests per day per airport, plus reloads.",
-          "timetable": "Cape Town can read www.capetown-airport.com hourly. All airports can use calendar events. Delays compare runway observations or ETAs with scheduled times and can include taxi time.",
+          "timetable": "Cape Town can read {public_board} hourly. All airports can use calendar events. Delays compare runway observations or ETAs with scheduled times and can include taxi time.",
           "flight_calendar": "Only for the calendar source. Use a dedicated calendar for this airport. Timed events like ARR SA303 JNB or DEP FA160 DUR start at the scheduled time."
         }
       }

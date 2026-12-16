@@ -2,11 +2,11 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.5.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.6.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
-[Install](#installation-and-updates) · [Card settings](#card-settings) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Flight alerts](#flight-alerts) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
+[Install](#installation-and-updates) · [Card settings](#card-settings) · [Verify](#check-your-setup) · [Controls](#using-the-card) · [Flight alerts](#flight-alerts) · [Timetable](#free-timetable) · [Delay alerts](#early-and-late-alerts) · [Sensors](#sensors-and-alerts) · [Flight board](#flight-board) · [Help](#troubleshooting)
 
 ## Installation and updates
 
@@ -90,7 +90,7 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 - **White** indicates an aircraft position, **amber** indicates a ground report and **mint** highlights the selection. The small central diamond marks the airport when it is in view. A marker can have an unknown altitude and be excluded from airborne and overhead counts.
 - North is up. The range badge gives the outer ring’s radius. The three inner rings divide that radius into quarters. Zoom changes the map while the traffic list keeps its configured range.
-- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. Only radar and weather readings require network access in free mode.
+- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. The default setup requests radar and weather readings. Enabling the public Cape Town timetable adds hourly web requests.
 - Trails join up to 12 reported positions while the dashboard is open. They clear on reload, lost contact or a long gap. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
 - Header time is the last radar refresh. Position time belongs to a specific aircraft. Weather time is the airport observation time. Card times use South African Standard Time (UTC+2). Altitude is in feet, speed in knots and distance in kilometres.
 
@@ -142,6 +142,54 @@ Each airport keeps its own history. The first successful radar report after setu
 - **Registration** matches the reported tail number. Use this to follow one airframe across different flight numbers. A missing registration cannot match.
 - Case, spaces and hyphens are ignored. The free feed generally supplies a radio callsign. A codeshare number or a different operational callsign may have no direct match. In that case use the exact callsign displayed on the radar. No schedule subscription is needed.
 
+## Free timetable
+
+The timetable starts **off**, including after an upgrade. Choose one source per airport. The existing live radar, weather and movement triggers work with either source or with the timetable off.
+
+1. Open **Settings → Devices & services → HA Airport Traffic ZA** and choose **Configure** for your airport.
+2. Under **Free schedule source**, select **Cape Town public timetable (free)** for CPT, or **Home Assistant calendar (free)** for any supported airport. For the calendar option, also select **Flight calendar**.
+3. Leave **Flightradar24** and **FlightAware** off for free operation. Save. The entry reloads and starts a fresh radar history.
+4. On the card, open **Arrivals** or **Departures** and tap **Timetable**. Keep the **Matched flights** sensor enabled. Check the source and last timetable refresh at the bottom. Choose **Live radar** to see unmatched movements too.
+
+![Example timetable with estimated delays, a landing and upcoming flights](timetable.png)
+
+*Illustrative data. Times are in South African Standard Time (SAST).* The board lists radar matches first, followed by up to 12 upcoming entries in each direction. **Awaiting radar** means there is a schedule without a matching observation. A scheduled flight can disappear after its booked time and reappear when detected. Absence alone never means late, landed or cancelled.
+
+### Cape Town public timetable
+
+Home Assistant reads the independent [arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages once on setup and hourly afterwards. It requests four to six pages per refresh, covering the current and next six-hour windows plus the previous window when needed. Only the selected period and day are sent. No home coordinates, calendar entries or tracked flight numbers go to this site.
+
+This is a public website, so a format change, access restriction or wrong date can make the timetable unavailable. The integration keeps radar and weather running independently. For a second opinion check the [Trip.com CPT board](https://www.trip.com/flights/status/cpt/) or [ACSA](#official-airport-information). These two sites are for manual checks only.
+
+### Use a calendar at any airport
+
+Use a separate [Local Calendar](https://www.home-assistant.io/integrations/local_calendar/) for each airport, or select an existing Home Assistant calendar that you control. Open **Calendar** in Home Assistant and add a timed event. Use the **start** for the scheduled time at the selected airport. Set the end a few minutes later. The end is ignored.
+
+| Example title | Event start |
+| --- | --- |
+| `ARR SA303 JNB` | Scheduled arrival at your selected airport from Johannesburg |
+| `DEP FA160 DUR` | Scheduled departure from your selected airport to Durban |
+| `ARR DLH574` | Scheduled arrival using the operating callsign, with the route omitted |
+
+The route is optional. Use a single flight number without spaces or punctuation and a three-letter airport code if known. All-day events, descriptions and unrelated titles are ignored. The selected calendar is read every ten minutes using [Get calendar events](https://www.home-assistant.io/actions/calendar.get_events/). It covers the previous three hours and 20 minutes and the next six hours. Calendar flight details are visible to Home Assistant users with access to the sensor. Update or remove individual events when a service changes or is cancelled.
+
+### How delay estimates work
+
+- The integration compares a scheduled time with a calculated approach ETA or an observed landing or departure. For example, a **14:18** schedule and **14:39** ETA give **21 minutes late**. A subsequent landing at **14:35** updates the comparison to **17 minutes late**.
+- Airline times can refer to gates. Radar detects movement near the runway. Taxi time, ground coverage, polling interval and approach changes can all affect the difference. Check with the airline before making travel decisions.
+- Each direction is matched separately at the selected airport using the [flight number rules](#matching-flights-and-airlines). The schedule can fall on either side of midnight. A unique match must be within 90 minutes early to 180 minutes late. The integration skips ambiguous matches, cancellations and diversions. It uses the primary flight number on the public board. Codeshares and unusual radio callsigns can go unmatched.
+- The estimated average includes current approach ETAs and observed movements from the last 20 minutes. Early flights contribute zero to the average. Individual comparisons retain their sign. The late count uses a fixed 15-minute threshold. Both delay sensors show **unknown** without a sample.
+
+## Early and late alerts
+
+1. [Enable a free timetable](#free-timetable). Open **Settings → Automations & scenes → Create automation → Create new automation**.
+2. Choose **Add trigger → Device** and select your airport. Choose **Flight is running late** or **Flight is early**.
+3. For advance notice, choose **Calculated arrival ETA** under **When to trigger**. For an observed movement, choose **Landing detected** or **Departure detected**.
+4. Set **Minimum difference (minutes)**. The default is 15. Choose 1–180 minutes late or 1–90 minutes early. Leave all filters blank for any flight, or combine a flight number, airline and registration. Every filled filter must match.
+5. For example, select **Flight is running late**, **Calculated arrival ETA**, **15** and **SA303**. Under **Then do**, choose your phone’s notification action and enter “SA303 is estimated at least 15 minutes late at Cape Town.” Save.
+
+Each trigger fires once per matching scheduled service at its chosen stage. Revised ETAs can cross the threshold without firing twice. Current matches establish a baseline at startup and when attaching the trigger. Choose a separate landing trigger for a second notification. Check **Traces** after an actual match. Running the actions manually tests only the notification.
+
 ## Sensors and alerts
 
 Cape Town examples assume default entity names. Confirm your IDs in **Developer Tools → States** before creating automations.
@@ -157,6 +205,9 @@ Cape Town examples assume default entity names. Confirm your IDs in **Developer 
 | `sensor.cpt_recent_landings` | Landings detected in the last 20 minutes |
 | `sensor.cpt_calculated_eta` | Earliest calculated arrival as a timestamp with a `flight` attribute. Unknown when no approach qualifies. |
 | Temperature, wind speed, wind gust, wind direction, pressure, flight category | METAR observations. A variable wind gives an unknown numeric direction. Gusts may be absent. |
+| Matched flights | Number of radar matches. Carries both timetable lists, source and last update. Requires a free schedule source. |
+| Scheduled arrival, scheduled departure | Next non-cancelled scheduled time in each direction from the free source |
+| Estimated average delay, estimated late flights | Average minutes late and number at least 15 minutes late in the free matched sample |
 | En route | Airborne inbound count and two flight lists. Requires FlightAware. |
 | Next arrival, next departure | Earliest non-cancelled time on each board. Requires FlightAware. |
 | Average delay, delayed flights | Mean delay in minutes and number at least 15 minutes late. Requires FlightAware. |
@@ -207,7 +258,8 @@ En route means the provider reported takeoff but has yet to report landing. Grou
 | Symptom | Check |
 | --- | --- |
 | **Offline** next to an airport | The airport is configured and selectable. Save the card as usual. The radar retries automatically. Weather can still update independently. |
-| Flight triggers missing | Check that **HA Airport Traffic ZA** is at least 0.5.0, restart Home Assistant, then select the airport device under **Add trigger → Device**. |\n| Airport missing from settings | Wait for Home Assistant to finish loading. Check **Devices & services** for the airport and confirm that its **Airborne** sensor is enabled. If you renamed the sensor, choose the airport again and save. |
+| Flight triggers missing | Check that **HA Airport Traffic ZA** is at least 0.5.0, restart Home Assistant, then select the airport device under **Add trigger → Device**. |
+| Airport missing from settings | Wait for Home Assistant to finish loading. Check **Devices & services** for the airport and confirm that its **Airborne** sensor is enabled. If you renamed the sensor, choose the airport again and save. |
 | Editor missing after an update | Restart Home Assistant and reload the dashboard with a hard refresh, or fully reopen the companion app. Check that Marketplace or HACS shows version 0.4.1 or newer. |
 | Card missing | Refresh your browser after restart. Confirm that the integration loaded and search for **Airport Traffic ZA** in **Add card**. The bundled module is served at `/ha_airport_traffic_za/airport-traffic-za.js`. |
 | Map or icon looks outdated | Restart Home Assistant after the upgrade. Hard-refresh the browser or reopen the companion app. Check that the latest `www` files installed together. |
@@ -215,6 +267,8 @@ En route means the provider reported takeoff but has yet to report landing. Grou
 | No arrivals or departures | Confirm that the movement sensors are enabled. Allow time for a qualifying track. The ground receiver may miss a landing. |
 | Radar shows zero | Increase the radius and check the observation time. Short overflights can fall between polls. Receiver coverage and ground visibility vary. |
 | Weather unavailable | The station must return a METAR less than three hours old. Other feeds keep updating. |
+| Timetable missing or unavailable | Enable a free schedule source and the **Matched flights** sensor. Check the selected calendar and title format, or wait for the public timetable to refresh. A blocked or changed page does not disable radar. |
+| No early or late alert | Look for a matching flight on **Timetable**. Check your stage, threshold and filters. A schedule alone does not trigger an alert. |
 | Paid feed unavailable | Check Home Assistant logs, API entitlements and credits. Access denials retry after at least an hour. Rate limits retry after at least 15 minutes. Correcting a key in Configure reloads the entry immediately. |
 | Replace or remove an API key | With a provider enabled, a blank password field retains its key. Switch it off and save to remove the stored key. Protect your Home Assistant backups. |
 

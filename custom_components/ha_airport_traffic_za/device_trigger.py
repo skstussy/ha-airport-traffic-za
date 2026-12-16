@@ -27,6 +27,8 @@ def _validate(config):
     if kind in ALERTS:
         if config["movement"] not in STAGES or "minutes" not in config:
             raise vol.Invalid("Choose a timing event and a threshold")
+        if kind == "early" and config["minutes"] > 90:
+            raise vol.Invalid("Early flight matching is limited to 90 minutes")
         for key in FILTERS:
             if config.get(key) and not match_key(key, config[key]):
                 raise vol.Invalid(f"Enter a valid {key.replace('_', ' ')}")
@@ -96,7 +98,10 @@ async def async_get_trigger_capabilities(hass, config):
                     vol.Required("movement", default="approaching"): vol.In(STAGES),
                     vol.Required("minutes", default=15): selector.NumberSelector(
                         selector.NumberSelectorConfig(
-                            min=1, max=180, step=1, mode=selector.NumberSelectorMode.BOX
+                            min=1,
+                            max=90 if kind == "early" else 180,
+                            step=1,
+                            mode=selector.NumberSelectorMode.BOX,
                         )
                     ),
                     **{vol.Optional(key): _field(key) for key in FILTERS},

@@ -20,7 +20,17 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.5.0
+## What’s new in 0.6.0
+
+**See which flights are early or late without an API key.** Under **Devices & services → HA Airport Traffic ZA → Configure → Free schedule source**, choose **Cape Town public timetable (free)** for CPT or a dedicated **Home Assistant calendar** for any of the 22 airports. The source starts off. Leave the metered switches off for free operation.
+
+Open **Arrivals** or **Departures → Timetable**. Each matched flight shows its scheduled time and either the calculated arrival ETA or a detected movement. The difference is an estimate because aircraft can spend time taxiing between a runway and a gate. A missing radar signal never counts as a delay.
+
+![Sample Cape Town timetable showing an approach 21 minutes late, another five minutes early and an observed landing](docs/timetable.png)
+
+*Illustrative data.* [Set up the free timetable](docs/guide.md#free-timetable) · [Create a visual early or late alert](docs/guide.md#early-and-late-alerts)
+
+## Visual automations and card settings
 
 **Build an alert for one flight, an airline or a specific aircraft.** In the visual automation editor, choose the airport device, select **Track a flight number**, **Track an airline** or **Track an aircraft registration**, then choose when to trigger. All three use the existing radar feed. No YAML or extra API calls are needed.
 
@@ -52,6 +62,7 @@ To change a card later, open **Edit dashboard** and tap the pencil on the card. 
 | Traffic | Nearby aircraft, callsigns, registrations, aircraft types and up to 12 recent positions per track |
 | Arrivals | Likely approaches, calculated ETAs and landings detected during the last 20 minutes |
 | Departures | Takeoffs and initial climbs detected during the last 20 minutes |
+| Timetable | Opt in to see scheduled flights, radar matches and estimated differences. Choose **Flight is running late** or **Flight is early** on the airport device to automate a threshold. |
 | Weather | Airport observation time, wind, temperature, flight category and the raw METAR where available |
 
 The board estimates movements from reported positions. It can miss flights, especially on the ground. For scheduled departures and confirmed changes, **ACSA flights** opens the official board at nine airports. See [how estimates work](docs/guide.md#flight-board).
@@ -87,6 +98,8 @@ If the integration has been useful, you can support development here.
 ## Credits
 
 Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway headings from [OurAirports](https://ourairports.com/data/).
+
+The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
 
 Relief uses [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) accessed on 16 December 2026. Global GMTED2010 and SRTM elevation data courtesy of the U.S. Geological Survey. Global ETOPO1 data from NOAA. [Terrain attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
