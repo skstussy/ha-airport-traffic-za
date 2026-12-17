@@ -25,6 +25,7 @@ const plane =
 export { esc, plane, num, clock };
 
 const shapes = {
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0",
   flight:
     "M2 17h20M6 14l10.8-9.6c1.8-1.6 4.4-.2 3.2 1.9L9 15l-5-3 1-1z M12 8 6 7l2-2 7 1 M18 8l-2 6",
   ground: "M3 20h18 M3 8l3 2 12 4c3.3 1 4 4 1 4L6 14l-4-4z M10 11 8 5l2-1 6 9",
@@ -273,6 +274,7 @@ export function timetable(board, tab, planes, expanded) {
             <span class="journey-status ${tone}">${matched ? `<small>${esc(labels[r.movement])} ${clock(r.time)}</small>` : ""}<b>${esc(status)}</b></span>
           </span>
         </button>
+        ${open && !r.cancelled && !["landed", "departed"].includes(r.movement) ? `<button class="watch" data-watch="${esc(key)}">${icon("bell", 16)} Watch ${esc(r.flight)}</button>` : ""}
         ${open ? routePanel(r, board.places, active, origin, dest) : ""}
       </section>`;
       })

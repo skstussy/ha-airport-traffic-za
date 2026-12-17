@@ -1,0 +1,94 @@
+"""User-scoped card commands and background Companion App delivery."""
+
+import logging
+from datetime import UTC, datetime
+
+from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.components import websocket_api
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
+from homeassistant.util import slugify
+
+from .config_flow import vol
+from .const import AIRPORTS, DOMAIN
+from .watch import EVENTS, THRESHOLDS
+from .watch_store import Watches, eligible_phones
+
+WATCHES = f"{DOMAIN}.watches"
+_LOGGER = logging.getLogger(__name__)
+
+
+def phones(hass, user_id):
+    return eligible_phones(hass, user_id, slugify)
+
+
+async def deliver(hass, service, message):
+    try:
+        await hass.services.async_call("notify", service, message, blocking=True)
+    except (HomeAssistantError, TimeoutError):
+        _LOGGER.warning("Could not deliver a Companion App flight alert")
+        return False
+    return True
+
+
+def readable(hass, user, icao, sensor):
+    entity = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{icao}_{sensor}")
+    return entity and user.permissions.check_entity(entity, POLICY_READ)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/watches",
+        vol.Required("icao"): vol.In(AIRPORTS),
+        vol.Required("action"): vol.In(("list", "add", "remove")),
+        vol.Optional("key"): str,
+        vol.Optional("phone"): str,
+        vol.Optional("watch_id"): str,
+        vol.Optional("minutes"): vol.In(THRESHOLDS),
+        vol.Optional("events"): [vol.In(EVENTS)],
+    }
+)
+@callback
+def handle(hass, connection, msg):
+    icao = msg["icao"]
+    entry = next(
+        (
+            e
+            for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            if e.data.get("airport") == icao
+        ),
+        None,
+    )
+    if not entry or not readable(hass, connection.user, icao, "airborne"):
+        connection.send_error(msg["id"], "unavailable", "Airport unavailable.")
+        return
+    try:
+        result = hass.data[WATCHES].command(connection.user, entry, msg)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_watch", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+async def setup(hass):
+    store = Store(hass, 1, WATCHES)
+    watches = hass.data[WATCHES] = Watches(
+        hass, store, await store.async_load() or {}, phones, readable, deliver
+    )
+    watches.clean(datetime.now(UTC))
+    websocket_api.async_register_command(hass, handle)
+
+
+def listen(hass, entry):
+    watches = hass.data[WATCHES]
+
+    @callback
+    def updated():
+        watches.queue(entry)
+
+    for name in ("radar", "timing"):
+        if name in entry.runtime_data:
+            entry.async_on_unload(entry.runtime_data[name].async_add_listener(updated))
+    updated()

@@ -22,6 +22,58 @@ from custom_components.ha_airport_traffic_za.feeds import FeedError, RateLimited
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
+async def test_companion_watch_websocket(hass, hass_ws_client, hass_admin_user):
+    """Exercise HA permissions, websocket routing and a synthetic mobile notify service."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    phone = MockConfigEntry(
+        domain="mobile_app",
+        data={"device_name": "Test phone", "user_id": hass_admin_user.id},
+    )
+    phone.add_to_hass(hass)
+    messages = []
+
+    async def receive(call):
+        messages.append(call.data)
+
+    hass.services.async_register("notify", "mobile_app_test_phone", receive)
+    package = f"custom_components.{DOMAIN}"
+    sample = {
+        "ac": [{"hex": "a1", "flight": "SAA327", "lat": -33.97, "lon": 18.60, "alt_baro": 1200}]
+    }
+    with (
+        patch(f"{package}.feeds.fetch", return_value=sample) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        client = await hass_ws_client(hass)
+        command = {"type": f"{DOMAIN}/watches", "icao": "FACT"}
+        await client.send_json({**command, "id": 1, "action": "list"})
+        result = await client.receive_json()
+        assert result["result"]["phones"] == [{"id": phone.entry_id, "name": "Test phone"}]
+        await client.send_json(
+            {
+                **command,
+                "id": 2,
+                "action": "add",
+                "phone": phone.entry_id,
+                "events": ["overhead"],
+                "key": "traffic|a1|SAA327",
+            }
+        )
+        result = await client.receive_json()
+        assert result["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len(messages) == 1 and messages[0]["title"] == "SAA327 · CPT"
+        free.assert_called_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_free_radar_shared_pause(hass):
     """Expose the pause while offline and prevent reloads from consuming another call."""
     from datetime import UTC, datetime, timedelta

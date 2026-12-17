@@ -15,6 +15,7 @@ import {
   timetable,
 } from "./ui.js";
 import { styles } from "./styles.js";
+import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
 const mark = new URL("icon.png", import.meta.url).href;
 class AirportTrafficZA extends HTMLElement {
@@ -35,6 +36,11 @@ class AirportTrafficZA extends HTMLElement {
       }
     });
     this.shadowRoot.addEventListener("click", (e) => {
+      const watch = e.target.closest("[data-watch]");
+      if (watch) {
+        openWatches(this, watch.dataset.watch);
+        return;
+      }
       const el = e.target.closest(
         "[data-id],[data-tab],[data-zoom],[data-mode],[data-action],[data-flight]",
       );
@@ -99,6 +105,7 @@ class AirportTrafficZA extends HTMLElement {
     return 13;
   }
   setConfig(config) {
+    this.shadowRoot.querySelector("dialog")?.remove();
     this.config = config;
     this.options = cardOptions(config);
     this.zoom = this.options.zoom;
@@ -237,6 +244,7 @@ class AirportTrafficZA extends HTMLElement {
   }
 
   render() {
+    if (this.shadowRoot.querySelector("dialog[open]")) return;
     const root = this.shadowRoot,
       d = this.data || this.last[0]?.attributes || {},
       w = this.weather,
@@ -371,6 +379,7 @@ class AirportTrafficZA extends HTMLElement {
       <header>
         <img alt="" width="50" height="50" src="${mark}">
         <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(this.options.title || d.airport || this.icao)}</strong></div>
+        <button class="watch-list" aria-label="My flight alerts" title="My flight alerts" data-watch="">${icon("bell", 18)}</button>
         <div class="time">
           <span class="signal ${this.online ? "mint" : "amber"}"><i></i>${this.online ? "RADAR" : limited ? "RATE LIMIT" : "OFFLINE"}</span>
           <span>${this.online ? clock(d.updated, true) + " SAST" : limited ? clock(until) + " SAST" : "Retrying"}</span>
@@ -395,6 +404,7 @@ class AirportTrafficZA extends HTMLElement {
       <main class="${this.expanded ? "expanded" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
           ${details(route ? { ...current, origin: route.origin, destination: route.destination } : current, this.detail)}
+          ${current && !current.ground && current.altitude_ft != null ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(current.callsign)}</button>` : ""}
         </div>
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>

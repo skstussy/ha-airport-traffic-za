@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.8.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.9.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -126,6 +126,21 @@ Tap **Free radar quota** below the airport name. The count covers this integrati
 **RATE LIMIT** means requests are paused. The displayed SAST time is the earliest retry, based on the provider’s `Retry-After` when supplied, with a minimum 15-minute pause for quota responses. The local counter also stops requests at 500 until the next daily window. Leave Home Assistant running. Weather and enabled schedules update separately. **OFFLINE** covers other unavailable radar states. Check **Settings → System → Logs** for the provider error.
 
 ## Flight alerts
+
+### Watch a single flight on your phone
+
+Open the [Home Assistant Companion App](https://companion.home-assistant.io/docs/notifications/notifications-basic/) on your phone and allow notifications. Use the same Home Assistant account on the dashboard. Each phone needs a unique device name.
+
+1. Under **Arrivals** or **Departures → Timetable**, expand a flight and tap **Watch**. Alternatively, select an airborne aircraft on the map or in **Traffic** and tap **Watch** below its details.
+2. Choose your phone and events. **Calculated delay** starts at 15 minutes. Choose 5, 10, 15, 30 or 60 minutes. A radar observation and matching schedule are required. For the public Cape Town board, you can also choose reports of a delay, cancellation or diversion. These reports follow the timetable refresh interval and can arrive independently of radar.
+3. Tap **Start watching**. Each selected event can alert once, including matches already present. A watch runs on Home Assistant with the dashboard closed and uses the current polling intervals.
+4. Tap the header bell to see your watches for this airport, or tap **Stop watching** to remove one. A check mark means Home Assistant accepted the notification request. Phone delivery still depends on notification settings and connectivity.
+
+Scheduled watches follow one flight number, airport, direction and scheduled date and time. They end on observed arrival or departure, cancellation, diversion or three hours after the scheduled time. A retimed service may require a new watch. Airborne watches follow the selected aircraft ID and callsign until a detected landing or two hours. They can alert on approach, landing or an overhead sighting. An arrival delay needs a timetable match. Short movements, changed callsigns and coverage gaps can prevent alerts. A missing aircraft never implies it is late.
+
+Home Assistant saves watch selections and sent events locally across restarts. A watch can send the flight identifier, airport, timing and status to the selected phone. Anyone using your signed-in dashboard account can manage its watches. Use separate accounts for private selections.
+
+### Recurring flight alerts
 
 Use the Home Assistant automation editor to watch a flight number, airline or aircraft registration. You can use these triggers without a dashboard card. They use your existing airport radar and work with both paid switches off.
 

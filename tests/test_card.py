@@ -152,6 +152,7 @@ def open_dashboard(browser, width):
         name = route.request.url.split("/")[-1]
         if name in {
             "airport-traffic-za.js",
+            "alerts.js",
             "map.js",
             "ui.js",
             "scope.js",
@@ -447,6 +448,92 @@ def test_card(browser, width):
     page.locator("[data-mode=live]").click()
     assert "Radar rate limited" in page.locator(".list").inner_text()
     assert "14:39" not in page.locator(".list").inner_text()
+    assert not errors
+    page.close()
+
+
+def watch_page(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    state["states"]["sensor.cpt_matched_flights"] = {
+        "entity_id": "sensor.cpt_matched_flights",
+        "state": "0",
+        "attributes": dict(
+            airport_icao="FACT",
+            za_sensor="matched_flights",
+            source="www.capetown-airport.com",
+            home_airport="CPT",
+            updated="2026-12-16T12:30:00Z",
+            arrivals=[dict(flight="SA327", airport="JNB", scheduled="2026-12-16T13:00:00+00:00")],
+            departures=[],
+        ),
+    }
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      window.requests=[];
+      window.inbox={phones:[{id:"p",name:"My phone"}],watches:[]};
+      h.callWS=async m=>{
+        requests.push(m);
+        if(m.action==="add") inbox.watches.push({...m,watch_id:"abc",phone_name:"My phone",
+          flight:m.key.split("|").at(m.key.startsWith("traffic")?2:1),
+          direction:m.key.split("|")[0],expires:"2026-12-16T16:00:00Z",sent:[]});
+        if(m.action==="remove") inbox.watches=[];
+        return inbox;
+      };
+      card.setConfig({entity:"sensor.cpt_airborne"});
+      card.hass=h;
+    }""",
+        state,
+    )
+    return page, errors
+
+
+@pytest.mark.parametrize("width", [320, 960])
+def test_card_watch(browser, width):
+    page, errors = watch_page(browser, width)
+    page.locator("[data-tab=arrivals]").click()
+    page.locator("[data-mode=timing]").click()
+    page.locator("[data-flight]").click()
+    page.locator(".journey .watch").click()
+    assert "Watch SA327" in page.locator("dialog").inner_text()
+    assert page.locator("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth")
+    page.locator("select[name=minutes]").select_option("30")
+    page.locator("input[value=reported]").check()
+    page.locator(".confirm").click()
+    assert page.evaluate("requests.at(-1)") == dict(
+        type="ha_airport_traffic_za/watches",
+        action="add",
+        icao="FACT",
+        phone="p",
+        key="arrivals|SA327|2026-12-16T13:00:00+00:00",
+        events=["delay", "reported"],
+        minutes=30,
+    )
+    assert "Flight watch saved" in page.locator("dialog").inner_text()
+    page.keyboard.press("Escape")
+    page.locator("dialog").wait_for(state="detached")
+    page.locator(".watch-list").click()
+    page.locator("[data-remove]").click()
+    assert page.evaluate("requests.at(-1).watch_id") == "abc"
+    page.locator(".dismiss").click()
+    page.locator("dialog").wait_for(state="detached")
+    page.locator("[data-tab=traffic]").click()
+    page.locator(".chart .watch").click()
+    assert page.locator("input[value=landed]").is_checked()
+    page.locator("input[value=landed]").uncheck()
+    page.locator(".confirm").click()
+    assert "Select at least" in page.locator(".alert-error").inner_text()
+    page.locator("input[value=overhead]").check()
+    page.locator(".confirm").click()
+    assert page.evaluate("requests.at(-1).key") == "traffic|ZS-SZF|SAA327"
+    assert page.evaluate("requests.at(-1).events") == ["overhead"]
+    page.locator(".dismiss").click()
+    page.locator("dialog").wait_for(state="detached")
+    page.evaluate("()=>{inbox.phones=[];inbox.watches=[]}")
+    page.locator(".chart .watch").click()
+    assert "No phone available" in page.locator("dialog").inner_text()
+    assert not page.locator(".confirm").count()
     assert not errors
     page.close()
 

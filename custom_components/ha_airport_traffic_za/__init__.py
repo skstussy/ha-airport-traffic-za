@@ -29,12 +29,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     from homeassistant.components.http import StaticPathConfig
     from homeassistant.helpers.storage import Store
 
+    from .watch_api import setup
+
     store = Store(hass, 1, f"{DOMAIN}.quota")
     hass.data[DOMAIN] = RadarQuota(store, await store.async_load() or {})
+    await setup(hass)
     url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.8.0")
+    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.9.0")
     return True
 
 
@@ -50,6 +53,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     from .config_flow import centre_for
     from .device_trigger import async_watch_radar, timing_signal
+    from .watch_api import listen
 
     icao = entry.data["airport"]
     options = entry.options
@@ -168,9 +172,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_create_background_task(hass, schedule.async_refresh(), f"Load {icao} timetable")
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
     async_watch_radar(hass, entry)
+    listen(hass, entry)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Stop polling when the airport is unloaded."""
     return await hass.config_entries.async_unload_platforms(entry, ["sensor"])
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget private flight watches when an airport is permanently removed."""
+    from .watch_api import WATCHES
+
+    if watches := hass.data.get(WATCHES):
+        watches.remove_airport(entry.data["airport"])

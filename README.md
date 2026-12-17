@@ -20,7 +20,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.8.0
+## What’s new in 0.9.0
+
+**Watch one flight from the card.** Expand a flight in **Timetable** or select an airborne aircraft on the radar. Tap **Watch**, choose your Companion App device and select the events you want. No YAML, extra provider requests or paid keys are required.
+
+<p align="center">
+  <img src="docs/watch-scheduled.png" width="290" alt="Watching a scheduled Cape Town arrival with a 15-minute delay threshold">
+  <img src="docs/watch-airborne.png" width="290" alt="Watching an airborne aircraft for approach, landing, overhead and delay events">
+</p>
+
+*Illustrative flights and phone.* The header bell opens **My flight alerts**. Watches run in Home Assistant while the dashboard is closed and expire automatically. A calculated delay needs a matching schedule and radar observation. The public CPT timetable can also report a delay, cancellation or diversion independently. [Set up phone alerts](docs/guide.md#watch-a-single-flight-on-your-phone)
+
+## Free radar usage
 
 **Check your free radar usage at a glance.** Tap **Free radar quota** to see how many requests this integration has made across all airports and how often your airport polls. **RATE LIMIT** shows when radar can retry in South African time. The provider can also count requests from other apps on your connection.
 

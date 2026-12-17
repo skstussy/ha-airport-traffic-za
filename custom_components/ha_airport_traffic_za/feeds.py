@@ -57,7 +57,7 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             params=params,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "HA-Airport-Traffic-ZA/0.8.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
+                "User-Agent": "HA-Airport-Traffic-ZA/0.9.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
                 **(headers or {}),
             },
             timeout=ClientTimeout(total=15),

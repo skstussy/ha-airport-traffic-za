@@ -52,6 +52,9 @@ def comparisons(board, movements, now, home="CPT"):
         "source": board["source"],
         "home_airport": home,
         "places": {},
+        # Keep services beyond the visible rows for one-off watches. This internal
+        # index stays in the coordinator and is never included in sensor attributes.
+        "_services": {},
     }
     deltas = []
     for direction in DIRECTIONS:
@@ -71,9 +74,11 @@ def comparisons(board, movements, now, home="CPT"):
             if len(candidates) == 1:
                 matched[candidates[0]].append((obs, when))
         upcoming, seen, reported = [], [], []
+        services = result["_services"][direction] = []
         for i, flight in enumerate(flights):
             scheduled = flight["scheduled"]
             row = {**flight, "scheduled": scheduled.isoformat()}
+            services.append(row)
             if not flight["cancelled"] and len(matched[i]) == 1:
                 obs, when = matched[i][0]
                 minutes = round((when - scheduled).total_seconds() / 60)
@@ -91,6 +96,7 @@ def comparisons(board, movements, now, home="CPT"):
                         id=obs["id"],
                     )
                 )
+                services[-1] = seen[-1]
             elif now <= scheduled:
                 upcoming.append(row)
             elif row.get("reported_status") and now - scheduled <= timedelta(minutes=20):

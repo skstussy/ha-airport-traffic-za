@@ -3,11 +3,11 @@
   "name": "HA Airport Traffic ZA",
   "codeowners": ["@skstussy"],
   "config_flow": true,
-  "dependencies": ["frontend", "http"],
+  "dependencies": ["frontend", "http", "websocket_api"],
   "documentation": "https://github.com/skstussy/ha-airport-traffic-za",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/skstussy/ha-airport-traffic-za/issues",
   "requirements": [],
-  "version": "0.8.0"
+  "version": "0.9.0"
 }
