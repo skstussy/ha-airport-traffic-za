@@ -98,10 +98,12 @@ class MovementTracker:
         self.landings: dict[str, Record] = {}
         self.departures: dict[str, Record] = {}
 
-    def update(self, planes: list[Record], now: datetime) -> Record:
+    def update(self, planes: list[Record], now: datetime, interval=60) -> Record:
         """Infer approaches and new departures. Signal loss never means landed."""
-        self.previous = {k: v for k, v in self.previous.items() if now - v.time <= MAX_GAP}
-        self.last_approach = {k: t for k, t in self.last_approach.items() if now - t <= MAX_GAP}
+        # Allow one slower radar poll plus reporting lag. Never join long outages.
+        gap = max(MAX_GAP, timedelta(seconds=min(interval + 90, 360)))
+        self.previous = {k: v for k, v in self.previous.items() if now - v.time <= gap}
+        self.last_approach = {k: t for k, t in self.last_approach.items() if now - t <= gap}
         for events in (self.landings, self.departures):
             for key in list(events):
                 if now - datetime.fromisoformat(events[key]["time"]) >= HISTORY:

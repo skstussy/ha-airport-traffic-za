@@ -9,9 +9,10 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .const import AIRPORTS, DOMAIN
-from .feeds import FeedError, operations, radar, weather
+from .const import AIRPORTS, DOMAIN, free_interval
+from .feeds import FeedError, RateLimited, operations, radar, weather
 from .movements import MovementTracker
+from .quota import RadarQuota
 from .timetable import calendar_board, cape_town
 from .timing import comparisons
 
@@ -26,11 +27,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register the bundled card once for every dashboard."""
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
+    from homeassistant.helpers.storage import Store
 
+    store = Store(hass, 1, f"{DOMAIN}.quota")
+    hass.data[DOMAIN] = RadarQuota(store, await store.async_load() or {})
     url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.7.0")
+    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.8.0")
     return True
 
 
@@ -53,21 +57,47 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     centre = centre_for(hass, icao, options.get("home", False))
     token = options.get("fr24_token")
     key = options.get("aeroapi_key")
-    providers = {
-        "radar": (
-            options.get("radar_interval", 60),
-            partial(
-                radar,
+    tracker = MovementTracker(icao)
+    quota = hass.data[DOMAIN]
+
+    def radar_seconds():
+        if token:
+            return options.get("radar_interval", 60)
+        entries = hass.config_entries.async_entries(
+            DOMAIN, include_ignore=False, include_disabled=False
+        )
+        return free_interval(options, sum(not e.options.get("fr24_token") for e in entries))
+
+    async def read_radar():
+        # Airport entries can be added or removed while the coordinator is running.
+        coordinator = entry.runtime_data["radar"]
+        seconds = radar_seconds()
+        coordinator.update_interval = timedelta(seconds=seconds)
+        try:
+            if not token:
+                quota.reserve(datetime.now(UTC))
+            return await radar(
                 session,
                 icao,
                 centre,
                 options.get("radius", 40),
                 options.get("overhead", 5),
                 token,
-                MovementTracker(icao),
-            ),
-        ),
-        "weather": (600, partial(weather, session, icao)),
+                tracker,
+                seconds,
+            )
+        except FeedError as err:
+            if not token and isinstance(err, RateLimited):
+                quota.pause(err.until)
+            # HA normally suppresses consecutive failures. Update the card even
+            # if the quota response follows a transient connection failure.
+            if not coordinator.last_update_success:
+                hass.loop.call_soon(coordinator.async_update_listeners)
+            raise
+
+    providers = {
+        "radar": (radar_seconds(), read_radar),
+        "weather": (options.get("weather_interval", 10) * 60, partial(weather, session, icao)),
     }
     if key:
         providers["board"] = (
@@ -97,9 +127,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await asyncio.gather(*(c.async_refresh() for c in entry.runtime_data.values()))
     source = options.get("timetable")
     if source == "cape_town" and icao == "FACT":
-        method, seconds = partial(cape_town, session), 3600
+        method, seconds = partial(cape_town, session), options.get("timetable_interval", 60) * 60
     elif source == "calendar" and options.get("flight_calendar"):
-        method, seconds = partial(calendar_board, hass, options["flight_calendar"]), 600
+        method = partial(calendar_board, hass, options["flight_calendar"])
+        seconds = options.get("calendar_interval", 10) * 60
     else:
         method = None
     if method:

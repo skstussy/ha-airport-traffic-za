@@ -23,7 +23,11 @@
           "home": "Centre radar on Home Assistant",
           "radius": "Radar radius (km)",
           "overhead": "Overhead radius (km)",
-          "radar_interval": "Radar refresh (seconds)",
+          "free_radar_interval": "Free radar refresh (seconds)",
+          "weather_interval": "Weather refresh (minutes)",
+          "timetable_interval": "Cape Town timetable refresh (minutes)",
+          "calendar_interval": "Calendar refresh (minutes)",
+          "radar_interval": "Flightradar24 refresh (seconds)",
           "use_fr24": "Replace free radar with Flightradar24 (metered)",
           "fr24_token": "Flightradar24 API token",
           "use_board": "Add FlightAware schedules (metered)",
@@ -34,9 +38,13 @@
         },
         "data_description": {
           "home": "Sends your home coordinates rounded to three decimals to the radar provider. Home must be within 100 km of the airport.",
-          "radar_interval": "One request per update. Flightradar24 charges credits based on results.",
+          "free_radar_interval": "adsb.lol allows 500 requests per public IP per day. One airport at 210 seconds uses about 412. The minimum increases by 210 seconds for each additional free airport. Allow extra time if other apps share your connection.",
+          "weather_interval": "NOAA airport reports refresh independently of radar.",
+          "timetable_interval": "Only used for the public Cape Town timetable. Each refresh reads several pages.",
+          "calendar_interval": "Only used when a Home Assistant calendar is selected.",
+          "radar_interval": "Only used with Flightradar24. One request per update. Charges depend on results.",
           "board_interval": "One page per update. At 30 minutes, expect 48 requests per day per airport, plus reloads.",
-          "timetable": "Cape Town can read {public_board} hourly. All airports can use calendar events. Delays compare runway observations or ETAs with scheduled times and can include taxi time.",
+          "timetable": "Cape Town can read {public_board}. All airports can use calendar events. Delays compare runway observations or ETAs with scheduled times and can include taxi time.",
           "flight_calendar": "Only for the calendar source. Use a dedicated calendar for this airport. Timed events like ARR SA303 JNB or DEP FA160 DUR start at the scheduled time."
         }
       }

@@ -20,7 +20,15 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.7.0
+## What’s new in 0.8.0
+
+**Check your free radar usage at a glance.** Tap **Free radar quota** to see how many requests this integration has made across all airports and how often your airport polls. **RATE LIMIT** shows when radar can retry in South African time. The provider can also count requests from other apps on your connection.
+
+<img src="docs/quota.png" width="460" alt="Example of the expanded local quota counter, effective polling interval and retry time on the Cape Town card">
+
+*Illustrative counts and retry time.* One free airport now defaults to **210 seconds**. Adjust radar, weather and schedule refresh times under **Settings → Devices & services → HA Airport Traffic ZA → Configure**. [How polling and quota sharing work](docs/guide.md#polling-and-radar-quota)
+
+## Flight routes and duration
 
 **See where a flight is going and how long the trip takes.** In **Timetable**, tap a flight to expand its route, full airport names, duration, direct distance and source status. For aircraft currently in range, check the live details and tap **Show on radar**. The bundled lookup covers 192 airports and 31 airlines. Logos and flags load locally.
 
@@ -75,7 +83,9 @@ To change a card later, open **Edit dashboard** and tap the pencil on the card. 
 
 The board estimates movements from reported positions. It can miss flights, especially on the ground. For scheduled departures and confirmed changes, **ACSA flights** opens the official board at nine airports. See [how estimates work](docs/guide.md#flight-board).
 
-The free setup uses [adsb.lol](https://api.adsb.lol/docs) every minute and [NOAA AWC](https://aviationweather.gov/data/api/) every ten minutes. The radar and movement board share a request. Flightradar24 and FlightAware remain [optional metered providers](docs/guide.md#optional-schedules). Previously enabled providers stay enabled after an update.
+Free radar defaults to **210 seconds per airport** for a single airport. That uses about 412 of [adsb.lol’s 500 daily requests per public IP](https://www.adsb.lol/docs/open-data/api). Additional free airports share the allowance automatically. Tap **Free radar quota** on the card to check local requests and polling frequency. Other apps can use the same allowance. [Adjust polling and troubleshoot rate limits](docs/guide.md#polling-and-radar-quota).
+
+Radar and the movement board share a request. [NOAA AWC](https://aviationweather.gov/data/api/) weather defaults to ten minutes. Flightradar24 and FlightAware remain [optional metered providers](docs/guide.md#optional-schedules). Previously enabled providers stay enabled after an update.
 
 ## South African coverage
 
@@ -107,7 +117,7 @@ If the integration has been useful, you can support development here.
 
 Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway headings from [OurAirports](https://ourairports.com/data/).
 
-The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
+The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly by default. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
 
 Airport and city names and coordinates come from [OurAirports](https://ourairports.com/data/). Country flags are from [country-flag-icons](https://github.com/catamphetamine/country-flag-icons) under its [MIT licence](custom_components/ha_airport_traffic_za/www/routes/LICENSE-flags.txt). Airline marks come from the [airlines-logos-dataset](https://github.com/imgmongelli/airlines-logos-dataset). The marks belong to their respective owners and are displayed for carrier identification. No airline endorsement is implied.
 

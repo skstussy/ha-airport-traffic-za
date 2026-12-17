@@ -24,6 +24,15 @@ header img{border-radius:22%;flex:none}
 .signal{font-size:11px;gap:8px;letter-spacing:1.65px}
 .signal i{background:currentColor;width:7px;height:7px;border-radius:50%;box-shadow:0 0 0 4px #4affa21c,0 0 12px #51edc25e}
 .time>span:last-child{color:#c2d5e8;letter-spacing:.4px;font-weight:400}
+.quota{display:flex;align-items:center;width:100%;gap:10px;padding:9px clamp(12px,3cqw,22px);border-top:1px solid var(--line);background:#0d1a2a;color:#b9cde1;font-size:12px}
+.quota strong{white-space:nowrap;color:#e5f4ff}
+.quota small{display:inline;font-size:11px;font-weight:400}
+.quota[aria-expanded=true] svg{transform:rotate(180deg)}
+.meter{flex:1;height:5px;background:#263951;border-radius:5px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--mint);border-radius:inherit}
+.amber .meter i{background:var(--amber)}
+.budget{display:grid;gap:6px;padding:6px clamp(12px,3cqw,22px) 13px;background:#0d1a2a;color:#b9cde1;font-size:12px;line-height:1.5}
+.budget b{color:#e5f4ff}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--line);background:#101f32}
 .stats button{position:relative;padding:15px 12px 15px clamp(14px,3.3cqw,48px);gap:14px}
 .stats button+button:before{content:"";position:absolute;left:0;inset-block:20%;width:1px;background:#304156}

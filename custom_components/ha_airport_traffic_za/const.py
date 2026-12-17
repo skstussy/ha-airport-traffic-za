@@ -5,6 +5,15 @@ from typing import NamedTuple
 DOMAIN = "ha_airport_traffic_za"
 NAME = "HA Airport Traffic ZA"
 DEFAULT_AIRPORT = "FACT"
+FREE_RADAR_SECONDS = 210  # About 412 scheduled calls/day out of 500 per public IP.
+
+
+def free_interval(options, airports=1):
+    """Respect slower existing choices and share the keyless budget across airports."""
+    requested = options.get("free_radar_interval", options.get("radar_interval", 60))
+    return max(requested, FREE_RADAR_SECONDS * max(1, airports))
+
+
 ATTRIBUTIONS = {
     "adsb": "adsb.lol contributors • ODbL 1.0",
     "fr24": "Flightradar24",

@@ -2,6 +2,7 @@
 
 import math
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -22,6 +23,32 @@ class FeedError(Exception):
         self.retry = retry
 
 
+def retry_seconds(header: str, minimum: int = 900) -> int:
+    """Accept either HTTP form of Retry-After and tolerate malformed responses."""
+    value = header.strip()
+    try:
+        if value.isdecimal():
+            delay = int(value)
+        else:
+            date = parsedate_to_datetime(value)
+            delay = math.ceil((date - datetime.now(UTC)).total_seconds())
+        # Keep unrepresentable dates out of the event loop.
+        return max(minimum, min(delay, 365 * 86400))
+    except (TypeError, ValueError, OverflowError):
+        return minimum
+
+
+class RateLimited(FeedError):
+    """A provider pause with a safe deadline to share with the dashboard."""
+
+    def __init__(self, until: datetime):
+        self.until = until
+        super().__init__(
+            "Provider quota or rate limit reached",
+            max(1, math.ceil((until - datetime.now(UTC)).total_seconds())),
+        )
+
+
 async def fetch(session: ClientSession, url: str, headers: dict | None = None, **params):
     """Never forward secrets through redirects or expose response text in logs."""
     try:
@@ -30,7 +57,7 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             params=params,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "HA-Airport-Traffic-ZA/0.7.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
+                "User-Agent": "HA-Airport-Traffic-ZA/0.8.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
                 **(headers or {}),
             },
             timeout=ClientTimeout(total=15),
@@ -39,11 +66,8 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             if response.status in (401, 403):
                 raise FeedError("Access denied. Check the key and API plan under Configure.", 3600)
             if response.status in (402, 429):
-                delay = response.headers.get("Retry-After", "")
-                raise FeedError(
-                    "Provider quota or rate limit reached",
-                    max(900, int(delay) if delay.isdecimal() else 0),
-                )
+                delay = retry_seconds(response.headers.get("Retry-After", ""))
+                raise RateLimited(datetime.now(UTC) + timedelta(seconds=delay))
             if response.status == 204:
                 return None
             if response.status != 200:
@@ -133,7 +157,14 @@ def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list
 
 
 async def radar(
-    session, icao, centre, radius, overhead, token, tracker: "MovementTracker | None" = None
+    session,
+    icao,
+    centre,
+    radius,
+    overhead,
+    token,
+    tracker: "MovementTracker | None" = None,
+    interval=60,
 ):
     lat, lon = centre
     apt = AIRPORTS[icao]
@@ -168,7 +199,7 @@ async def radar(
             raise FeedError("Radar snapshot is out of date")
         snapshot = datetime.fromtimestamp(min(seconds, now.timestamp()), UTC)
     all_planes = aircraft(rows, centre, coverage, bool(token), snapshot)
-    movements = tracker.update(all_planes, now) if tracker else {}
+    movements = tracker.update(all_planes, now, interval) if tracker else {}
     planes = [p for p in all_planes if p["distance_km"] <= radius]
     flying = [p for p in planes if not p["ground"] and p["altitude_ft"] is not None]
     return {

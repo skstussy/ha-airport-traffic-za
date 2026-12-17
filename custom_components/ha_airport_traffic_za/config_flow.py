@@ -6,7 +6,7 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import AIRPORTS, DEFAULT_AIRPORT, DOMAIN
+from .const import AIRPORTS, DEFAULT_AIRPORT, DOMAIN, FREE_RADAR_SECONDS, free_interval
 from .feeds import offset
 from .timetable import CPT
 
@@ -115,14 +115,24 @@ class AirportOptions(config_entries.OptionsFlowWithReload):
                     field("home", False): bool,
                     field("radius", 40): vol.All(vol.Coerce(int), vol.Range(min=5, max=150)),
                     field("overhead", 5): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
-                    field("radar_interval", 60): interval(30, 600, 30),
+                    field("free_radar_interval", free_interval(old)): interval(
+                        FREE_RADAR_SECONDS, 900, 30
+                    ),
+                    field("weather_interval", 10): interval(10, 60, 5),
                     field("timetable", "off"): vol.In(sources),
+                    **(
+                        {field("timetable_interval", 60): interval(60, 180, 30)}
+                        if "cape_town" in sources
+                        else {}
+                    ),
                     vol.Optional(
                         "flight_calendar",
                         description={"suggested_value": (user_input or old).get("flight_calendar")},
                     ): selector.EntitySelector(selector.EntitySelectorConfig(domain="calendar")),
+                    field("calendar_interval", 10): interval(10, 60, 5),
                     field("use_fr24", bool(old.get("fr24_token"))): bool,
                     vol.Optional("fr24_token"): password,
+                    field("radar_interval", 60): interval(30, 600, 30),
                     field("use_board", bool(old.get("aeroapi_key"))): bool,
                     vol.Optional("aeroapi_key"): password,
                     field("board_interval", 30): interval(5, 120, 5),

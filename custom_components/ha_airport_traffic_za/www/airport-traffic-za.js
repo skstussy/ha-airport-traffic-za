@@ -51,7 +51,9 @@ class AirportTrafficZA extends HTMLElement {
           this.tab = "traffic";
           this.mode = "live";
           this.zoom = 1;
-        } else if (["expanded", "labels", "detail", "metar"].includes(action)) {
+        } else if (
+          ["expanded", "labels", "detail", "metar", "quota"].includes(action)
+        ) {
           this[action] = !this[action];
         }
       } else if (el.dataset.flight) {
@@ -202,12 +204,51 @@ class AirportTrafficZA extends HTMLElement {
     this.render();
   }
 
+  quotaBar(status, limited) {
+    const {
+      radar_daily_limit: limit,
+      radar_requests: calls,
+      radar_interval_seconds: seconds,
+    } = status;
+    if (
+      ![limit, calls, seconds].every(Number.isFinite) ||
+      limit <= 0 ||
+      calls < 0 ||
+      seconds <= 0
+    )
+      return "";
+    const percent = Math.min(100, (100 * calls) / limit);
+    const caution = limited || percent >= 85;
+    return `<button class="quota ${caution ? "amber" : ""}" data-action="quota" aria-expanded="${!!this.quota}">
+      <span>Free radar quota</span>
+      <span class="meter" aria-hidden="true"><i style="width:${percent}%"></i></span>
+      <strong>${calls} / ${limit} <small>local</small></strong>
+      ${icon("chevron", 14)}
+    </button>
+    ${
+      this.quota
+        ? `<div class="budget">
+      <b>adsb.lol · ${limit} requests per public IP per day</b>
+      <div>This integration counted ${calls} requests across all free airports in the current quota window. Other apps may use the same allowance. The provider’s remaining balance is unknown.</div>
+      <div>${esc(this.icao)} polls every ${seconds} s · about ${Math.ceil(86400 / seconds)} scheduled requests per day.</div>
+    </div>`
+        : ""
+    }`;
+  }
+
   render() {
     const root = this.shadowRoot,
       d = this.data || this.last[0]?.attributes || {},
       w = this.weather,
       timing = this.mode === "timing",
       b = timing ? this.timing : this.board;
+    const status = this.last[0]?.attributes || {};
+    const until = status.rate_limited_until;
+    const limited = !this.online && Date.parse(until) > Date.now();
+    const radarMessage = limited ? "Radar rate limited" : "Radar unavailable";
+    const radarDetail = limited
+      ? `Requests paused. Automatic retry from ${clock(until)} SAST.`
+      : "Waiting for a new position report.";
     const traffic = this.tab === "traffic",
       live = this.mode === "live";
     const next = this.movements.arrivals?.find(
@@ -300,25 +341,21 @@ class AirportTrafficZA extends HTMLElement {
        </div>
        ${filterLabel ? `<button class="clear" data-action="all">${filterLabel} ×</button>` : ""}
        `
-      : empty(
-          "Radar unavailable",
-          "Waiting for a new position report.",
-          "warning",
-        );
+      : empty(radarMessage, radarDetail, "warning");
     const rows = traffic
       ? planes.map((p) => trafficRow(p, current)).join("") ||
         empty(
-          this.online ? "No aircraft in view" : "Radar unavailable",
+          this.online ? "No aircraft in view" : radarMessage,
           filterLabel
             ? "Clear the filter to see all traffic."
             : this.online
               ? "The list updates with the next radar report."
-              : "Waiting for a new report.",
+              : radarDetail,
         )
       : live
         ? this.online
           ? liveBoard(this.movements[this.tab], this.tab, this.planes)
-          : empty("Radar unavailable")
+          : empty(radarMessage, radarDetail)
         : timing
           ? timetable(b, this.tab, this.planes, this.openFlight)
           : b
@@ -335,10 +372,11 @@ class AirportTrafficZA extends HTMLElement {
         <img alt="" width="50" height="50" src="${mark}">
         <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(this.options.title || d.airport || this.icao)}</strong></div>
         <div class="time">
-          <span class="signal ${this.online ? "mint" : "amber"}"><i></i>${this.online ? "RADAR" : "OFFLINE"}</span>
-          <span>${this.online ? clock(d.updated, true) + " SAST" : "Retrying"}</span>
+          <span class="signal ${this.online ? "mint" : "amber"}"><i></i>${this.online ? "RADAR" : limited ? "RATE LIMIT" : "OFFLINE"}</span>
+          <span>${this.online ? clock(d.updated, true) + " SAST" : limited ? clock(until) + " SAST" : "Retrying"}</span>
         </div>
       </header>
+      ${this.quotaBar(status, limited)}
       ${
         this.options.stats
           ? `<section class="stats" aria-label="Traffic filters and timing">

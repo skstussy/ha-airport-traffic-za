@@ -62,6 +62,15 @@ def test_no_landing_on_signal_loss_or_stale_transition():
     assert replay(tracker, 200, GROUND)["recent_landings"] == 0
 
 
+@pytest.mark.parametrize("elapsed, expected", [(223, 1), (421, 0)])
+def test_free_poll_landing_needs_fresh_ground_report(elapsed, expected):
+    tracker = MovementTracker("FACT")
+    replay(tracker, 0, APPROACH)
+    now = T + timedelta(seconds=elapsed)
+    planes = aircraft([GROUND], tracker.centre, 80, False, now)
+    assert tracker.update(planes, now, 210)["recent_landings"] == expected
+
+
 def test_go_around_suppresses_departure():
     tracker = MovementTracker("FACT")
     replay(tracker, 0, APPROACH)

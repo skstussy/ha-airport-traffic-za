@@ -76,6 +76,9 @@ def snapshot():
             acsa="https://www.airports.co.za/airports/cape-town-international-airport/the-airport/flight-information",
             airport="Cape Town International",
             radius_km=40,
+            radar_daily_limit=500,
+            radar_requests=183,
+            radar_interval_seconds=210,
             overhead_km=5,
             updated="2026-12-16T12:36:00Z",
             attribution="adsb.lol contributors • ODbL 1.0",
@@ -203,12 +206,17 @@ def test_card(browser, width):
     def check_layout():
         assert (
             page.evaluate("""() => Array.from(card.shadowRoot.querySelectorAll(
-          'ha-card, header, .stats, .scope, .row, .details, .weather, footer, nav, .extra, .journey, .journey button, .route-panel, .route, .journey-times'
+          'ha-card, header, .quota, .budget, .stats, .scope, .row, .details, .weather, footer, nav, .extra, .journey, .journey button, .route-panel, .route, .journey-times'
         )).filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)""")
             == []
         )
 
     check_layout()
+    assert "183 / 500" in page.locator(".quota").inner_text()
+    page.locator(".quota").click()
+    assert "412 scheduled" in page.locator(".budget").inner_text()
+    check_layout()
+    page.locator(".quota").click()
     if __name__ == "__main__":
         target = ROOT / "docs" / ("mobile.png" if width == 360 else "radar.png")
         target.parent.mkdir(exist_ok=True)
@@ -429,8 +437,15 @@ def test_card(browser, width):
     page.evaluate("h=>card.hass=h", state)
     assert page.locator(".target").count() == 0
     assert "OFFLINE" in page.locator("header").inner_text()
+    attr["rate_limited_until"] = "2099-12-17T21:15:00Z"
+    page.evaluate("h=>card.hass=h", state)
+    assert "RATE LIMIT" in page.locator("header").inner_text()
+    assert "183 / 500" in page.locator(".quota.amber").inner_text()
+    assert "23:15 SAST" in page.locator(".list").inner_text()
+    assert page.locator(".target").count() == 0
     page.locator("[data-tab=arrivals]").click()
     page.locator("[data-mode=live]").click()
+    assert "Radar rate limited" in page.locator(".list").inner_text()
     assert "14:39" not in page.locator(".list").inner_text()
     assert not errors
     page.close()

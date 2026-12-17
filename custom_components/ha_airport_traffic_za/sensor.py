@@ -15,6 +15,8 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import AIRPORTS, ATTRIBUTIONS, DOMAIN, NAME, links
+from .feeds import RateLimited
+from .quota import DAILY_LIMIT
 
 PARALLEL_UPDATES = 0
 
@@ -67,7 +69,9 @@ SENSORS = {
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(
-        AirportSensor(entry, feed, desc) for feed in entry.runtime_data for desc in SENSORS[feed]
+        AirportSensor(entry, feed, desc, hass.data[DOMAIN])
+        for feed in entry.runtime_data
+        for desc in SENSORS[feed]
     )
 
 
@@ -88,11 +92,12 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
         }
     )
 
-    def __init__(self, entry, feed, desc):
+    def __init__(self, entry, feed, desc, quota):
         super().__init__(entry.runtime_data[feed])
         self.entity_description = desc
         self.icao = entry.data["airport"]
         self.board_enabled = "board" in entry.runtime_data
+        self.quota = None if entry.options.get("fr24_token") else quota
         airport = AIRPORTS[self.icao]
         self._attr_unique_id = f"{self.icao}_{desc.key}"
         self._attr_device_info = DeviceInfo(
@@ -123,6 +128,13 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
         if key == "airborne":
             airport = AIRPORTS[self.icao]
             attrs.update(airport=airport.name, iata=airport.iata)
+            attrs["radar_interval_seconds"] = self.coordinator.update_interval.total_seconds()
+            if self.quota:
+                attrs.update(radar_requests=self.quota.calls, radar_daily_limit=DAILY_LIMIT)
+            if not self.available and self.coordinator.last_exception:
+                error = self.coordinator.last_exception.__cause__
+                if isinstance(error, RateLimited):
+                    attrs["rate_limited_until"] = error.until.isoformat()
         return attrs
 
     @property

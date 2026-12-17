@@ -18,7 +18,36 @@ from homeassistant.helpers.config_validation import custom_serializer
 from probatio import Invalid, to_field_list
 
 from custom_components.ha_airport_traffic_za.const import DOMAIN
-from custom_components.ha_airport_traffic_za.feeds import FeedError
+from custom_components.ha_airport_traffic_za.feeds import FeedError, RateLimited
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_free_radar_shared_pause(hass):
+    """Expose the pause while offline and prevent reloads from consuming another call."""
+    from datetime import UTC, datetime, timedelta
+
+    until = datetime.now(UTC) + timedelta(hours=1)
+    package = f"custom_components.{DOMAIN}"
+    with (
+        patch(f"{package}.feeds.fetch", side_effect=RateLimited(until)) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        entries = hass.config_entries
+        result = await entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        await entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        state = hass.states.get("sensor.cpt_airborne")
+        assert state.state == "unavailable"
+        assert state.attributes["rate_limited_until"] == until.isoformat()
+        assert state.attributes["radar_daily_limit"] == 500
+        assert state.attributes["radar_requests"] == 1
+        assert state.attributes["radar_interval_seconds"] == 210
+        free.assert_called_once()
+        assert await entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
@@ -96,6 +125,7 @@ async def test_airport(hass):
         await hass.async_block_till_done()
         entry = result["result"]
         assert entry.state == ConfigEntryState.LOADED
+        assert entry.runtime_data["radar"].update_interval.total_seconds() == 210
         assert hass.states.get("sensor.cpt_airborne").state == "2"
         assert hass.states.get("sensor.cpt_live_arrivals").state == "1"
         assert hass.states.get("sensor.cpt_live_departures").state == "1"
@@ -116,6 +146,8 @@ async def test_airport(hass):
             "radius": 40,
             "overhead": 5,
             "radar_interval": 60,
+            "free_radar_interval": 300,
+            "weather_interval": 20,
             "board_interval": 30,
             "home": False,
             "use_fr24": False,
@@ -126,6 +158,8 @@ async def test_airport(hass):
         await entries.options.async_configure(flow["flow_id"], {**options, "aeroapi_key": "demo"})
         await hass.async_block_till_done()
         assert hass.states.get("sensor.cpt_en_route").state == "3"
+        assert entry.runtime_data["radar"].update_interval.total_seconds() == 300
+        assert entry.runtime_data["weather"].update_interval.total_seconds() == 1200
         board.assert_called_once()
         assert await entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()

@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -9,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.ha_airport_traffic_za import feeds
-from custom_components.ha_airport_traffic_za.const import AIRPORTS, links
+from custom_components.ha_airport_traffic_za.const import AIRPORTS, free_interval, links
 from custom_components.ha_airport_traffic_za.diagnostics import async_get_config_entry_diagnostics
 
 CPT = (-33.97403, 18.60433)
@@ -157,6 +158,31 @@ async def test_safe_failures(status):
     assert session.get.call_args.kwargs["allow_redirects"] is False
     if status == 429:
         assert exc.value.retry >= 900
+
+
+def test_free_budget():
+    assert free_interval({}) == 210
+    assert free_interval({"radar_interval": 60}) == 210
+    assert free_interval({"radar_interval": 300}) == 300
+    assert free_interval({"free_radar_interval": 330, "radar_interval": 60}) == 330
+    for count in range(1, len(AIRPORTS) + 1):
+        assert free_interval({}, count) == 210 * count
+        assert count * (86400 // free_interval({}, count) + 1) < 450
+
+
+async def test_quota_retry_deadline():
+    assert feeds.retry_seconds("bad") == 900
+    assert feeds.retry_seconds("45") == 900
+    assert feeds.retry_seconds(" 7815 ") == 7815
+    session = client({}, 429)
+    until = datetime.now(UTC) + timedelta(hours=4)
+    session.get.return_value.__aenter__.return_value.headers["Retry-After"] = format_datetime(
+        until, usegmt=True
+    )
+    with pytest.raises(feeds.RateLimited) as error:
+        await feeds.radar(session, "FACT", CPT, 40, 5, None)
+    assert abs((error.value.until - until).total_seconds()) <= 1
+    assert 14398 <= error.value.retry <= 14400
 
 
 async def test_diagnostics():

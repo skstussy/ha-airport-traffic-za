@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.7.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.8.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -55,7 +55,7 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Check | Expected result |
 | --- | --- |
 | Open Configure | Both metered provider switches are off for a free installation. |
-| Look at the header | The airport name and codes match your choice. The time beside **RADAR** advances after a successful refresh, normally every minute. |
+| Look at the header | The airport name and codes match your choice. The time beside **RADAR** advances after a successful refresh, normally every 3½ minutes for one free airport. |
 | Tap **On ground** | The map and list show only ground reports. Tap the same counter or the filter name on the map to clear it. An empty filtered list is normal. |
 | Tap a plane or traffic row | The aircraft highlights in mint and the strip beneath the map shows its callsign. Tap the strip to expand its details. |
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
@@ -90,7 +90,7 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 - **White** indicates an aircraft position, **amber** indicates a ground report and **mint** highlights the selection. The small central diamond marks the airport when it is in view. A marker can have an unknown altitude and be excluded from airborne and overhead counts.
 - North is up. The range badge gives the outer ring’s radius. The three inner rings divide that radius into quarters. Zoom changes the map while the traffic list keeps its configured range.
-- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. The default setup requests radar and weather readings. Enabling the public Cape Town timetable adds hourly web requests.
+- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. The default setup requests radar and weather readings. Enabling the public Cape Town timetable adds hourly web requests by default.
 - Trails join up to 12 reported positions while the dashboard is open. They clear on reload, lost contact or a long gap. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
 - Header time is the last radar refresh. Position time belongs to a specific aircraft. Weather time is the airport observation time. Card times use South African Standard Time (UTC+2). Altitude is in feet, speed in knots and distance in kilometres.
 
@@ -101,6 +101,29 @@ Each airport has its own device and settings. Add the integration again to monit
 Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure**. The default radar covers 40 km around the airport. Choose 5–150 km for the radar and 1–20 km for the overhead count. The smaller radius must fit inside the larger one.
 
 **Centre radar on Home Assistant** moves both circles to your configured home location if it is within 100 km of the airport. This sends coordinates rounded to three decimal places to the selected radar service and includes the centre in the Airborne sensor attributes. Share dashboard access accordingly. Reload the entry after moving Home Assistant. If home is out of range after a move, radar falls back to the airport. Weather and schedules always refer to the airport.
+
+### Polling and radar quota
+
+<img src="quota.png" width="460" alt="Example of the expanded Free radar quota bar and a rate limit with a retry time in SAST">
+
+*Example with simulated usage.* A rate limit can occur before the local counter reaches 500 if other apps use the same public IP.
+
+Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure**. Each airport has independent settings. All dashboard cards for that airport share the same requests. Saving reloads the airport and clears its recent tracks.
+
+| Source | Default | Available settings |
+| --- | --- | --- |
+| Free adsb.lol radar | 210 seconds | 210–900 seconds, subject to the shared minimum |
+| NOAA weather | 10 minutes | 10–60 minutes |
+| Cape Town public timetable | 60 minutes | 60–180 minutes |
+| Home Assistant calendar | 10 minutes | 10–60 minutes |
+| Optional Flightradar24 | 60 seconds | 30–600 seconds |
+| Optional FlightAware | 30 minutes | 5–120 minutes |
+
+[adsb.lol allows 500 keyless requests per day per public IP](https://www.adsb.lol/docs/open-data/api). One request per minute would use 1,440 a day. At 210 seconds, one airport uses about 412 scheduled requests a day, leaving room for reloads. Two free airports use at least 420 seconds each, three use at least 630 seconds each, and so on. The card shows the effective interval after the next poll. Upgrades retain slower choices and apply the minimum to faster free settings. Metered radar keeps its own interval.
+
+Tap **Free radar quota** below the airport name. The count covers this integration’s attempts across all free airports in the current daily window, including failed requests. It starts when this feature is installed. Home Assistant saves the local count and retry deadline across restarts. A provider may count differently, apply a shorter burst limit or see other apps using the same connection. The bar cannot show the provider’s exact remaining balance.
+
+**RATE LIMIT** means requests are paused. The displayed SAST time is the earliest retry, based on the provider’s `Retry-After` when supplied, with a minimum 15-minute pause for quota responses. The local counter also stops requests at 500 until the next daily window. Leave Home Assistant running. Weather and enabled schedules update separately. **OFFLINE** covers other unavailable radar states. Check **Settings → System → Logs** for the provider error.
 
 ## Flight alerts
 
@@ -164,7 +187,7 @@ The timetable starts **off** on new entries. An upgrade keeps your existing sour
 
 ![Expanded flight showing airports, distance, duration and the matching aircraft](route.png)
 
-*Illustrative data.* The timetable may report a flight as en route before it appears on local radar. For a matched movement, the main status shows the calculated difference from schedule. Expand the row to check the separate source status, which can be up to an hour old. A provider’s **Delayed** label alone never starts a radar alert.
+*Illustrative data.* The timetable may report a flight as en route before it appears on local radar. For a matched movement, the main status shows the calculated difference from schedule. Expand the row to check the separate source status and check the timetable refresh time. A provider’s **Delayed** label alone never starts a radar alert.
 
 **Distance and duration.** The integration calculates the shortest distance between airport coordinates. Actual paths can be longer. The fallback estimate assumes 590–860 km/h depending on distance, adds 32 minutes for ground movement, climb and descent, and rounds to five minutes. Wind, routing, aircraft type and holds can change actual time considerably. It is the duration of the whole sector, independent of the remaining time to landing.
 
@@ -172,7 +195,7 @@ The local directory covers 192 airports, including all 22 selectable airports. A
 
 ### Cape Town public timetable
 
-Home Assistant reads the independent [arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages once on setup and hourly afterwards. Each refresh reads four to six board pages for the current and adjacent time windows. It can also request up to four detail pages, using the next two non-cancelled services with routes in each direction for today. Published durations must match the service, route, day and scheduled time. If details are unavailable the card can still use local estimates.
+Home Assistant reads the independent [arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages once on setup and hourly afterwards by default. Each refresh reads four to six board pages for the current and adjacent time windows. It can also request up to four detail pages, using the next two non-cancelled services with routes in each direction for today. Published durations must match the service, route, day and scheduled time. If details are unavailable the card can still use local estimates.
 
 The requests use public flight numbers from the board. The site receives no home coordinates, calendar entries, radar observations or automation filters. The calendar source makes no airport website requests.
 
@@ -188,7 +211,7 @@ Use a separate [Local Calendar](https://www.home-assistant.io/integrations/local
 | `DEP FA160 DUR` | Scheduled departure from your selected airport to Durban |
 | `ARR DLH574` | Scheduled arrival using the operating callsign, with the route omitted |
 
-The route is optional. Use a single flight number without spaces or punctuation and a three-letter airport code if known. All-day events, descriptions and unrelated titles are ignored. The selected calendar is read every ten minutes using [Get calendar events](https://www.home-assistant.io/actions/calendar.get_events/). It covers the previous three hours and 20 minutes and the next six hours. Calendar flight details are visible to Home Assistant users with access to the sensor. Update or remove individual events when a service changes or is cancelled.
+The route is optional. Use a single flight number without spaces or punctuation and a three-letter airport code if known. All-day events, descriptions and unrelated titles are ignored. The selected calendar is read every ten minutes by default using [Get calendar events](https://www.home-assistant.io/actions/calendar.get_events/). It covers the previous three hours and 20 minutes and the next six hours. Calendar flight details are visible to Home Assistant users with access to the sensor. Update or remove individual events when a service changes or is cancelled.
 
 ### How delay estimates work
 
@@ -246,7 +269,7 @@ For an alert near your house, [enable home centring](#track-aircraft-near-home) 
 
 ### Free live movements
 
-The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Refresh every 30–60 seconds for best coverage. Longer intervals may skip an entire movement.
+The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Brief movements may fall between polls. A landing requires a fresh ground report after an approach. The maximum gap between reports is six minutes, so slower polling can miss landings.
 
 | Label | How to read it |
 | --- | --- |
