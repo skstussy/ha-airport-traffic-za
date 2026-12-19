@@ -10,6 +10,7 @@ export function loadWeather(card,defaults) {
   card.weatherKey=preferenceKey(card);
   card.rememberWeather=card.storageError=false;
   card.forecastOpen=false;
+  card.hideTrends=null;
   card.horizon=6;
   card.windLevel='surface';
   card.density=450;
@@ -102,10 +103,11 @@ export function followWeather(card, fix) {
   const w=card.weather;
   if (!w || !card.options.weather || card.browsingWeather || card.replay || card.lost) return "";
   const along=direction(w) && finite(fix.track) && !fix.uncertain && !fix.ground ?
-    components(w,fix.track*deg).join(" · ")+" relative to track" : from(w)+" · "+num(w.speed_kt," kt");
+    components(w,fix.track*deg).join(" · ")+" relative to track" : "";
   return `<button class="follow-weather" data-action="weather-info">
     <b>${esc(card.icao)} surface · ${clock(w.observed)} SAST</b>
-    <small>${esc(along)}</small>
+    <small>${esc(from(w))} · ${num(w.speed_kt," kt")}</small>
+    ${along?`<small>${esc(along)}</small>`:""}
     <small>${esc([warnings(w),cloudText(w)].filter(Boolean).join(" · "))}${w.clouds?.some(c=>finite(c.base_ft))?" above airport":""}</small>
   </button>`;
 }

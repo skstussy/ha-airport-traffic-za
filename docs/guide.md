@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.20.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.21.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -139,24 +139,28 @@ History starts with the first report after installation. Each radar keeps up to 
 
 1. Select a live aircraft on the radar or in the list and tap **Follow**. The card clears the search and filters so a change of flight phase won't hide the aircraft.
 2. The radar stays centred on reported positions. **Auto zoom** uses speed, altitude and approach distance. The wheel and zoom buttons switch to manual zoom. Tap **Auto zoom** to resume it.
-3. On desktop, look beneath the traffic list. Smaller and expanded layouts place the instruments below the map. **Position** is the age of the aircraft observation. **Radar in** counts down to the next scheduled poll. The timer beside the report count measures elapsed tracking time. **Track** shows direction over the ground, which can differ from the direction the aircraft is pointing. Enable **HA home** for live distance and bearing from home. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available.
-4. Read altitude in feet and ground speed in knots. The first report shows the reading. Arrows show changes between consecutive usable reports. The range below each graph covers its visible readings. Hover over a point for its value and SAST time. Uncertain readings are omitted and lines break across missed reports. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
+3. On desktop, look beneath the traffic list. Smaller and expanded layouts place the instruments below the map. **Observed** shows the age of the aircraft report. **Radar in** counts down to the next scheduled poll, including in fullscreen. After a prediction expires the marker stays at the reported position. **Last known** indicates lost contact. The timer beside the report count measures elapsed tracking time. **Track** shows direction over the ground, which can differ from the direction the aircraft is pointing. Enable **HA home** for live distance and bearing from home. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available.
+4. Read altitude in feet and ground speed in knots. The first report shows the reading. Arrows show changes between consecutive usable reports. The range below each graph covers its visible readings. Hover over a point for its value and SAST time. Amber highlights changes of at least 1,000 ft or 30 kt between consecutive reliable reports. The summary compares the first and selected reports, with distance totals excluding gaps. Uncertain readings are omitted and lines break across missed reports. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
 5. Enter fullscreen with the four corners icon for a compact view. The horizontal arrow expands the map within the dashboard. Exit fullscreen with the on-screen control or Escape to return to your previous scroll position.
 6. Tap **Stop**, **Following** or the zoom multiplier to finish. Panning, selecting a different aircraft, filtering or typing a new search also ends Follow. Use **Watch** separately for Home Assistant notifications.
 
 #### Replay a flight
 
-Use the previous and next buttons for individual reports. Tap **1×** to cycle through **2×**, **0.25×**, **0.5×** and **1×**. Each step covers one observation. These speeds compress the time between reports.
+Tap the altitude or ground speed graph to select the closest report in time. Both graphs keep the full recording visible and mark the selected observation. With a graph focused, use arrow keys to step or Home and End to jump to either end. In fullscreen, open **Show instruments** first.
+
+![Illustrative full path with linked graphs and winds at three levels](overview21.png)
+
+Use the previous and next buttons for individual reports. Tap **1×** to cycle through **2×**, **0.25×**, **0.5×** and **1×**. Each step covers one observation. By default, 1× plays one report per second. **Timed** scales the delay to the recorded interval. At 1× a three-minute interval takes three seconds to play. The controls show the time to the next report while playing and the interval since the previous one while paused. A coverage gap can cause a long wait. Use the next button to skip it.
 
 **Approach information.** Follow shows straight-line distance from the report to the airport even on a home-centred map. Track distance totals the reliable recorded segments. The direct time estimate uses reported ground speed and distance from a reliable inbound approach aligned within roughly 26° of the airport. It assumes a straight course and constant speed. It excludes turns, holding and taxiing. The estimate expires at the calculated time.
 
-<img src="track20.png" width="450" alt="Illustrative Follow panel with approach distance, time estimate and winds aloft">
+<img src="replay21.png" width="450" alt="Illustrative replay readings with altitude and speed graphs and a wind comparison">
 
-**Wind along the track.** Enable a regional model layer for local weather estimates. When an above-ground pressure level is within 2,000 ft of the reported altitude, the instrument panel shows estimated headwind or tailwind and crosswind relative to the ground track. The airport surface report and the model sample have separate labels. For a reliable moving aircraft, **Projected** samples the end of a straight-line estimate up to 60 seconds after the report, shortened to 30 seconds after a turn. The current hourly estimate often covers both positions. Projections expire between reports and stay off during replay.
+**Wind along the track.** Enable a regional model layer for local weather estimates. Compare surface wind at 10 m with the 850 hPa and 700 hPa estimates in the aircraft’s cell. The highlighted row in Follow shows the nearest suitable pressure level. **Inspect grid** highlights the map level in the selected cell. Tap **Hide weather** to collapse the weather readings in Follow. When an above-ground pressure level is within 2,000 ft of the reported altitude, the instrument panel shows estimated headwind or tailwind and crosswind relative to the ground track. The airport surface report and the model sample have separate labels. For a reliable moving aircraft, **Projected** samples the end of a straight-line estimate up to 60 seconds after the report, shortened to 30 seconds after a turn. The current hourly estimate often covers both positions. Projections expire between reports and stay off during replay.
 
 **Smooth** is optional. During playback, the marker can travel along a straight line to the next fix. **Estimated motion** labels this animation. Readings stay on the recorded sample. The marker skips animation for gaps, uncertain positions, off-screen destinations or a device preference for reduced motion. In fullscreen, **Show instruments** opens the graphs and progress summary. Use **Hide instruments** to collapse them.
 
-After two reports, press **Replay** to step through one observation per second. Drag the slider to preview a time and release it to centre the map on that observation. Arrow keys step through samples. Use **Pause** to inspect the altitude, speed, track and flight phase. Mint segments indicate an altitude increase, blue a decrease and grey no change or unknown altitude. Gaps and uncertain samples break the line. Lines connect observations and cannot show the exact path flown between them.
+After two reports, press **Replay** to begin playback. Drag the slider to preview a time and release it to centre the map on that observation. Arrow keys step through samples. Use **Pause** to inspect the altitude, speed, track and flight phase. Mint segments indicate an altitude increase, blue a decrease and grey no change or unknown altitude. Gaps and uncertain samples break the line. Lines connect observations and cannot show the exact path flown between them.
 
 The amber **Replay** label shows the recorded SAST time. Only the recorded aircraft appears on the replay map. The live boards keep updating separately. Playback pauses at the end of the captured sequence. **Go live** returns to the latest report, including reports that arrived during replay. A reload resumes live Follow. Finishing Follow clears the timeline.
 
@@ -174,7 +178,9 @@ If the dashboard and integration versions differ, select **Reload dashboard** af
 
 Open **Airport forecast** below the radar or in the fullscreen weather panel. The current hour and the following six hours show local time in SAST. Tap **Show 12 h** to extend the panel and timeline. Choose **Show 6 h** to return. The miniature graphs show ranges for temperature, surface wind and precipitation probability. Sunrise and sunset windows are the hours bracketing a model daylight change. Swipe horizontally on a phone. The forecast stays centred on the selected airport when you pan the map. It hides during flight replay. Opening the panel requests the same hourly grid used by the regional layers. You can leave the overlays off.
 
-![Seven hourly forecast columns at Cape Town with illustrative weather](forecast20.png)
+The coloured periods group consecutive hours with matching conditions. Tap one to show its first hour on the map. Look for rain, precipitation, thunderstorms, strong winds, gusts, low visibility and low cloud. **Improving** marks the first hourly sample where the previous indicators clear. Missing hours interrupt the grouping. These are hourly model estimates. **Show trends** expands the graphs in fullscreen. Use **Hide trends** to collapse them.
+
+![Cape Town hourly forecast with rain and improving conditions, using illustrative data](forecast21.png)
 
 Select a forecast column to open that hour on the map. If you have no regional layer enabled this temporarily turns on model wind. Choosing a future hour on the timeline highlights and reveals that column in the open forecast. Disabled columns indicate missing samples or offline radar. The **Layers** shortcut beside the expanded timeline opens the map controls.
 

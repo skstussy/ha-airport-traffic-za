@@ -102,7 +102,12 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(334px,1fr);backg
 .series.speed{--trace:var(--sky)}
 .series b{display:block;color:var(--trace);font-size:clamp(15px,2cqw,18px);margin-top:1px}
 .series>svg{display:block;width:100%;height:48px;margin:5px 0;color:var(--trace);overflow:visible;background:repeating-linear-gradient(transparent 0 11px,#28435799 11px 12px)}
-.series circle:last-child{stroke:#091929;stroke-width:1}
+.series svg[data-chart]{cursor:crosshair;touch-action:pan-y}
+.series svg[data-chart]:focus-visible{outline:2px solid var(--trace);outline-offset:2px}
+.series circle.selected{stroke:#fff;stroke-width:1.4}
+.series b.significant{color:var(--amber)}
+.compact-follow [data-countdown]{color:var(--mint)}
+.timeline .report-gap{color:#bbd5eb;font-size:11px}
 .series small:last-child{font-size:11px}
 @container(max-width:360px){
   .series{padding:8px}
@@ -321,7 +326,12 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .outlook-body{padding:0 12px 12px}
 .outlook-body a{display:inline;color:var(--sky);text-decoration:underline}
 .outlook-body small{font-size:11px}
-.outlook-strip{display:grid;grid-template-columns:repeat(var(--columns,7),minmax(91px,1fr));gap:5px;overflow-x:auto;padding:9px 0;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
+.outlook-strip{display:grid;grid-template-columns:repeat(var(--columns,7),minmax(var(--hour-width,91px),1fr));gap:5px;overflow-x:auto;padding:9px 0;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
+/* Fit whole hours in the mobile and fullscreen strips, including the last page. */
+@container(max-width:420px){.outlook-strip{--hour-width:calc((100% - 10px)/3)}}
+@container(max-width:306px){.outlook-strip{--hour-width:calc((100% - 5px)/2)}}
+.wx-hud .outlook-strip{--hour-width:calc((100% - 10px)/3)}
+@container(max-width:350px){.wx-hud .outlook-strip{--hour-width:calc((100% - 5px)/2)}}
 .outlook-hour .condition-mark{position:absolute;right:4px;top:6px;width:26px;height:26px}
 .outlook-hour .chance-bar{display:block;border-radius:4px;height:3px;background:linear-gradient(to right,#76caff var(--chance),#27455b var(--chance))}
 .outlook-hour{position:relative;scroll-snap-align:start;border:1px solid #304d65;border-radius:9px;display:flex;flex-direction:column;gap:4px;padding:8px 6px;background:#101f31;font:11px/1.35 system-ui;color:#c7d8ee;font-variant-numeric:tabular-nums}
@@ -354,6 +364,23 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
   }
 }
 @container(max-width:400px){.outlook-button{padding:10px 7px;font-size:12px;gap:5px}.outlook-button small{font-size:10px}}
+.risk-strip{display:flex;overflow-x:auto;gap:6px;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
+.risk-strip button{flex:none;max-width:100%;padding:6px 9px;background:#152635;border:1px solid #395467;border-left:3px solid currentColor;border-radius:7px;font-size:11px;color:var(--amber)}
+.risk-strip b{display:block;color:#f2f7fb}
+.risk-strip .storm{color:#ff9c84}
+.risk-strip .wet{color:var(--sky)}
+.risk-strip .better{color:var(--mint)}
+.risk-strip button[aria-pressed=true]{border-color:currentColor}
+.weather-toggle{display:block;font-size:12px;font-weight:600;color:var(--mint);margin:6px 0 0;padding:5px 0}
+.weather-toggle:after{content:" ▾"}
+.weather-toggle[aria-expanded=true]:after{content:" ▴"}
+.trend-toggle{font-size:11px;color:var(--mint);padding:6px 2px}
+.trend-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.wind-profile{display:grid;gap:2px;width:100%;margin:4px 0}
+.wind-profile .wind-line{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 6px;border-radius:5px;background:#091b2b;font-size:11px;color:#c3d9ec}
+.wind-profile .wind-line strong{white-space:nowrap;text-align:right}
+.wind-profile .wind-line.nearest{background:#104044}
+.wind-profile .wind-line.nearest>*{color:var(--mint)}
 .model-follow{border-left:2px solid var(--sky)}
 .model-follow b{color:var(--sky)}
 .model-labels text{filter:drop-shadow(0 1px 2px #061323)}
@@ -407,6 +434,8 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .model-legend{gap:6px 10px;font-variant-numeric:tabular-nums}
 .model-legend strong{color:#e2efff}
 .model-hours{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;width:100%}
+.model-hours.extended{grid-template-columns:repeat(4,minmax(0,1fr))}
+.model-hours.extended button{padding:5px 0}
 .model-hours button:disabled{opacity:.45}
 .model-detail{display:grid;gap:3px;width:100%;border-top:1px solid #335168;padding:6px 0}
 .model-detail b{color:var(--mint)}
@@ -419,6 +448,7 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 :host(:not(:fullscreen,[wide-map])) .model-legend:has(.model-hours,.model-detail){width:100%;padding:8px}
 @container(min-width:760px){
   :host(:not(:fullscreen,[wide-map])) .model-hours{grid-template-columns:repeat(10,minmax(0,1fr))}
+  :host(:not(:fullscreen,[wide-map])) .model-hours.extended{grid-template-columns:repeat(8,minmax(0,1fr))}
   :host(:not(:fullscreen,[wide-map])) .model-hours button{padding:7px 0}
   :host(:not(:fullscreen,[wide-map])) .model-detail{display:flex;flex-wrap:wrap;gap:4px 10px}
 }
@@ -538,9 +568,19 @@ main.expanded{display:block}
 .progress b{display:block;font-size:13px;color:#f1f7ff}
 .play-options{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
 .play-options button{min-width:38px}
+.play-options button[aria-pressed=true]{background:#18524e;border-color:#48b9a9}
 .play-options button:disabled{opacity:.5}
 .instrument-toggle{margin-top:5px;padding:5px 9px}
-.instrument-body{text-align:left}
+.instrument-body{text-align:left;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#407789 #091626}
+.compact-follow:has(.instrument-body){display:flex;flex-direction:column;height:calc(100dvh - 145px)}
+.compact-follow:has(.instrument-body)>:not(.instrument-body){flex:none}
+.compact-follow .instrument-body{flex:1 0 96px}
+.compact-follow:has(.instrument-body) .timeline{position:sticky;top:0;z-index:1;background:#091626;border-radius:8px;padding:3px 0}
+.compact-follow .play-options{gap:4px}
+.compact-follow .play-options button{min-width:26px;padding:5px}
+.compact-follow .play-options button:disabled{padding:5px}
+.compact-follow .timeline>button{min-width:56px;text-align:center}
+.compact-follow .timeline .report-gap{margin:0}
 .scope-info.compact-follow{max-height:calc(100% - 130px);overflow:auto;overscroll-behavior:contain}
 @container(max-width:899px){
   .scope-info.compact-follow{max-height:max(145px,calc(50dvh - 93px))}
@@ -563,7 +603,7 @@ main.expanded{display:block}
   :host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path){
     grid-template-columns:minmax(0,1fr) min(32%,360px);grid-template-rows:100%;padding:0 10px 0 0
   }
-  :host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path) .compact-follow{align-self:center;max-height:calc(100dvh - 130px);width:100%}
+  :host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path) .compact-follow{align-self:start;margin-top:62px;max-height:calc(100dvh - 130px);width:100%}
 }
 @container(max-width:334px){
   .watch-list{width:29px;height:32px}

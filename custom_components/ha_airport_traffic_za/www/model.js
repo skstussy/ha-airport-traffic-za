@@ -87,7 +87,7 @@ function cellDetails(card,frame) {
   const value=(n,unit)=>Number.isFinite(n)?n+unit:"—";
   const from=speed>0 && Number.isFinite(bearing)?"from "+bearing+"° ":"";
   return `<div class="model-detail"><b>${label} · Model estimate</b>
-    <span>Surface wind ${from}${value(speed," kt")}</span>
+    ${frame?.cells[i]?.[4]?"":`<span>Surface wind ${from}${value(speed," kt")}</span>`}
     <span>Total cloud ${value(cloud,"%")} · Precip. ${value(mm," mm")} (1 h)</span>
     ${modelDetails(frame?.cells[i],card.options.modelWind && card.activeLevel)}</div>`;
 }
@@ -111,7 +111,7 @@ export function modelLegend(card,field) {
     ${control ? `<button data-action="model-toggle" aria-expanded="${!!card.modelOpen}">${card.modelOpen?"Close timeline":"Timeline"}</button>` : ""}
     ${frame || card.modelCell!=null ? `<button data-action="model-cell">${card.modelCell==null?"Inspect grid":"Close details"}</button>` : ""}
     ${card.modelOpen || card.modelCell!=null ? '<button data-action="show-layers">Layers</button>' : ""}
-    ${control && card.modelOpen ? `<div class="model-hours" role="group" aria-label="Weather timeline">
+    ${control && card.modelOpen ? `<div class="model-hours${shown.length===16?" extended":""}" role="group" aria-label="Weather timeline">
       ${shown.map(n=>`<button data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`).join("")}
     </div><button data-action="model-play">${card.modelPlaying?"Pause weather":card.modelPaused?"▶ Resume":"▶ Play weather"}</button>
     <span>Hourly estimates · Aircraft live</span>` : ""}
@@ -183,4 +183,17 @@ export function modelMap(card,scale,field) {
     ${smooth?canvas("model-shade",150,125):""}${cells.join("")}
     ${particles?canvas("wind-particles",1200,1000):""}</g>
     <g class="model-labels">${annotations.join("")}</g></g>`;
+}
+
+// SVG labels and HTML overlays use different coordinate systems. Check the
+// final screen boxes again when fullscreen, card width or panel height changes.
+export function avoidWeatherPanel(root) {
+  const obstacles = [...root.querySelectorAll(".wx-hud,.compact-follow,.forecast")]
+    .map(el=>el.getBoundingClientRect()).filter(b=>b.width && b.height);
+  for (const label of root.querySelectorAll(".model-labels > *")) {
+    const box=label.getBoundingClientRect();
+    const covered=obstacles.some(b=>box.left<b.right+3 && box.right>b.left-3 &&
+      box.top<b.bottom+3 && box.bottom>b.top-3);
+    label.style.visibility=covered?"hidden":"";
+  }
 }

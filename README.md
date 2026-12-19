@@ -20,7 +20,19 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.20.0
+## What’s new in 0.21.0
+
+**Tap an altitude or speed graph to replay that moment.** The radar, readings and weather move together. Turn on **Timed** to play one recorded minute per second at 1×. Coverage gaps stay visible. Fullscreen replay controls stay in place as the weather changes.
+
+![Fullscreen replay showing the selected report on both graphs and the nearest wind level](docs/overview21.png)
+
+**Follow between radar updates.** Check the report age and next radar refresh in fullscreen. Compare the last segment with the total track distance and see changes in speed and altitude. Open **Inspect grid** or the Follow instruments to compare surface, 850 hPa and 700 hPa winds.
+
+**Jump to a weather change.** In **Airport forecast**, select a highlighted period to see its first hour on the map. Collapse trends or Follow weather for more space. These features reuse the existing weather and radar data.
+
+*Illustrative data.* [Forecast preview](docs/forecast21.png) · [Replay instruments](docs/replay21.png) · [Follow guide](docs/guide.md#smart-aircraft-follow)
+
+### Earlier improvements in 0.20.0
 
 **Tap an hour to see the forecast on the radar.** Open **Airport forecast**, compare temperature, wind and precipitation trends and choose **Show 12 h** to look further ahead. The timeline highlights the same hour and scrolls the forecast into view. Daylight changes appear as estimated sunrise or sunset windows.
 

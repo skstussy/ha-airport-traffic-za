@@ -61,6 +61,38 @@ export function risks(row) {
   return flags;
 }
 
+// Summarise consecutive airport samples. Missing hours break a run and
+// missing individual readings cannot establish that a risk has cleared.
+function outlookBands(card,cells,frames) {
+  const periods=[];
+  let previous=[];
+  cells.forEach((row,i)=>{
+    if (!row) { previous=[]; return; }
+    const [mm,,speed,,d={}]=row;
+    const flags=risks(row);
+    const rain=[51,53,55,56,57,61,63,65,66,67,80,81,82].includes(d.code);
+    if (rain && !(mm>=4)) flags.push("Rain");
+    else if (mm>0 && mm<4) flags.push("Precip.");
+    const readings={"Storm risk":d.code,Rain:d.code,"Heavy precip.":mm,"Precip.":mm,
+      Gusts:d.gust,"Strong wind":speed,"Low visibility":d.vis,"Low cloud":d.low};
+    const easing=previous.length && !flags.length && previous.every(f=>finite(readings[f]));
+    const label=easing?"Improving":flags.join(" · ");
+    previous=flags;
+    if (!label) return;
+    const last=periods.at(-1);
+    if (last?.label===label && last.end===i-1) last.end=i;
+    else periods.push({start:i,end:i,label,tone:easing?"better":storm(d.code)?"storm":flags.length===1 && ["Rain","Precip."].includes(flags[0])?"wet":"watch"});
+  });
+  if (!periods.length) return "";
+  const time=i=>clock(frames[i].time*1000);
+  return `<div class="risk-strip" role="group" aria-label="Airport outlook in SAST">
+    ${periods.map(({start,end,label,tone})=>`<button class="${tone}" data-action="forecast-pick"
+      data-period="${start}" ${card.online?"":"disabled"}
+      aria-pressed="${card.modelHour>=start && card.modelHour<=end}">
+      <b>${time(start)}${end>start?"–"+time(end):""}</b> ${label}</button>`).join("")}
+  </div>`;
+}
+
 function trend(rows,label,colour,read,unit,precision=0) {
   const values=rows.map(row=>row && read(row));
   const valid=values.filter(finite);
@@ -88,7 +120,7 @@ function trends(cells,frames) {
   }
   return `<div class="trends">
     ${trend(cells,"Temp","#ffc77d",r=>r[4]?.temp,"°C",1)}
-    ${trend(cells,"Wind","#61f2d2",r=>r[2]," kt",1)}
+    ${trend(cells,"Surface wind","#61f2d2",r=>r[2]," kt",1)}
     ${trend(cells,"Precip.","#85c5ff",r=>r[4]?.prob,"%")}
   </div>${light.length?`<small class="day-change">${light.join(" · ")} SAST</small>`:""}`;
 }
@@ -96,6 +128,7 @@ function trends(cells,frames) {
 export function forecastPanel(card) {
   if (!card.options.weather || card.replay || !card.data) return "";
   const open=card.forecastOpen, span=card.horizon || 6;
+  const hideTrends=card.hideTrends ?? card.matches(":fullscreen,[wide-map]");
   const range="Next "+span+" h"+(open?"":" · Open-Meteo");
   const head=`<button class="outlook-button" data-action="forecast-panel" aria-expanded="${!!open}">
     ${icon("weather",18)} Airport forecast <small>${range}</small>${icon("chevron",15)}</button>`;
@@ -126,7 +159,9 @@ export function forecastPanel(card) {
       ${ready?`<div class="outlook-options">
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
-      </div>${trends(cells,frames)}
+      </div>${outlookBands(card,cells,frames)}
+      <button class="trend-toggle" data-action="toggle-trends" aria-expanded="${!hideTrends}">${hideTrends?"Show":"Hide"} trends ${icon("chevron",13)}</button>
+      ${hideTrends?"":trends(cells,frames)}
       <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
       <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>`:
       `<small role="status">${card.model?.frames?"Forecast unavailable · retries automatically":"Loading forecast…"}</small>`}
@@ -137,10 +172,9 @@ export function modelDetails(row,level) {
   const d=row?.[4];
   if (!d) return "";
   const flags=risks(row);
-  const selected=level && level!=="surface";
-  const sample=selected && pressure(row,level);
-  const aloft=sample?`~${feet(sample.z)} ft MSL · ${wind(sample.speed,sample.dir)}`:"unavailable at this cell";
-  return `${selected?`<span class="mint">${level} hPa · ${aloft}</span>`:""}<span>Gust ${fmt(d.gust," kt")} · Visibility ${vis(d.vis)} · Low cloud ${fmt(d.low,"%")}</span>
+  return `<span>Surface wind ${row[2]>0 && finite(row[3])?"from "+row[3]+"°":"at 10 m"} · Gust ${fmt(d.gust," kt")}</span>
+    <span>Visibility ${vis(d.vis)} · Low cloud ${fmt(d.low,"%")}</span>
+    ${windProfile(row,null,level)}
     <span>Freezing level ${fmt(feet(d.freeze)," ft")} MSL</span>
     ${flags.length?`<b class="amber">Model · ${flags.join(" · ")}</b>`:""}`;
 }
@@ -164,6 +198,21 @@ function pressure(row,p) {
   const z=d["z"+p],speed=d["speed"+p],dir=d["dir"+p];
   if (![z,speed,dir,d.elevation].every(finite) || z<=d.elevation || speed<0 || dir<0 || dir>360) return null;
   return {p,z,speed,dir};
+}
+
+// Station observations stay separate. All three model rows refer to
+// the same grid cell and hour, even when the map shows a manual level.
+function windProfile(row,level,mapLevel) {
+  const line=(key,name,reading)=>`<div class="wind-line${level?.p===key || String(mapLevel)===String(key)?" nearest":""}">
+    <span>${name}</span><strong>${reading}</strong></div>`;
+  return `<div class="wind-profile">
+    ${line("surface","Surface · 10 m",wind(row[2],row[3]))}
+    ${[850,700].map(p=>{
+      const sample=pressure(row,p);
+      const name=p+" hPa"+(sample?" · ~"+feet(sample.z)+" ft MSL":" · unavailable");
+      return line(p,name,sample?wind(sample.speed,sample.dir):"—");
+    }).join("")}
+  </div>`;
 }
 
 function nearest(row,fix) {
@@ -241,12 +290,13 @@ export function followModel(card,fix,seconds) {
   const row=cellAt(card,frame,relative(card,fix));
   if (row===undefined) return '<small>Position outside weather grid</small>';
   if (!row) return '<small>Model unavailable at this position</small>';
-  const [mm,cloud,speed,dir]=row;
+  const [mm,cloud]=row;
   const level=nearest(row,fix);
   return `<div class="follow-weather model-follow">
     <b>${card.replay?"Replay":"Track"} grid · ${clock(frame.time*1000)} SAST · Model</b>
-    <small>Surface ${wind(speed,dir)} · Cloud ${fmt(cloud,"%")} · ${fmt(mm," mm",2)} (1 h)</small>
-    ${level?`<small>${level.p} hPa · ~${feet(level.z)} ft MSL · ${wind(level.speed,level.dir)}</small>`:""}
+    ${windProfile(row,level)}
+    <small>Cloud ${fmt(cloud,"%")} · ${fmt(mm," mm",2)} (1 h)</small>
+    ${level?`<small class="mint">Nearest level · ${level.p} hPa</small>`:""}
     ${trackWind(level,fix)}
     ${risks(row).length?`<small class="amber">${risks(row).join(" · ")}</small>`:""}
     ${ahead(card,frame,fix,seconds,row)}

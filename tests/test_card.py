@@ -962,6 +962,156 @@ def test_interactive_forecast_and_auto_winds(browser, width):
     page.close()
 
 
+@pytest.mark.parametrize("width", [360, 1366])
+def test_timed_graph_replay_across_weather_hours(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 800})
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.grids=0;
+        const hour=Math.floor(Date.now()/3600000)*3600;
+        h.callWS=async m=>{
+          if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+          grids++;
+          return {retry:3600,spacing:24,frames:[-1,0].map(i=>({
+            time:hour+i*3600,cells:Array.from({length:25},()=>[
+              0,42,12,30,{gust:35,code:1,vis:4000,low:90,
+              z850:1500,dir850:38,speed850:28,z700:3048,dir700:218,speed700:40,
+              elevation:40}
+            ])
+          }))};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne",modelWind:true,modelRisk:true,vectors:true});
+        card.hass=h;
+        window.hour=hour*1000;
+    }""",
+        snapshot(),
+    )
+    page.locator(".model-risk").first.wait_for(state="attached")
+    page.locator("[data-action=follow]").click()
+    page.get_by_label("Fullscreen radar").click()
+    countdown = page.locator(".compact-follow [data-countdown]")
+    before = countdown.inner_text()
+    assert "Radar in" in before
+    page.clock.fast_forward(21000)
+    assert countdown.inner_text() != before
+    assert "Prediction expired" in page.locator(".compact-follow").inner_text()
+    page.get_by_label("Exit fullscreen").click()
+    page.evaluate("""()=>{
+      card.windLevel="auto";
+      const point=card.session.points[0];
+      card.session.points=[
+        {...point,time:hour-60000,x:5,alt:10000,speed:240},
+        {...point,time:hour+60000,x:4,alt:5000,speed:180},
+        {...point,time:point.time,x:3,alt:900,speed:150,gap:true}
+      ];
+      card.render();
+    }""")
+    assert page.locator(".tracker .wind-line").count() == 3
+    assert "Speed change" in page.locator(".progress").inner_text()
+    graph = page.locator('.tracker [data-chart="alt"]')
+    graph.click(position={"x": 2, "y": 12})
+    assert page.evaluate("card.replay.index===0 && card.view[0]===5")
+    assert "Replay model · 13:00" in page.locator(".model-legend").inner_text()
+    assert "700 hPa" in page.locator(".tracker .nearest").inner_text()
+    assert "tailwind 40 kt" in page.locator(".tracker").inner_text()
+    speed = page.locator('.tracker [data-chart="speed"]')
+    speed.press("ArrowRight")
+    assert "Replay model · 14:00" in page.locator(".model-legend").inner_text()
+    assert graph.get_attribute("aria-valuenow") == "2"
+    assert "850 hPa" in page.locator(".tracker .nearest").inner_text()
+    assert page.locator(".series .significant").count() == 2
+    assert "2m 0s" in page.locator(".report-gap").inner_text()
+    speed.press("Home")
+    page.locator("[data-action=timed]").click()
+    page.locator("[data-action=smooth]").click()
+    page.locator("[data-action=play-follow]").click()
+    page.clock.fast_forward(2100)
+    assert page.evaluate("card.replay.index===1 && card.replay.playing")
+    assert "Coverage gap · 34m 58s" in page.locator(".report-gap").inner_text()
+    assert "Estimated motion" not in page.locator(".replay-mark").inner_text()
+    page.clock.fast_forward(4000)
+    assert page.evaluate("card.replay.index===1")
+    page.clock.fast_forward(32000)
+    assert page.evaluate("card.replay.index===2 && !card.replay.playing")
+    assert "Coverage gap · 34m 58s" in page.locator(".report-gap").inner_text()
+    assert not page.locator(".series .significant,.tracker .nearest").count()
+    page.get_by_label("Fullscreen radar").click()
+    page.locator(".compact-follow [data-action=overview]").click()
+    page.get_by_text("Show instruments").click()
+    slider = page.locator(".compact-follow [data-timeline]")
+    y = slider.bounding_box()["y"]
+    toggle = page.locator(".compact-follow .weather-toggle")
+    toggle.click()
+    assert not page.locator(".compact-follow .wind-line").count()
+    toggle.click()
+    assert page.locator(".compact-follow .wind-line").count() == 3
+    page.locator(".compact-follow [data-action=previous]").click()
+    assert abs(slider.bounding_box()["y"] - y) < 1
+    assert page.evaluate("""()=>{
+      const panel=card.shadowRoot.querySelector('.wx-hud').getBoundingClientRect();
+      return [...card.shadowRoot.querySelectorAll('.model-risk')].every(label=>{
+        const a=label.getBoundingClientRect();
+        return getComputedStyle(label).visibility==="hidden" || a.left>=panel.right ||
+          a.right<=panel.left || a.top>=panel.bottom || a.bottom<=panel.top;
+      });
+    }""")
+    page.locator('.compact-follow [data-chart="speed"]').click(position={"x": 1, "y": 12})
+    assert page.evaluate("card.replay.index===0 && grids===1")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1200])
+def test_outlook_periods(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.grids=0;
+        h.callWS=async m=>{
+          if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+          grids++;
+          return {retry:3600,spacing:24,frames:Array.from({length:13},(_,i)=>({
+            time:Math.floor(Date.now()/3600000)*3600+i*3600,
+            cells:Array.from({length:25},()=>[
+              i===3?2:0,42,i===3?26:12,30,{gust:i===3?35:12,
+              code:i===3?95:i===5?61:1,vis:i<=1?3000:i===2?null:9000,
+              low:i>=9 && i<=11?95:20}
+            ])
+          })).filter((_,i)=>i!==4)};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator(".outlook-button").click()
+    page.locator(".trend-toggle").click()
+    assert not page.locator(".trends").count()
+    page.locator("[data-action=forecast-span]").click()
+    strip = page.locator(".risk-strip")
+    assert "14:00–15:00" in strip.inner_text()
+    assert not strip.locator('[data-period="2"],[data-period="4"]').count()
+    assert "Gusts" in strip.locator(".storm").inner_text()
+    assert "Strong wind" in strip.locator(".storm").inner_text()
+    assert "Rain" in strip.locator(".wet").inner_text()
+    assert "23:00–01:00" in strip.inner_text()
+    strip.locator('[data-period="9"]').click()
+    assert page.evaluate("card.modelHour===9")
+    assert page.locator('[data-offset="9"]').get_attribute("aria-pressed") == "true"
+    assert (
+        page.locator('[data-hour="12"]').bounding_box()["y"]
+        == page.locator('[data-hour="11"]').bounding_box()["y"]
+    )
+    strip.locator('[data-period="12"]').click()
+    assert "Improving" in strip.locator('[aria-pressed="true"]').inner_text()
+    assert "02:00 SAST tomorrow" in page.locator(".model-legend").inner_text()
+    assert page.evaluate("grids===1 && document.documentElement.scrollWidth<=innerWidth")
+    assert not errors
+    page.close()
+
+
 def test_dedicated_dashboard_upgrade_guard(browser):
     page, errors = open_dashboard(browser, 960)
     state = snapshot()
