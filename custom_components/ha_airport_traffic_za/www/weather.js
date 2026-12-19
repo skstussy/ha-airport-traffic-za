@@ -3,12 +3,14 @@ import {clock, esc, icon, num} from "./ui.js";
 import {compass} from "./aircraft.js";
 import runways from "./runways.js";
 
-const layers=["windsock","sky","hazards","rain","modelRain","modelCloud","modelWind","windCompass"];
+const layers=["windsock","sky","hazards","rain","modelRain","modelCloud","modelWind","windCompass","particles","blend","modelRisk"];
 const preferenceKey=card=>"airport-weather-v1:"+(card._hass.user?.id || "local")+":"+card.icao;
 
 export function loadWeather(card,defaults) {
   card.weatherKey=preferenceKey(card);
   card.rememberWeather=card.storageError=false;
+  card.forecastOpen=false;
+  card.density=450;
   card.opacity=60;
   card.modelOpacity=50;
   card.modelCell=null;
@@ -19,6 +21,7 @@ export function loadWeather(card,defaults) {
     const saved=JSON.parse(localStorage.getItem(card.weatherKey));
     if (!saved || typeof saved!=="object") return;
     card.rememberWeather=true;
+    if ([180,450,900].includes(saved.density)) card.density=saved.density;
     for (const k of layers) if (typeof saved[k]==="boolean") card.options[k]=saved[k];
     for (const k of ["opacity","modelOpacity"]) {
       if (Number.isFinite(saved[k]) && saved[k]>=10 && saved[k]<=100) card[k]=saved[k];
@@ -30,7 +33,7 @@ export function saveWeather(card) {
   try {
     if (card.rememberWeather) {
       const values=Object.fromEntries(layers.map(k=>[k,card.options[k]]));
-      localStorage.setItem(card.weatherKey,JSON.stringify({...values,opacity:card.opacity,modelOpacity:card.modelOpacity}));
+      localStorage.setItem(card.weatherKey,JSON.stringify({...values,density:card.density,opacity:card.opacity,modelOpacity:card.modelOpacity}));
     } else localStorage.removeItem(card.weatherKey);
     card.storageError=false;
   } catch { card.storageError=true; }
@@ -40,11 +43,12 @@ export function weatherPreset(card,preset) {
   const regional=preset==="regional";
   const station=preset!=="aircraft";
   Object.assign(card.options,{windsock:station,sky:station,hazards:station,rain:false,
-    modelRain:regional,modelCloud:regional,modelWind:regional});
+    modelRain:regional,modelCloud:regional,modelWind:regional,modelRisk:false});
   card.modelPlaying=card.modelPaused=card.rainLoop=false;
   card.modelHour=0;
   card.modelCell=null;
   card.modelOpen=regional;
+  if (!regional) card.forecastOpen=false;
   card.layers=false;
   saveWeather(card);
 }
@@ -241,9 +245,12 @@ export function weatherLayers(card) {
     ${o.rain ? `<label class="wx-opacity">Radar opacity <input aria-label="Rain opacity" type="range" min="10" max="100" step="5" data-opacity value="${card.opacity}"><output>${card.opacity}%</output></label>
       <small>${card.replay ? "Rain follows recorded time." : "Past 2 hours · 10-minute frames"} · Coverage can vary.</small>` : ""}
     <b class="wx-title">Hourly model · Open-Meteo</b>
-    ${Object.entries({modelRain:"Model rain",modelCloud:"Model clouds",modelWind:"Model wind"})
+    ${Object.entries({modelRain:"Model rain",modelCloud:"Model clouds",modelWind:"Model wind",particles:"Wind particles",blend:"Blend shading",modelRisk:"Model risks"})
       .map(([k,v])=>`<label><input type="checkbox" data-layer="${k}" ${o[k]?"checked":""}>${v}</label>`).join("")}
-    <small>Tap map for 24 km grid details. Total cloud %, precipitation in the preceding hour (mm), surface wind in kt. Estimates only.</small>
+    ${o.particles && o.modelWind?`<label class="wx-opacity">Particle density <select data-density>${[180,450,900].map((v,i)=>`<option value="${v}" ${v===card.density?"selected":""}>${["Light","Normal","Dense"][i]}</option>`).join("")}</select></label>
+      <small>${card.motion.matches?"Reduced motion · Static arrows":"Wind · Blue under 10 kt, mint 10+, amber 20+, coral 30+"}</small>`:""}
+    ${o.modelRisk?"<small>Forecast and model indicators only. Check the station report for observed weather.</small>":""}
+    <small>Tap map for 24 km grid details. Total cloud includes high cloud even under CAVOK. Precipitation in the preceding hour (mm), surface wind in kt. Estimates only.</small>
     ${o.modelRain || o.modelCloud || o.modelWind ? `<label class="wx-opacity">Model opacity <input aria-label="Model opacity" type="range" min="10" max="100" step="5" data-opacity="model" value="${card.modelOpacity}"><output>${card.modelOpacity}%</output></label>` : ""}
     ${card.weather ? '<button class="mint" data-action="weather-info">Airport weather ↗</button>' : ""}`;
 }

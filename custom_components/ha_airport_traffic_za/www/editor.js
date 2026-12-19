@@ -28,6 +28,9 @@ const radarOptions = {
   modelRain: ["Model precipitation · Open-Meteo", false],
   modelCloud: ["Model clouds · Open-Meteo", false],
   modelWind: ["Model wind · Open-Meteo", false],
+  particles: ["Wind particles with model wind", false],
+  blend: ["Blend model rain and clouds", false],
+  modelRisk: ["Model risks · Open-Meteo", false],
 };
 const sections = {
   stats: ["Traffic counts", true],
@@ -57,6 +60,7 @@ export function cardOptions(config) {
   for (const [name, [, fallback]] of Object.entries(toggles)) {
     result[name] = typeof config[name] === "boolean" ? config[name] : fallback;
   }
+  if (result.particles) result.modelWind=true;
   result.colours = {};
   for (const [k, [, fallback]] of Object.entries(palette)) {
     const value = config["colour_" + k];

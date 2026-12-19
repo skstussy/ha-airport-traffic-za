@@ -134,6 +134,7 @@
   },
   "device_automation": {
     "trigger_type": {
+      "forecast": "Airport forecast changes (Open-Meteo)",
       "weather": "Airport weather changes",
       "flight_number": "Track a flight number",
       "airline": "Track an airline",
@@ -142,6 +143,9 @@
       "early": "Flight is early"
     },
     "extra_fields": {
+      "forecast_event": "Next-hour forecast",
+      "threshold": "Threshold in the selected unit",
+      "cooldown": "Cooldown (minutes)",
       "condition": "Weather condition",
       "flight_number": "Flight number or callsign",
       "airline": "Airline",
@@ -150,6 +154,9 @@
       "minutes": "Minimum difference (minutes)"
     },
     "extra_fields_descriptions": {
+      "forecast_event": "Enables hourly Open-Meteo requests for this public airport. The first forecast sets a baseline. Fires when the next hourly forecast enters the selected condition.",
+      "threshold": "Leave blank for 60% precipitation probability, 20 kt wind, 30 kt gusts or visibility below 5 km. Storms use the forecast weather code.",
+      "cooldown": "Minimum time between new episodes. Defaults to 120 minutes.",
       "condition": "Fires when a new airport observation enters this condition. The first observation sets the baseline.",
       "flight_number": "Enter the full flight number or radio callsign, for example SA327 or SAA327. Use the callsign shown on the radar if it differs.",
       "airline": "Choose an airline or enter its three-letter ICAO code, for example MAU.",

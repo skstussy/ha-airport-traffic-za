@@ -352,6 +352,7 @@ async def test_visual_flight_triggers(hass):
             "early",
             "late",
             "weather",
+            "forecast",
         }
         assert await device_trigger.async_get_triggers(hass, "missing") == []
         calls = []
@@ -401,7 +402,7 @@ async def test_visual_flight_triggers(hass):
         }
         await radar.async_refresh()
         await hass.async_block_till_done()
-        assert {c["id"] for c in calls} == set(triggers) - {"early", "late", "weather"}
+        assert {c["id"] for c in calls} == set(triggers) - {"early", "late", "weather", "forecast"}
         assert all(
             c["device_id"] == device.id and c["flight"] == "SAA327" and c["calculated_eta"]
             for c in calls
@@ -417,6 +418,21 @@ async def test_visual_flight_triggers(hass):
         assert "Thunderstorm" in str(
             to_field_list(caps["extra_fields"], custom_serializer=custom_serializer)
         )
+        base = triggers["forecast"]
+        caps = await device_trigger.async_get_trigger_capabilities(hass, base)
+        fields = to_field_list(caps["extra_fields"], custom_serializer=custom_serializer)
+        assert {f["name"] for f in fields} == {"forecast_event", "threshold", "cooldown"}
+        cfg = await device_platform.async_validate_trigger_config(
+            hass, {**base, "forecast_event": "precip"}
+        )
+        assert cfg["threshold"] == 60 and cfg["cooldown"] == 120
+        with patch(f"{package}.weather_grid.WeatherGrids.next_hour", return_value=None) as lookup:
+            stop = await device_platform.async_attach_trigger(
+                hass, cfg, record, {"trigger_data": {"id": "forecast", "idx": "0"}}
+            )
+            await hass.async_block_till_done()
+            lookup.assert_awaited_once()
+            stop()
         weather_calls = []
 
         async def on_weather(variables, context):

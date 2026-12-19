@@ -313,6 +313,33 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .report h4{margin:14px 0 5px;color:var(--mint)}
 .report code{color:#bbd3ee;background:#091625;border-radius:8px;padding:10px}
 .wx-dialog{width:min(560px,94vw)}
+.layers select[data-density]{border:1px solid #396577;background:#14293e;color:var(--mint);border-radius:6px;padding:4px}
+.outlook{min-width:0;background:linear-gradient(120deg,#11293d,#0c1b2e);border-top:1px solid #2c4d60;order:-2}
+.outlook-button{display:flex;gap:8px;align-items:center;width:100%;padding:11px 14px;font-size:13px;color:var(--mint);font-weight:650}
+.outlook-button small{margin-left:auto;font-size:11px}
+.outlook-button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.outlook-body{padding:0 12px 12px}
+.outlook-body a{display:inline;color:var(--sky);text-decoration:underline}
+.outlook-body small{font-size:11px}
+.outlook-strip{display:grid;grid-template-columns:repeat(7,minmax(91px,1fr));gap:5px;overflow-x:auto;padding:9px 0;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
+.outlook-hour .condition-mark{position:absolute;right:4px;top:6px;width:26px;height:26px}
+.outlook-hour .chance-bar{display:block;border-radius:4px;height:3px;background:linear-gradient(to right,#76caff var(--chance),#27455b var(--chance))}
+.outlook-hour{position:relative;scroll-snap-align:start;border:1px solid #304d65;border-radius:9px;display:flex;flex-direction:column;gap:4px;padding:8px 6px;background:#101f31;font:11px/1.35 system-ui;color:#c7d8ee;font-variant-numeric:tabular-nums}
+.outlook-hour b{color:#e1efff;font-size:13px}
+.outlook-hour b small{display:block;font-size:10px}
+.outlook-hour strong{font-size:16px;color:white;letter-spacing:-.4px}
+.outlook-hour.present{border-color:#45bca6;background:#10333e}
+.present b,.present small{color:var(--mint)}
+.outlook-hour .chance{border-top:1px solid #335268;padding-top:5px;color:#a0dafe}
+.outlook-hour em{font-style:normal;font-weight:600;color:var(--amber)}
+.wx-hud>.outlook{width:100%;min-width:0;padding:0}
+.wx-hud .outlook-button{padding:7px;gap:5px;font-size:11px}
+.wx-hud:has(.outlook-body){max-height:calc(100% - 145px);overflow:auto;overscroll-behavior:contain}
+@container(max-width:400px){.outlook-button{padding:10px 7px;font-size:12px;gap:5px}.outlook-button small{font-size:10px}}
+.model-follow{border-left:2px solid var(--sky)}
+.model-follow b{color:var(--sky)}
+.model-labels text{filter:drop-shadow(0 1px 2px #061323)}
+
 .follow-weather{display:block;width:100%;border-radius:9px;background:#11293b;text-align:left;line-height:1.5;padding:8px 10px;margin:8px 0;font-size:12px}
 .follow-weather b{color:var(--mint);margin:0}
 .wx-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
@@ -385,7 +412,7 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
   :host(:not(:fullscreen,[wide-map])) .scope .wx-hud:not(:empty){position:static;display:flex;flex-wrap:wrap;max-width:100%;padding:5px;background:#091727}
   :host(:not(:fullscreen,[wide-map])) .wx-station{max-width:100%}
   .windsock text{font-size:14px}
-  .model-grid text{font-size:13px}
+  .model-labels text{font-size:12px}
 }
 .report code{display:block;margin-top:6px;font-size:13px}
 footer{justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 20px}

@@ -1,6 +1,6 @@
 """Native device triggers for the Home Assistant visual automation editor."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from homeassistant.components.device_automation import (
     DEVICE_TRIGGER_BASE_SCHEMA,
@@ -9,11 +9,15 @@ from homeassistant.components.device_automation import (
 from homeassistant.core import Context, HassJob, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
 
 from .const import AIRPORTS, DOMAIN
 from .flight_events import AIRLINES, FILTERS, MOVEMENTS, FlightEvents, match_key
 from .timing import ALERTS, STAGES, TimingAlerts
+from .watch_api import GRIDS
+from .weather_grid import FORECAST_EVENTS, ForecastAlert
 
 try:
     import probatio as vol
@@ -36,6 +40,24 @@ WEATHER_EVENTS = {
 def _validate(config):
     """Require exactly the identifier shown by the selected device trigger."""
     kind = config["type"]
+    if kind == "forecast":
+        if (
+            "forecast_event" not in config
+            or "condition" in config
+            or "minutes" in config
+            or set(FILTERS).intersection(config)
+        ):
+            raise vol.Invalid("Choose a forecast condition")
+        config.setdefault(
+            "threshold",
+            {"precip": 60, "wind": 20, "gust": 30, "visibility": 5, "storm": 1}[
+                config["forecast_event"]
+            ],
+        )
+        config.setdefault("cooldown", 120)
+        return config
+    if {"forecast_event", "threshold", "cooldown"}.intersection(config):
+        raise vol.Invalid("Choose the forecast trigger for model thresholds")
     if kind == "weather":
         if "condition" not in config or "minutes" in config or set(FILTERS).intersection(config):
             raise vol.Invalid("Choose an airport weather condition")
@@ -61,7 +83,10 @@ def _validate(config):
 TRIGGER_SCHEMA = vol.All(
     DEVICE_TRIGGER_BASE_SCHEMA.extend(
         {
-            vol.Required("type"): vol.In((*FILTERS, *ALERTS, "weather")),
+            vol.Required("type"): vol.In((*FILTERS, *ALERTS, "weather", "forecast")),
+            vol.Optional("forecast_event"): vol.In(FORECAST_EVENTS),
+            vol.Optional("threshold"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+            vol.Optional("cooldown"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
             vol.Optional("condition"): vol.In(WEATHER_EVENTS),
             vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=180)),
             vol.Required("movement", default="detected"): vol.In(MOVEMENTS),
@@ -87,7 +112,7 @@ async def async_get_triggers(hass, device_id):
         return []
     return [
         {"platform": "device", "domain": DOMAIN, "device_id": device_id, "type": kind}
-        for kind in (*FILTERS, *ALERTS, "weather")
+        for kind in (*FILTERS, *ALERTS, "weather", "forecast")
     ]
 
 
@@ -110,6 +135,24 @@ def _field(kind):
 async def async_get_trigger_capabilities(hass, config):
     """Render native selectors with no templates or YAML."""
     kind = config["type"]
+    if kind == "forecast":
+
+        def numeric(low, high):
+            return selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=low, max=high, step=1, mode=selector.NumberSelectorMode.BOX
+                )
+            )
+
+        return {
+            "extra_fields": vol.Schema(
+                {
+                    vol.Required("forecast_event", default="precip"): vol.In(FORECAST_EVENTS),
+                    vol.Optional("threshold"): numeric(1, 100),
+                    vol.Optional("cooldown", default=120): numeric(0, 1440),
+                }
+            )
+        }
     if kind == "weather":
         return {
             "extra_fields": vol.Schema(
@@ -207,6 +250,44 @@ async def async_attach_trigger(hass, config, action, trigger_info):
     movement = config["movement"]
     kind = config["type"]
     job = HassJob(action, f"{DOMAIN} {kind} {movement}")
+
+    if kind == "forecast":
+        event = config["forecast_event"]
+        alert = ForecastAlert(event, config["threshold"], config["cooldown"])
+        removed = False
+
+        async def check_forecast(_now):
+            if removed or not any(
+                e.data["airport"] == icao for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            ):
+                return
+            point = await hass.data[GRIDS].next_hour(async_get_clientsession(hass), icao)
+            if removed or not alert.update(point, datetime.now(UTC).timestamp()):
+                return
+            payload = {
+                **trigger_info["trigger_data"],
+                "platform": "device",
+                "domain": DOMAIN,
+                "device_id": config["device_id"],
+                "airport_icao": icao,
+                "type": kind,
+                "forecast_event": event,
+                "threshold": config["threshold"],
+                "forecast": point,
+                "description": f"{AIRPORTS[icao].iata} · Forecast · {FORECAST_EVENTS[event]}",
+            }
+            hass.async_run_hass_job(job, {"trigger": payload}, Context())
+
+        cancel = async_track_time_interval(hass, check_forecast, timedelta(minutes=5))
+        hass.async_create_task(check_forecast(None))
+
+        @callback
+        def unsubscribe():
+            nonlocal removed
+            removed = True
+            cancel()
+
+        return unsubscribe
 
     if kind == "weather":
         condition = config["condition"]

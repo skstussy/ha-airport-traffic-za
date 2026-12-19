@@ -179,6 +179,8 @@ def open_dashboard(browser, width, *, requests=None):
             "weather.js",
             "rain.js",
             "model.js",
+            "wind.js",
+            "forecast.js",
             "alerts.js",
             "map.js",
             "ui.js",
@@ -737,6 +739,113 @@ def test_hourly_weather_timeline(browser, width):
     page.close()
 
 
+@pytest.mark.parametrize("width", [320, 1200])
+def test_forecast_and_particle_layers(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 720})
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.calls=[];
+        const hour=Math.floor(Date.now()/3600000)*3600;
+        h.callWS=async m=>{
+          if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+          calls.push(m);
+          return {retry:1800,spacing:24,frames:Array.from({length:7},(_,i)=>({
+            time:hour+i*3600,cells:Array.from({length:25},(_,j)=>[
+              i===0?0:4.5,42,12,j%2?359:1,
+              {temp:22+i,humidity:68,prob:i?85:0,day:1,gust:31,code:i?95:1,vis:4400,
+               low:84,freeze:3050,z850:1500,dir850:270,speed850:28,elevation:40}
+            ])
+          }))};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    assert page.evaluate("calls.length===0")
+    page.locator(".outlook-button").click()
+    page.locator(".outlook-strip").wait_for()
+    assert page.locator(".outlook-hour").count() == 7
+    assert page.locator(".outlook-strip").bounding_box()["y"] < 720
+    first = page.locator(".outlook-hour").first.inner_text()
+    assert "22°C" in first and "RH 68%" in first and "Precip. 0%" in first
+    assert "Storm risk" in page.locator(".outlook-hour").last.inner_text()
+    assert not page.locator(".model-grid").count()
+    page.locator(".outlook-button").click()
+    layers = page.get_by_label("Radar layers and colour key")
+    layers.click()
+    page.locator("[data-layer=particles]").check()
+    page.locator("[data-density]").select_option("180")
+    assert page.evaluate("card.density===180 && card.options.modelWind")
+    page.locator("[data-layer=blend]").check()
+    page.locator("[data-layer=modelRisk]").check()
+    layers.click()
+    assert not page.locator(".flow").count()
+    canvas = page.locator(".wind-particles")
+    assert canvas.count() == 1 and page.locator(".model-shade").count() == 1
+    page.clock.run_for(100)
+    first_frame = canvas.evaluate("c=>c.toDataURL()")
+    page.clock.run_for(120)
+    assert canvas.evaluate("c=>c.toDataURL()") != first_frame
+    page.locator("[data-action=model-toggle]").click()
+    assert page.locator(".model-hours").bounding_box()["y"] < 720
+    page.locator('[data-hour="1"]').click()
+    page.locator("[data-action=model-cell]").click()
+    details = page.locator(".model-detail").inner_text()
+    assert "Storm risk" in details and "Low visibility" in details and "Low cloud" in details
+    assert "Freezing level 10007 ft" in details and "Hail" not in details
+    assert page.locator(".model-shade").evaluate(
+        "c=>c.getContext('2d').getImageData(75,60,1,1).data[3]>0"
+    )
+    page.locator('[data-hour="0"]').click()
+    page.locator("[data-action=model-cell]").click()
+    page.locator("[data-action=model-toggle]").click()
+    page.emulate_media(reduced_motion="reduce")
+    page.locator(".flow").first.wait_for()
+    assert not canvas.count()
+    page.emulate_media(reduced_motion="no-preference")
+    canvas.wait_for()
+    page.locator("[data-action=follow]").click()
+    assert "850 hPa" in page.locator(".tracker .model-follow").inner_text()
+    assert page.evaluate("calls") == [
+        dict(type="ha_airport_traffic_za/weather_grid", source="FACT", icao="FACT")
+    ]
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    page.evaluate("card.remove()")
+    assert page.evaluate("card.windFrame===null")
+    assert not errors
+    page.close()
+
+
+def test_dedicated_dashboard_upgrade_guard(browser):
+    page, errors = open_dashboard(browser, 960)
+    state = snapshot()
+    state["states"]["sensor.cpt_airborne"]["attributes"]["integration_version"] = "90.0.1"
+    setup = """h=>{
+       window.card=document.querySelector("airport-traffic-za");
+       card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }"""
+    page.evaluate("history.replaceState(null,'','/airport-traffic/0')")
+    page.evaluate(setup, state)
+    assert "Reloading" in page.locator(".version-notice").inner_text()
+    page.locator(".quota").click()
+    assert page.evaluate("!card.upgradeDue")
+    page.evaluate("card.shadowRoot.activeElement?.blur()")
+    page.route(
+        "http://test.local/airport-traffic/0",
+        lambda route: route.fulfill(content_type="text/html", body="<html>Updated</html>"),
+    )
+    state["states"]["sensor.cpt_airborne"]["attributes"]["integration_version"] = "90.0.2"
+    page.evaluate(setup, state)
+    assert "Reloading" in page.locator(".version-notice").inner_text()
+    with page.expect_navigation(timeout=5000):
+        page.clock.fast_forward(12000)
+    assert page.evaluate("sessionStorage.getItem('airport-upgrade:90.0.2')") == "1"
+    assert not errors
+    page.close()
+
+
 def test_upgrade_uses_versioned_modules(browser):
     """Existing browser caches may still hold ui.js without lastPosition."""
     manifest = json.loads((WWW.parent / "manifest.json").read_text(encoding="utf-8"))
@@ -755,6 +864,8 @@ def test_upgrade_uses_versioned_modules(browser):
             "weather",
             "rain",
             "model",
+            "forecast",
+            "wind",
             "scope",
             "runways",
             "navigation",

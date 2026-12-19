@@ -20,7 +20,21 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.18.0
+## What’s new in 0.19.0
+
+**Check the next six hours.** Open **Airport forecast** below the radar for seven hourly readings in SAST. Swipe across the panel on a phone. Each column includes temperature, conditions, wind and gusts, precipitation chance and amount, humidity and visibility.
+
+![Cape Town airport forecast from the current hour through six hours ahead](docs/forecast19.png)
+
+**Watch the wind move.** Open **Radar layers and colour key → Regional weather**, then choose **Wind particles**. Adjust particle density, blend cloud and rain shading or highlight **Model risks**. Follow and replay show estimates at the aircraft’s position, including winds aloft when a pressure level is near the reported altitude.
+
+![Cape Town radar with modelled wind particles, blended shading and a gust marker](docs/wind19.png)
+
+*Illustrative data.* [Phone forecast](docs/mobile19.png) · [Weather guide](docs/guide.md#weather-layers)
+
+**Create an optional forecast alert.** In Home Assistant, select an airport device and choose **Airport forecast changes (Open-Meteo)**. Set a condition and cooldown, then add your own action. Forecasts use the free personal, non-commercial service within [Open-Meteo’s limits](https://open-meteo.com/en/pricing). They require no API key or additional aircraft radar requests.
+
+### Earlier improvements in 0.18.0
 
 **Explore nine hours of weather around the airport.** Open **Radar layers and colour key → Regional weather**. Play hourly estimates from three hours ago through six hours ahead, or choose a time. Aircraft stay live. Tap an empty spot on the map for wind, total cloud cover and precipitation at that grid cell. Choose **Now** to return to the current hour.
 

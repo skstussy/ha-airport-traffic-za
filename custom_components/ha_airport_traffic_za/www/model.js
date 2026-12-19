@@ -2,13 +2,11 @@
 import {compass} from "./aircraft.js";
 import {clock,esc} from "./ui.js";
 
-export function modelEnabled(card) {
-  const o=card.options;
-  return o.weather && (o.modelWind || o.modelRain || o.modelCloud);
-}
+import {HOUR,wantsModel,current,hours,offsetLabel,modelEnabled,modelDetails,risks} from "./forecast.js";
+import {rainColour} from "./wind.js";
 
 export async function refreshModel(card) {
-  if (!card.data || !modelEnabled(card) || !card.isConnected || card.offscreen || document.hidden ||
+  if (!card.data || !wantsModel(card) || !card.isConnected || card.offscreen || document.hidden ||
       Date.now() < card.model?.next) return;
   const model=card.model={next:Infinity};
   try {
@@ -22,16 +20,7 @@ export async function refreshModel(card) {
     model.frames=[];
     model.next=Date.now()+600000;
   }
-  if (card.model===model && card.isConnected && modelEnabled(card)) card.render();
-}
-
-const HOUR=3600000;
-const hours=Array.from({length:10},(_,i)=>i-3);
-const offsetLabel=n=>n===0?"Now":(n>0?"+":"")+n+"h";
-
-function current(card, offset=card.modelHour) {
-  const time=card.replay?.points[card.replay.index].time ?? (Date.now()+offset*HOUR);
-  return card.model?.frames?.findLast(f=>time>=f.time*1000 && time-f.time*1000<HOUR);
+  if (card.model===model && card.isConnected && wantsModel(card)) card.render();
 }
 
 // Aircraft stay live during model animation. A flight replay always owns the clock.
@@ -81,6 +70,7 @@ export function inspectCell(card, point) {
   const x=Math.round((point.x-cx)/step), y=Math.round((cy-point.y)/step);
   const i=Math.abs(x)<=2 && Math.abs(y)<=2 ? 12+x+5*y : null;
   card.modelCell=card.modelCell===i ? null : i;
+  if (card.modelCell!=null) card.reveal=".model-detail";
   card.render();
 }
 
@@ -95,7 +85,8 @@ function cellDetails(card,frame) {
   const from=speed>0 && Number.isFinite(bearing)?"from "+bearing+"° ":"";
   return `<div class="model-detail"><b>${label} · Model estimate</b>
     <span>Surface wind ${from}${value(speed," kt")}</span>
-    <span>Total cloud ${value(cloud,"%")} · Precip. ${value(mm," mm")} (1 h)</span></div>`;
+    <span>Total cloud ${value(cloud,"%")} · Precip. ${value(mm," mm")} (1 h)</span>
+    ${modelDetails(frame?.cells[i])}</div>`;
 }
 
 export function modelLegend(card) {
@@ -117,6 +108,8 @@ export function modelLegend(card) {
       ${hours.map(n=>`<button data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`).join("")}
     </div><button data-action="model-play">${card.modelPlaying?"Pause weather":card.modelPaused?"▶ Resume":"▶ Play weather"}</button>
     <span>Hourly estimates · Aircraft live</span>` : ""}
+    ${card.options.blend && (card.options.modelCloud || card.options.modelRain)?"<span>Blended · 24 km grid</span>":""}
+    ${card.options.modelRisk?"<span>Model risks · Tap cells for details</span>":""}
     ${cellDetails(card,frame)}
   </div>`;
 }
@@ -124,7 +117,11 @@ export function modelLegend(card) {
 export function modelMap(card,scale) {
   const frame=current(card);
   if (!frame || !modelEnabled(card)) return "";
-  const {modelWind,modelRain,modelCloud}=card.options;
+  const {modelWind,modelRain,modelCloud,modelRisk,blend}=card.options;
+  const particles=modelWind && card.options.particles && !card.motion.matches;
+  const smooth=blend && (modelRain || modelCloud);
+  const annotations=[];
+  const canvas=(cls,width,height)=>`<foreignObject x="0" y="0" width="600" height="500"><canvas class="${cls}" width="${width}" height="${height}" style="width:600px;height:500px;display:block"></canvas></foreignObject>`;
   const [cx,cy]=card.base.airport;
   const step=card.model.spacing*scale;
   const cells=frame.cells.map((row,i)=>{
@@ -135,7 +132,8 @@ export function modelMap(card,scale) {
     const precip=modelRain && Number.isFinite(mm) && mm>0;
     const clouds=modelCloud && Number.isFinite(cloud);
     const wind=modelWind && [speed,bearing].every(Number.isFinite);
-    const colour=mm>=10?"#ff705b":mm>=4?"#ffc15d":mm>=1?"#34d6ad":"#409bff";
+    const colour=rainColour(mm);
+    const flags=modelRisk?risks(row):[];
     const shade=(fill,opacity)=>`<rect x="${-step/2}" y="${-step/2}" width="${step}" height="${step}" fill="${fill}" opacity="${opacity}"/>`;
     const label=[precip && mm+" mm",clouds && cloud+"%",wind && Math.round(speed)+" kt"].filter(Boolean).join(" · ");
     const compact=precip ? mm+" mm" : clouds ? cloud+"%" : wind ? Math.round(speed)+" kt" : "";
@@ -144,15 +142,26 @@ export function modelMap(card,scale) {
     const show=text && step>=100 && x>length && x<600-length && y>4 && y<429 &&
       !card.planes.some(p=>Math.abs(300+(p.east_km-card.view[0])*scale-x)<length+48 &&
         Math.abs(250-(p.north_km-card.view[1])*scale-y-42)<24);
+    if (show) annotations.push(`<text x="${x}" y="${y+42}" text-anchor="middle" fill="#ebf7ff" stroke="#061423" stroke-width="4" paint-order="stroke" font-size="10">${text}</text>`);
+    if (flags.length && step>=50) {
+      const colour=flags.includes("Storm risk")?"#ff957d":"#ffd186";
+      const label=step>=126 ? flags[0]+(flags.length>1?" +"+(flags.length-1):"") : "!";
+      const width=label.length*6+14;
+      annotations.push(`<g transform="translate(${x},${y-step*.28})">
+        <rect x="${-width/2}" y="-9" width="${width}" height="18" rx="6" fill="#122335" stroke="${colour}"/>
+        <text text-anchor="middle" y="3.5" font-size="10" font-weight="700" fill="${colour}">${label}</text></g>`);
+    }
     return `<g transform="translate(${x},${y})">
       ${card.modelCell===i?`<rect x="${-step/2}" y="${-step/2}" width="${step}" height="${step}" stroke="#70ffe1" stroke-width="3" stroke-dasharray="6 3" fill="#70ffe1" fill-opacity=".12"/>`:""}
-      ${clouds?shade("#d1e3f6",cloud*.0028):""}
-      ${precip?shade(colour,.54):""}
-      ${wind && speed>0 ? `<g transform="rotate(${bearing+180}) translate(-22 0)">
+      ${!smooth && clouds?shade("#d1e3f6",cloud*.0028):""}
+      ${!smooth && precip?shade(colour,.54):""}
+      ${wind && !particles && speed>0 ? `<g transform="rotate(${bearing+180}) translate(-22 0)">
         <path d="M0 12V-14" stroke="#9ee9ff" stroke-width="2" stroke-dasharray="5 4" class="flow" style="--period:${Math.max(.36,1.65-speed*.055)}s"/>
         <path d="M0-19L-4-11H4Z" fill="#a2e7ff" stroke="#0d3842"/></g>` : ""}
-      ${show ? `<text x="0" y="42" text-anchor="middle" fill="#d4e9fa" stroke="#081933" stroke-width="3" paint-order="stroke" font-size="10">${text}</text>` : ""}
     </g>`;
   });
-  return `<g class="model-grid" pointer-events="none" opacity="${card.modelOpacity/100}">${cells.join("")}</g>`;
+  return `<g pointer-events="none"><g class="model-grid" opacity="${card.modelOpacity/100}">
+    ${smooth?canvas("model-shade",150,125):""}${cells.join("")}
+    ${particles?canvas("wind-particles",1200,1000):""}</g>
+    <g class="model-labels">${annotations.join("")}</g></g>`;
 }

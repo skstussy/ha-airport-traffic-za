@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.18.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.19.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -166,6 +166,12 @@ If the dashboard and integration versions differ, select **Reload dashboard** af
 
 ### Weather layers
 
+Open **Airport forecast** below the radar or in the fullscreen weather panel. The current hour and the following six hours show local time in SAST. Swipe horizontally on a phone. The forecast stays centred on the selected airport when you pan the map. It hides during flight replay. Opening the panel requests the same hourly grid used by the regional layers. You can leave the overlays off.
+
+![Seven hourly forecast columns at Cape Town with illustrative weather](forecast19.png)
+
+The percentage bar shows precipitation probability. The amount in mm covers the hour ending at the displayed time. RH means relative humidity. A dash means the model supplied no value. The airport’s observed conditions can differ from a forecast for the same hour.
+
 Tap the **windsock** or expand the weather strip below the radar. The time is the [airport METAR observation](https://aviationweather.gov/help/data/) in SAST. The striped tail points downwind. The label gives the direction the wind comes **from** relative to true north. For example, **180° 13G21 kt** means a southerly wind of 13 knots gusting to 21. A limp sock means calm. A dashed circle indicates variable or unknown direction. The blue sector shows the reported range of wind directions, including ranges crossing north. The optional **Wind compass** marks north in mint. The animation illustrates reported values and respects reduced motion.
 
 <img src="wind18.png" width="320" alt="Airport observations and wind components for both ends of each runway">
@@ -191,7 +197,14 @@ For permanent dashboard defaults, use the card editor under **Radar**. Keep **Ai
 | Rain radar | Optional [RainViewer](https://www.rainviewer.com/) precipitation tiles. Tap **▶ Rain** to loop up to two hours of 10-minute frames and **Latest** to return. Hatching marks gaps. **No radar coverage** means the view is outside the published coverage mask. **Rain unavailable** indicates a failed request. Neither indicates dry conditions. |
 | Model rain | Hourly estimated precipitation in mm over the preceding hour. Blue starts above zero, green at 1 mm, amber at 4 mm and red at 10 mm. Includes all precipitation types. |
 | Model clouds | Estimated cloud fraction in percent, shown with light shading. This is a weather model, separate from the airport's cloud heights. |
-| Model wind | Animated arrows point downwind at 10 m above ground. Speeds are in knots. Zoom in to see more readings. |
+| Model wind | Arrows point downwind at 10 m above ground. Speeds are in knots. Zoom in to see more readings. |
+| Wind particles | Moving streaks follow model wind. Choose Light, Normal or Dense. Blue indicates less than 10 kt, mint starts at 10 kt, amber at 20 kt and coral at 30 kt. Reduced motion uses static arrows. |
+| Blend shading | Smooths transitions in model rain and cloud shading. The samples remain 24 km apart. Tap the map for the original cell values. |
+| Model risks | Highlights forecast thunderstorms, at least 4 mm of precipitation in an hour, winds from 20 kt, gusts from 30 kt, visibility below 5 km or low cloud cover of at least 75%. |
+
+**Inspect grid** includes gusts, visibility, low cloud cover and the freezing level in feet above mean sea level (MSL) when available. The model cannot confirm hail. Low cloud percentage describes coverage. Use the station report for observed cloud bases.
+
+**Follow** uses the position on the map to look up the matching model cell locally when regional layers are active. For an airborne aircraft it can also show the closest wind estimate at 850 or 700 hPa if the model level is above local terrain and within 2,000 ft of the reported altitude. The displayed height is approximate. Flight replay uses the hour of the recorded position. A missing hour or a position outside the grid has no matching estimate.
 
 **Station indicators.** Red highlights reported thunderstorms and hail. Amber highlights other reported phenomena, heavy rain, wind from 20 kt, gusts from 30 kt, reported visibility below 5 km, ceiling below 1,000 ft or an estimated sustained crosswind of at least 15 kt on any listed runway. These are dashboard display thresholds. Tap the badge for the full report. Runway arrows show airflow with each runway heading up. The blue sector shows direction variability while the component estimates use the reported mean direction.
 
@@ -202,6 +215,14 @@ For permanent dashboard defaults, use the card editor under **Radar**. Keep **Ai
 **Free operation and privacy.** The windsock, station warnings, Follow and runway estimates reuse the existing airport reports. Optional maps have separate limits from aircraft radar. Rain radar requests the [RainViewer frame list and geographic tile indices](https://www.rainviewer.com/api/weather-maps-api.html) from the browser. This exposes the browser's public IP and approximate map region to the provider. The card sends no exact home coordinates or aircraft identifiers. [RainViewer usage terms](https://www.rainviewer.com/api.html) apply. Regional model layers request one shared grid per viewed airport per hour from Home Assistant, using public airport coordinates. Estimates and arrows are adapted from [Open-Meteo](https://open-meteo.com/en/docs) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Use these free layers for personal, non-commercial dashboards within the [provider limits](https://open-meteo.com/en/terms).
 
 **Weather automations.** Create a device trigger on a configured airport, choose **Airport weather changes** and select a condition. Options include rain, thunderstorm, hail, fog, sustained wind of at least 20 kt, gusts of at least 30 kt, visibility below 5 km and a shift into IFR or LIFR. Only a transition in new airport observations fires the trigger. The first reading sets a baseline. Quick view and model layers never trigger these automations. Use the existing wind sensors for your own numeric thresholds.
+
+**Forecast automations.** In Home Assistant, create an automation using the configured airport device and **Airport forecast changes (Open-Meteo)**. Select a next-hour condition and add an action such as notifying your phone. The defaults are precipitation probability of at least 60%, sustained wind of at least 20 kt, gusts of at least 30 kt, visibility below 5 km or a thunderstorm forecast. Enter a threshold in the selected unit to override the default. The storm option uses weather codes 95, 96 and 99. Changing a trigger leaves the map colours and markers unchanged.
+
+The first valid forecast after startup or automation reload establishes a baseline. Only a transition into the condition can fire the trigger. Missing values cannot trigger it or clear an episode. The cooldown defaults to 120 minutes. Zero disables the cooldown. No alert is sent automatically unless you add an action.
+
+An enabled forecast trigger works even with the dashboard closed. It shares the current hourly grid when available and otherwise requests just the public airport location, cached until the next hour. [Open-Meteo counts locations and the number of variables](https://open-meteo.com/en/pricing) toward the free personal-use limits. A regional request includes 25 locations and 19 hourly variables. Limit the number of airports with active regional maps. Animating or replaying cached frames uses no extra weather requests.
+
+**After an update**, restart Home Assistant and reload the dashboard. On future upgrades the dedicated airport dashboard can refresh once per version in an idle browser tab after ten seconds. Interacting with the page cancels the refresh. Other dashboards retain the manual reload option.
 
 ### Optional radar layers
 

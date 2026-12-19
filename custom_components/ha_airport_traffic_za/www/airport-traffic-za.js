@@ -30,10 +30,34 @@ import { airportPicker, awayBar, chooseAirport, previewMessage, refreshPreview }
 import { toolbar, openLibrary } from "./library.js";
 import { sockLocation, weatherAge, loadWeather, saveWeather, weatherPreset, openWeather, station, stationBadge, weatherDetails, weatherLayers } from "./weather.js";
 import { drawRain, rainControls, tickRain } from "./rain.js";
+import { current as modelFrame, forecastPanel } from "./forecast.js";
+import { drawField, stopWind } from "./wind.js";
 import { modelAction, syncModel, tickModel, modelLegend, modelMap, refreshModel } from "./model.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 
+
+// A previously open dashboard can keep its old custom element through an HA restart.
+// On the dedicated page only, allow one idle refresh per newer version and tab.
+function upgradeNotice(card,version) {
+  if (!version || version===cardVersion) return "";
+  const key="airport-upgrade:"+version;
+  if (card.checkedUpgrade!==version && card.isConnected && /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname)
+      && /^\d+\.\d+\.\d+$/.test(version) && version.localeCompare(cardVersion,"en",{numeric:true})>0) {
+    card.checkedUpgrade=version;
+    try {
+      if (!sessionStorage.getItem(key) && !document.hidden && !card.session && !card.layers &&
+          !card.preview && !card.query && !card.shadowRoot.activeElement && !location.search) {
+        card.upgradeDue=Date.now()+10000;
+      }
+    } catch { /* Keep manual reload when storage is restricted. */ }
+  }
+  return `<div class="version-notice" role="status">
+    <span>Dashboard ${esc(cardVersion)} · Integration ${esc(version)}
+      <small data-upgrade>${card.upgradeDue?"Reloading in 10 seconds unless you interact.":"Reload to use the installed version."}</small></span>
+    <button data-action="reload">Reload dashboard</button>
+  </div>`;
+}
 
 class AirportTrafficZA extends HTMLElement {
   static getConfigElement() {
@@ -46,12 +70,22 @@ class AirportTrafficZA extends HTMLElement {
   constructor() {
     super();
     this.rate = 1;
+    this.cancelUpgrade=()=>{
+      if (!this.upgradeDue) return;
+      this.upgradeDue=null;
+      const hint=this.shadowRoot.querySelector("[data-upgrade]");
+      if (hint) hint.textContent="Reload to use the installed version.";
+    };
+    this.motion=matchMedia("(prefers-reduced-motion: reduce)");
+    this.motionChanged=()=>{ if (this.data) this.render(); };
     this.smooth = false;
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
     this.shell = this.shadowRoot.querySelector("ha-card");
     this.visibility = new IntersectionObserver(([entry]) => {
+      const resume=this.offscreen && entry.isIntersecting;
       this.offscreen = !entry.isIntersecting;
+      if (resume && this.data && this.options.particles) this.render();
       refreshPreview(this);
     });
     this.shadowRoot.addEventListener("error", ({ target }) => {
@@ -90,6 +124,13 @@ class AirportTrafficZA extends HTMLElement {
         this.render();
         return;
       }
+      if (target.matches("[data-density]")) {
+        this.density=Number(target.value);
+        if (this.rememberWeather) saveWeather(this);
+        this.render();
+        this.shadowRoot.querySelector("[data-density]")?.focus({preventScroll:true});
+        return;
+      }
       if (target.matches("[data-opacity],[data-remember]")) {
         if (target.matches("[data-remember]")) this.rememberWeather=target.checked;
         saveWeather(this);
@@ -103,6 +144,10 @@ class AirportTrafficZA extends HTMLElement {
         resetView(this);
       } else if (target.matches("[data-layer]")) {
         this.options[target.dataset.layer] = target.checked;
+        if (target.checked && target.dataset.layer==="particles") this.options.modelWind=true;
+        if (!this.options.modelWind) this.options.particles=false;
+        if (target.checked && target.dataset.layer==="blend" && !this.options.modelRain && !this.options.modelCloud)
+          this.options.modelRain=true;
         if (target.checked && target.dataset.layer==="rain") {
           this.modelHour=0;
           this.modelPlaying=this.modelPaused=false;
@@ -169,8 +214,15 @@ class AirportTrafficZA extends HTMLElement {
           openWeather(this);
           return;
         }
+        if (action==="forecast-panel") {
+          this.forecastOpen=!this.forecastOpen;
+          this.reveal=this.forecastOpen?".outlook":null;
+        }
         if (action.startsWith("model-")) modelAction(this,action,el);
         if (action==="weather-preset") weatherPreset(this,el.dataset.preset);
+        if ((action==="model-toggle" || action==="weather-preset") && this.modelOpen)
+          this.reveal=".model-hours";
+        if (action==="model-cell" && this.modelCell!=null) this.reveal=".model-detail";
         if (action==="use-model") {
           this.options.rain=this.rainLoop=false;
           this.options.modelRain=true;
@@ -274,12 +326,20 @@ class AirportTrafficZA extends HTMLElement {
     });
   }
   connectedCallback() {
+    for (const event of ["pointerdown","keydown","wheel","visibilitychange"])
+      document.addEventListener(event,this.cancelUpgrade,true);
+    this.motion.addEventListener("change",this.motionChanged);
     this.visibility.observe(this);
-    if (this.data && this.options?.rain) this.render();
+    if (this.data) this.render();
     this.tick();
     this.timer = setInterval(() => this.tick(), 1000);
   }
   disconnectedCallback() {
+    this.cancelUpgrade();
+    for (const event of ["pointerdown","keydown","wheel","visibilitychange"])
+      document.removeEventListener(event,this.cancelUpgrade,true);
+    this.motion.removeEventListener("change",this.motionChanged);
+    stopWind(this);
     this.rainView = null;
     clearTimeout(this.playTimer);
     this.visibility.disconnect();
@@ -288,6 +348,22 @@ class AirportTrafficZA extends HTMLElement {
     this.drag = null;
   }
   tick() {
+    if (this.upgradeDue && Date.now()>=this.upgradeDue) {
+      this.cancelUpgrade();
+      if (!document.hidden && !this.session && !this.layers && !this.shadowRoot.activeElement &&
+          !this.shadowRoot.querySelector("dialog[open]") && !this.matches(":fullscreen,[wide-map]") &&
+          this.last[0]?.attributes?.integration_version===this.checkedUpgrade &&
+          /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname) && !location.search) {
+        try {
+          const key="airport-upgrade:"+this.checkedUpgrade;
+          if (!sessionStorage.getItem(key)) {
+            sessionStorage.setItem(key,"1");
+            location.reload();
+            return;
+          }
+        } catch { /* Manual reload is always available. */ }
+      }
+    }
     refreshPreview(this);
     tickModel(this);
     tickRain(this);
@@ -326,6 +402,7 @@ class AirportTrafficZA extends HTMLElement {
     if (this._hass) this.hass = this._hass;
   }
   resetAirport() {
+    this.reveal=null;
     this.weatherKey=null;
     this.rainLoop = false;
     this.lastRain = this.rainView = null;
@@ -597,6 +674,7 @@ class AirportTrafficZA extends HTMLElement {
       ? d.acsa
       : null;
     const scroll = root.querySelector(".list")?.scrollTop || 0;
+    const outlookScroll = root.querySelector(".outlook-strip")?.scrollLeft || 0;
     const layerScroll = root.querySelector(".layers")?.scrollTop || 0;
     const positions = scrollPositions(this);
     const focus = root.activeElement;
@@ -652,6 +730,7 @@ class AirportTrafficZA extends HTMLElement {
       this.mapKey = mapKey;
     }
     const wide = this.matches(":fullscreen") || this.hasAttribute("wide-map");
+    const outlook=forecastPanel(this);
     const routes = current && !current.historical ? [
         ...(this.timing?.arrivals || []),
         ...(this.timing?.departures || []),
@@ -752,7 +831,7 @@ class AirportTrafficZA extends HTMLElement {
        ${frame ? "" :
          this.lost ? '<button class="clear" data-action="stop-follow">Stop following</button>' :
          current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="${this.follow ? "Stop following" : "Follow"} ${esc(displayName(current))}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
-       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this)}</div>`
+       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this)}${wide?outlook:""}</div>`
       : empty(radarMessage, radarDetail, "warning") +
         (wide ? '<button class="clear" data-action="fullscreen">Exit fullscreen</button>' : "");
     const boardRows = (live ? this.movements : b)?.[this.tab]?.filter(find);
@@ -800,11 +879,7 @@ class AirportTrafficZA extends HTMLElement {
       ${this.online ? `<div class="freshness">${radarAge(d.updated, d.radar_interval_seconds)}</div>` : ""}
       ${toolbar(this)}
       ${awayBar(this)}
-      ${status.integration_version && status.integration_version !== cardVersion ?
-        `<div class="version-notice" role="status">
-          <span>Dashboard ${esc(cardVersion)} · Integration ${esc(status.integration_version)}<small>Reload to use the installed version.</small></span>
-          <button data-action="reload">Reload dashboard</button>
-        </div>` : ""}
+      ${upgradeNotice(this,status.integration_version)}
       ${this.quotaBar(status, limited)}
       ${
         this.options.stats
@@ -823,7 +898,7 @@ class AirportTrafficZA extends HTMLElement {
       }
       <main class="${this.expanded ? "expanded" : ""}${this.session ? " following" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
-          ${wide ? "" : timeline(this)}
+          ${wide ? "" : timeline(this)+outlook}
           ${frame ? "" : details(selected, this.detail, home, this.timing?.places)}
           ${!this.preview && !frame && current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
         </div>
@@ -881,6 +956,14 @@ class AirportTrafficZA extends HTMLElement {
       // Keep the styled HA shell connected throughout the update.
       this.shell.replaceChildren(template.content);
     }
+    const strip=root.querySelector(".outlook-strip");
+    if (strip && outlookScroll) strip.scrollLeft=outlookScroll;
+    if (!wide && frame) {
+      const hud=root.querySelector(".wx-hud");
+      const hudHeight=hud && getComputedStyle(hud).position==="static"?hud.offsetHeight:0;
+      const controls=root.querySelector(".chart>.timeline")?.offsetHeight || 0;
+      root.querySelector(".map").style.maxHeight="max(220px, calc(100dvh - "+(80+controls+hudHeight)+"px))";
+    }
     for (const [el, top] of positions) {
       if (el.scrollTop !== top) el.scrollTop = top;
     }
@@ -891,8 +974,14 @@ class AirportTrafficZA extends HTMLElement {
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
     drawRain(this, scale);
+    drawField(this,modelFrame(this),scale);
     refreshModel(this);
     animateReplay(this, scale);
+    if (this.reveal && !wide && (this.reveal===".outlook" ? this.model?.frames : root.querySelector(this.reveal))) {
+      const panel=root.querySelector(this.reveal===".outlook"?".outlook":".wx-hud");
+      panel?.scrollIntoView({block:"nearest"});
+      this.reveal=null;
+    } else if (wide || frame || this.model?.frames?.length===0) this.reveal=null;
     if (searching || focus?.isConnected) return;
     if (focus?.matches(".name select")) {
       root.querySelector(".name select")?.focus({preventScroll:true});

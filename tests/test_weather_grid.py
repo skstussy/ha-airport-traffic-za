@@ -70,3 +70,78 @@ async def test_shared_grid():
         assert await grids.read(None, "FACT") == {"retry": 600}
         assert await grids.read(None, "FACT") == {"retry": 600}
         assert fetch.await_count == 2
+
+
+async def test_forecast_reuse_and_missing_fields():
+    rows = sample()
+    rows[12]["elevation"] = 41
+    rows[12]["hourly"].update(
+        precipitation_probability=[None, 0, 70],
+        temperature_2m=[None, 0, 28],
+        relative_humidity_2m=[None, None, 80],
+        wind_speed_850hPa=[None, "NaN", 22],
+        wind_direction_850hPa=[None, None, 0],
+        geopotential_height_850hPa=[None, None, 1550],
+        visibility=[None, 0, 4000],
+        weather_code=[None, 0, 95],
+    )
+    grids = grid.WeatherGrids()
+    with (
+        patch.object(grid, "datetime") as clock,
+        patch.object(grid, "fetch", return_value=rows) as fetch,
+    ):
+        clock.now.return_value = NOW
+        data = await grids.read(None, "FACT")
+        current = data["frames"][1]["cells"][12][4]
+        assert current == {"temp": 0, "prob": 0, "vis": 0, "code": 0, "elevation": 41}
+        forecast = await grids.next_hour(None, "FACT")
+        assert forecast["prob"] == 70 and forecast["wind"] == 4
+        assert forecast["z850"] == 1550 and forecast["dir850"] == 0
+        assert "wind_speed_850hPa" in fetch.call_args.kwargs["hourly"]
+        fetch.assert_awaited_once()
+
+
+async def test_forecast_automation_without_dashboard():
+    grids = grid.WeatherGrids()
+    with (
+        patch.object(grid, "datetime") as clock,
+        patch.object(grid, "fetch", return_value=sample()[0]) as fetch,
+    ):
+        clock.now.return_value = NOW
+        a, b = await asyncio.gather(*(grids.next_hour(None, "FACT") for _ in range(2)))
+        assert a == b == {"time": HOUR + 3600, "wind": 4}
+        assert fetch.call_args.kwargs["latitude"] == AIRPORTS["FACT"].lat
+        fetch.assert_awaited_once()
+        clock.now.return_value = NOW.replace(hour=13)
+        assert await grids.next_hour(None, "FACT") is None
+        assert await grids.next_hour(None, "FACT") is None
+        assert fetch.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "event,key,threshold,off,on",
+    [
+        ("precip", "prob", 60, 59, 60),
+        ("wind", "wind", 20, 18, 20),
+        ("gust", "gust", 30, 29, 31),
+        ("storm", "code", 1, 61, 95),
+        ("visibility", "vis", 5, 5000, 4900),
+    ],
+)
+def test_forecast_transitions(event, key, threshold, off, on):
+    alert = grid.ForecastAlert(event, threshold, 180)
+
+    def tick(hour, value):
+        t = HOUR + hour * 3600
+        return alert.update({"time": t + 3600, key: value}, t)
+
+    assert not tick(0, on)
+    assert not tick(1, off)
+    assert not tick(2, None)
+    assert tick(2, on)
+    assert not tick(2, on)
+    assert not tick(3, off)
+    assert not tick(4, on)
+    assert not tick(5, off)
+    assert tick(6, on)
+    assert not alert.update({"time": HOUR, key: off}, HOUR + 3600)

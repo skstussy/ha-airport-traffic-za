@@ -1,0 +1,109 @@
+// Sample in the same projected 600 × 500 coordinates as the map. Do not
+// interpolate a bearing directly (359° and 1° should average to north).
+const W=600,H=500;
+const finite=Number.isFinite;
+const clamp=n=>Math.max(0,Math.min(4,n));
+export const rainColour=mm=>mm>=10?"#ff705b":mm>=4?"#ffc15d":mm>=1?"#34d6ad":"#409bff";
+const windColour=kt=>kt>=30?"#ff927a":kt>=20?"#ffcb79":kt>=10?"#61f2d2":"#a2e7ff";
+
+function field(cells,airport,step) {
+  const values=cells.map(row=>{
+    if (!row) return null;
+    const [mm,cloud,speed,from]=row;
+    const angle=(from??0)*Math.PI/180;
+    const valid=finite(speed) && (speed===0 || finite(from));
+    return [mm,cloud,valid?-speed*Math.sin(angle):null,valid?speed*Math.cos(angle):null];
+  });
+  return (x,y,channel)=>{
+    const u=(x-airport[0])/step+2,v=(airport[1]-y)/step+2;
+    if (u<-.5 || v<-.5 || u>=4.5 || v>=4.5) return null;
+    if (!finite(values[Math.round(v)*5+Math.round(u)]?.[channel])) return null;
+    const i=Math.floor(clamp(u)),j=Math.floor(clamp(v));
+    const dx=clamp(u)-i,dy=clamp(v)-j;
+    let weighted=0,total=0;
+    for (let a=0;a<2;a++) for (let b=0;b<2;b++) {
+      const weight=(a?dx:1-dx)*(b?dy:1-dy);
+      if (!weight) continue;
+      const value=values[5*(j+b)+i+a]?.[channel];
+      if (finite(value)) {weighted+=value*weight;total+=weight;}
+    }
+    return total?weighted/total:null;
+  };
+}
+
+function paintShade(canvas,sample,o) {
+  const ctx=canvas.getContext("2d");
+  for (let y=0;y<H;y+=4) for (let x=0;x<W;x+=4) {
+    const cloud=o.modelCloud && sample(x+2,y+2,1);
+    const rain=o.modelRain && sample(x+2,y+2,0);
+    if (cloud>0) {
+      ctx.fillStyle="#d1e3f6";
+      ctx.globalAlpha=cloud*.0028;
+      ctx.fillRect(x/4,y/4,1,1);
+    }
+    if (rain>0) {
+      ctx.fillStyle=rainColour(rain);
+      ctx.globalAlpha=Math.min(.64,Math.sqrt(rain)*.74);
+      ctx.fillRect(x/4,y/4,1,1);
+    }
+  }
+}
+
+export function stopWind(card) {
+  cancelAnimationFrame(card.windFrame);
+  card.windFrame=null;
+}
+
+export function drawField(card,frame,scale) {
+  stopWind(card);
+  if (!frame) return;
+  const shade=card.shadowRoot.querySelector(".model-shade");
+  const canvas=card.shadowRoot.querySelector(".wind-particles");
+  if (!canvas && !shade) return;
+  const sample=field(frame.cells,card.base.airport,scale*card.model.spacing);
+  if (shade) paintShade(shade,sample,card.options);
+  if (!canvas) return;
+  const ctx=canvas.getContext("2d");
+  const ctxScale=canvas.width/W;
+  ctx.scale(ctxScale,ctxScale);
+  ctx.lineCap="round";
+  ctx.lineWidth=1.35;
+  const count=card.density;
+  const seed=()=>({x:Math.random()*W,y:Math.random()*H,life:1+Math.random()*3});
+  const particles=Array.from({length:count},seed);
+  let last=0;
+  function draw(now) {
+    if (!card.isConnected || !canvas.isConnected || card.offscreen) return;
+    card.windFrame=requestAnimationFrame(draw);
+    if (now-last<40 || document.hidden || card.drag) return;
+    const dt=Math.min(.09,(now-last)/1000);
+    last=now;
+    ctx.clearRect(0,0,W,H);
+    for (let i=0;i<count;i++) {
+      const p=particles[i];
+      const dx=sample(p.x,p.y,2),dy=sample(p.x,p.y,3);
+      const speed=Math.hypot(dx,dy);
+      if (!finite(dx) || !finite(dy) || speed<.2 || p.life<=0 || p.x<0 || p.x>W || p.y<0 || p.y>H) {
+        particles[i]=seed();
+        continue;
+      }
+      p.x+=dx*dt*2.35;
+      p.y+=dy*dt*2.35;
+      p.life-=dt;
+      const alpha=Math.min(1,Math.max(0,p.life*2));
+      ctx.globalAlpha=.45*alpha;
+      ctx.strokeStyle=windColour(speed);
+      const length=Math.min(16,3+speed*.5)/speed;
+      ctx.beginPath();
+      ctx.moveTo(p.x-dx*length,p.y-dy*length);
+      ctx.lineTo(p.x,p.y);
+      ctx.stroke();
+      ctx.globalAlpha=alpha;
+      ctx.beginPath();
+      ctx.moveTo(p.x-dx*length*.4,p.y-dy*length*.4);
+      ctx.lineTo(p.x,p.y);
+      ctx.stroke();
+    }
+  }
+  draw(performance.now());
+}
