@@ -89,6 +89,12 @@ def obs(flight="SAA0303", status="Approaching", minutes=0):
     )
 
 
+def test_delay_matches_displayed_minutes():
+    data = calendar_rows([event(minutes=-17)], NOW)
+    result = comparisons(data, dict(arrivals=[obs(minutes=0.9)]), NOW)
+    assert result["arrivals"][0]["delay_min"] == 17
+
+
 def test_cross_midnight_and_average():
     data = calendar_rows([event(), event("DEP FA123", 10)], NOW)
     result = comparisons(data, dict(arrivals=[obs()], departures=[obs("SFR123", "Departed")]), NOW)

@@ -1,0 +1,59 @@
+// Static silhouettes, facing north in the same coordinate system as the radar.
+// Only identify specialised aircraft when the type itself is distinctive.
+const shapes = [
+  ["Helicopter", /^(R22|R44|R66|EC..|H1[346][05]|AS3.|AS5.|A109|A119|A139|A169|B06|B2(06|12|22|30)|B4(07|12|29)|UH1.|UH1|S76|S92|MD52|H500|BK17|GAZL|CABR)$/,
+    "M-1 1 Q-6 0 -4 -8 Q0 -16 4 -8 Q6 0 1 1 L1 10 H5 V12 H1 L0 15 L-1 12 H-5 V10 H-1Z M-12 -5 H12 V-3 H-12Z M-8 -14 L9 5 L7 6 L-10 -13Z"],
+  ["Light aircraft", /^(C1(20|40|50|52|62|70|72|75|77|80|82|85|88)|C2(06|07|10)|P28.|PA(18|24|28|32|34|44)|DV20|DA(20|40|42|62)|SR2[02]|SLG.|JAB.|RV[0-9A-Z]{1,2}|BE(33|36|55|58)|PIVI|SAV.)$/,
+    "M-2 -6 L-2 -10 Q0 -14 2 -10 L2 -6 L14 -5 V-1 L2 -1 L1 9 L6 10 V12 H-6 V10 L-1 9 L-2 -1 H-14 V-5Z"],
+  ["Business jet", /^(GL[0-9].|G[25678]..|GLEX|LJ..|C(5..|6..|7..)|F(2TH|900|7X|8X)|E(50P|55P)|CL(30|35|60)|HDJT)$/,
+    "M0 -14 Q2 -13 2 -7 V-3 L12 4 V6 L2 2 V5 H4 V9 H2 L1 10 L5 13 V14 H-5 V13 L-1 10 L-2 9 H-4 V5 H-2 V2 L-12 6 V4 L-2 -3 V-7 Q-2 -13 0 -14Z"],
+  ["Freighter", /^(BLCF|A3ST|A337|A306F|B77F|B74F|B76F|A33F)$/,
+    "M0 -15 Q3 -15 3 -10 V-3 L15 2 V6 L3 3 L2 10 L8 12 V14 H-8 V12 L-2 10 L-3 3 L-15 6 V2 L-3 -3 V-10 Q-3 -15 0 -15Z"],
+  ["Military transport", /^(C130|C30J|A400|C17)$/,
+    "M0 -15 Q3 -14 3 -7 V-4 L6 -4 V-6 H8 V-4 L11 -3 V-5 H13 V-3 L16 -2 V2 H3 L2 9 L8 12 V14 H-8 V12 L-2 9 L-3 2 H-16 V-2 L-13 -3 V-5 H-11 V-3 L-8 -4 V-6 H-6 V-4 H-3 V-7 Q-3 -14 0 -15Z"],
+  ["Military aircraft", /^(F1[4568]|F35|EUFI|RFAL|SB39|HAWK|L39)$/,
+    "M0 -16 L3 -3 L12 8 L3 6 L6 13 L0 11 L-6 13 L-3 6 L-12 8 L-3 -3Z"],
+  ["Wide-body", /^(A3(0.|10|3.|4.|5.|8.)|B(74.|76.|77.|78.))$/,
+    "M0 -16 Q3 -15 3 -9 V-5 L7 -3 V-6 H10 V-1 L16 3 V6 L3 2 L2 10 L8 13 V15 L0 13 L-8 15 V13 L-2 10 L-3 2 L-16 6 V3 L-10 -1 V-6 H-7 V-3 L-3 -5 V-9 Q-3 -15 0 -16Z"],
+];
+
+export function aircraftIcon(type) {
+  return shapes.find(([, pattern]) => pattern.test(type?.toUpperCase())) ||
+    ["Aircraft", null, "M0 -14 Q2 -14 2 -9 L2 -4 12 3 12 6 2 3 1.5 9 5 12 5 14 0 12 -5 14 -5 12 -1.5 9 -2 3 -12 6 -12 3 -2 -4 -2 -9 Q-2 -14 0 -14Z"];
+}
+
+export const approachLabel = {
+  possible: "Possible approach", likely: "Likely approach", final: "Final approach",
+};
+
+export function radarAge(updated, interval, now = Date.now()) {
+  const age = Math.max(0, Math.floor((now - Date.parse(updated)) / 1000));
+  if (!Number.isFinite(age)) return "";
+  const duration = (seconds) => seconds < 60 ? seconds + "s" :
+    Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
+  const left = interval - age;
+  const next = !interval ? "" : left > 0 ? " · Next in " + duration(left) :
+    left >= -15 ? " · Updating…" : " · Overdue";
+  return duration(age) + " ago" + next;
+}
+
+const normal = (v) => String(v ?? "").toLowerCase().replace(/[\s-]/g, "");
+
+export function searchFlights(query, board, planes) {
+  const term = normal(query);
+  if (!term) return () => true;
+  const routes = [...(board?.arrivals || []), ...(board?.departures || [])];
+  const fields = (r) => {
+    const place = (code) => board?.places?.[code];
+    return [
+      r.flight, r.flight_number, r.booking_code, r.callsign, r.airline,
+      r.registration, r.aircraft_type, aircraftIcon(r.aircraft_type)[0],
+      r.origin, r.destination, r.city, r.airport, r.status, r.movement,
+      approachLabel[r.approach], r.reported_status,
+      ...[r.origin, r.destination, r.airport].flatMap((code) =>
+        [place(code)?.city, place(code)?.name]),
+    ].some((v) => normal(v).includes(term));
+  };
+  const matches = new Set([...routes, ...planes].filter((r) => r.id && fields(r)).map((r) => r.id));
+  return (r) => matches.has(r.id) || fields(r);
+}

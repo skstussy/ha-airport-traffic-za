@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.9.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.10.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -67,6 +67,14 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 ![Radar controls and flight selection](radar.png)
 
 *Illustrative Cape Town traffic. The controls work with the free sources.*
+
+The header shows how long ago Home Assistant refreshed radar and when the next poll is expected. This countdown runs in your browser. **Overdue** means the expected refresh is more than 15 seconds late. Each aircraft can have an older position time. Open the flight strip to check it.
+
+**Search** filters the current flight list and radar. Try a flight number, callsign, registration, airline, aircraft type, airport code or city. Spaces, hyphens and capitalisation do not matter. Airline and route matches depend on available data. The search stays active across tabs. Tap **×** to clear it. Summary counts still describe the whole area.
+
+The radar uses distinct icons for recognised helicopter, light aircraft, business jet, wide-body, freighter and military types. Other aircraft use the original aircraft symbol. These are type-based hints. They cannot establish what an aircraft is carrying or who operates it.
+
+**Last seen** shows the latest reported position of a missing airborne aircraft. Select its row for a grey marker with a dashed ring. A returning report replaces it automatically. Up to 25 missing tracks from the map area are kept in memory for 15 minutes from observation, prioritising approaches. They clear on integration reload or restart. They never add to live counts, trigger alerts, generate ETAs or confirm landings. Arrivals and its timetable can also show these recent approaches separately from the scheduled services. Flight watches require a current aircraft or eligible timetable entry.
 
 | Control | Action |
 | --- | --- |
@@ -284,7 +292,9 @@ For an alert near your house, [enable home centring](#track-aircraft-near-home) 
 
 ### Free live movements
 
-The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Brief movements may fall between polls. A landing requires a fresh ground report after an approach. The maximum gap between reports is six minutes, so slower polling can miss landings.
+The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Brief movements may fall between polls. A landing requires a fresh ground report after an approach. The tracker allows one effective polling interval plus 90 seconds, with a minimum window of three minutes and a maximum of 20 minutes. Slower polling can still miss landings.
+
+The card labels a descending inbound track **Possible approach** when it is unusually low for its distance. These tracks stay in Traffic and do not qualify for arrival or approach alerts. **Likely approach** and **Final approach** generate calculated ETAs. Final requires a close, aligned track near the airport. These labels are estimates. Timetable delay calculations compare the same whole minutes shown on the card.
 
 | Label | How to read it |
 | --- | --- |

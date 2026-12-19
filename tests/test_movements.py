@@ -62,6 +62,46 @@ def test_no_landing_on_signal_loss_or_stale_transition():
     assert replay(tracker, 200, GROUND)["recent_landings"] == 0
 
 
+def test_confidence_and_slow_shared_poll():
+    tracker = MovementTracker("FACT")
+    low = dict(APPROACH, lat=-33.76, lon=18.55, gs=55, alt_baro=350, baro_rate=-180)
+    planes = aircraft([low], tracker.centre, 40, False, T)
+    result = tracker.update(planes, T)
+    assert planes[0]["approach"] == "possible"
+    assert not result["movements"]["arrivals"] and result["calculated_eta"] is None
+    assert (
+        replay(tracker, 30, dict(low, alt_baro=4200))["movements"]["arrivals"][0]["approach"]
+        == "likely"
+    )
+    assert replay(tracker, 90, APPROACH)["movements"]["arrivals"][0]["approach"] == "final"
+    now = T + timedelta(seconds=515)
+    planes = aircraft([GROUND], tracker.centre, 40, False, now)
+    assert tracker.update(planes, now, 420)["recent_landings"] == 1
+
+
+async def test_last_seen_separate_from_real_observations():
+    tracker = MovementTracker("FACT")
+    sample = dict(APPROACH, flight="SAA0303")
+
+    async def read(*rows):
+        with patch(
+            "custom_components.ha_airport_traffic_za.feeds.fetch", return_value={"ac": list(rows)}
+        ):
+            return await radar(None, "FACT", tracker.centre, 40, 5, None, tracker)
+
+    live = await read(sample)
+    assert live["traffic"]["aircraft"][0]["booking_code"] == "SA303"
+    lost = await read()
+    assert not lost["traffic"]["aircraft"] and lost["airborne"] == 0
+    assert not lost["movements"]["arrivals"] and not lost["calculated_eta"]
+    old = lost["traffic"]["last_seen"]
+    assert len(old) == 1 and old[0]["approach"] == "final" and "calculated_eta" not in old[0]
+    assert not (await read(sample))["traffic"]["last_seen"]
+    assert not tracker.last_seen([], datetime.now(UTC) + timedelta(minutes=16), 40)
+    await read(sample)
+    assert not (await read(GROUND))["traffic"]["last_seen"]
+
+
 @pytest.mark.parametrize("elapsed, expected", [(223, 1), (421, 0)])
 def test_free_poll_landing_needs_fresh_ground_report(elapsed, expected):
     tracker = MovementTracker("FACT")

@@ -57,7 +57,7 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             params=params,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "HA-Airport-Traffic-ZA/0.9.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
+                "User-Agent": "HA-Airport-Traffic-ZA/0.10.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
                 **(headers or {}),
             },
             timeout=ClientTimeout(total=15),
@@ -210,6 +210,7 @@ async def radar(
         "nearest": flying[0] if flying else None,
         "traffic": {
             "aircraft": planes[:100],
+            "last_seen": tracker.last_seen(all_planes, now, radius) if tracker else [],
             "truncated": len(planes) > 100 or bool(token and len(rows) >= 100),
             "airport": apt.name,
             "iata": apt.iata,

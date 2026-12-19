@@ -47,8 +47,10 @@ def snapshot():
         }
 
     eta = "2026-12-16T12:39:00Z"
-    traffic[0].update(calculated_eta=eta, movement="Approaching")
-    traffic[4].update(calculated_eta="2026-12-16T12:44:00Z", movement="Approaching")
+    traffic[0].update(calculated_eta=eta, movement="Approaching", approach="likely")
+    traffic[4].update(
+        calculated_eta="2026-12-16T12:44:00Z", movement="Approaching", approach="likely"
+    )
     traffic[3].update(movement="Climbing", vertical_fpm=950, track=157)
     traffic[6].update(movement="Taxiing")
 
@@ -156,6 +158,7 @@ def open_dashboard(browser, width):
             "map.js",
             "ui.js",
             "scope.js",
+            "tracking.js",
             "styles.js",
             "editor.js",
         }:
@@ -179,6 +182,8 @@ def open_dashboard(browser, width):
             )
 
     page.route("**/*", serve)
+    # Install before the card connects and starts its local refresh timer.
+    page.clock.install(time=1797424602)  # 12:36:42 UTC, 42 s after snapshot()
     page.goto("http://test.local/")
     return page, errors
 
@@ -365,6 +370,14 @@ def test_card(browser, width):
     assert "Johannesburg" in board_text and "Cape Town" in board_text
     assert "South African Airways" in board_text and "2h 15m" in board_text
     assert "London Heathrow" in board_text and "Est. duration" in board_text
+    if width == 960:
+        search = page.get_by_role("searchbox")
+        search.fill("Heathrow")
+        assert page.locator(".journey").count() == 1
+        assert "BA59" in page.locator(".list").inner_text()
+        search.fill("SA327")
+        assert page.locator(".target").count() == 1
+        page.get_by_label("Clear search").click()
     if width >= 756:
         assert (
             page.locator("main").bounding_box()["height"]
@@ -534,6 +547,61 @@ def test_card_watch(browser, width):
     page.locator(".chart .watch").click()
     assert "No phone available" in page.locator("dialog").inner_text()
     assert not page.locator(".confirm").count()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1100])
+def test_tracking(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    planes = attrs["aircraft"]
+    planes[0].update(approach="final", booking_code="SA327", airline="South African Airways")
+    planes[1]["aircraft_type"] = "R44"
+    planes[3]["aircraft_type"] = "C172"
+    page.evaluate(
+        """hass => {
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne'});
+        card.hass=hass;
+        }""",
+        state,
+    )
+    search = page.get_by_role("searchbox")
+    assert "Next in" in page.locator(".freshness").inner_text()
+    assert "Final approach" in page.locator(".traffic").first.inner_text()
+    assert (
+        len(
+            set(page.locator(".target .jet").evaluate_all("els=>els.map(el=>el.getAttribute('d'))"))
+        )
+        >= 4
+    )
+    for query in ("SA 327", "saa327", "South African", "zs szf", "helicopter", "C172"):
+        search.fill(query)
+        assert page.locator(".traffic").count() == page.locator(".target").count() == 1
+        assert search.evaluate("el=>el===el.getRootNode().activeElement")
+    search.fill("<b>missing</b>")
+    assert "No matching flights" in page.locator(".list").inner_text()
+    page.get_by_label("Clear search").click()
+    assert page.locator(".target").count() == 7
+    old = planes.pop(0)
+    attrs["last_seen"] = [old]
+    state["states"]["sensor.cpt_live_arrivals"]["attributes"]["arrivals"].pop(0)
+    page.evaluate("hass=>card.hass=hass", state)
+    assert "Landing unconfirmed" in page.locator(".chart .history").inner_text()
+    assert not page.locator(".chart .watch").count()
+    assert page.locator(".traffic").count() == 6
+    page.locator("[data-tab=arrivals]").click()
+    search.fill("SA327")
+    assert "Last seen" in page.locator(".list").inner_text()
+    assert not page.locator(".movement").count()
+    page.locator(".list .history").click()
+    assert page.locator(".locked").get_attribute("data-id") == old["id"]
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    page.clock.fast_forward(901000)
+    assert not page.locator(".history").count()
+    assert "Overdue" in page.locator(".freshness").inner_text()
     assert not errors
     page.close()
 

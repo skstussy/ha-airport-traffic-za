@@ -1,6 +1,7 @@
 // Geometry is in a 600 x 500 north-up plane. All assets resolve relative to this module.
 import geography from "./map.js";
-import { esc, plane } from "./ui.js";
+import { esc } from "./ui.js";
+import { aircraftIcon } from "./tracking.js";
 
 const point = (x, y) => `${x.toFixed(2)},${y.toFixed(2)}`;
 const coords = (p, scale) => [
@@ -131,7 +132,8 @@ export function targets(planes, selected, trails, scale, labelsOn) {
     .sort((a, b) => Number(b.p.id === selected) - Number(a.p.id === selected))
     .map(({ p, xy: [x, y] }) => {
       const active = p.id === selected;
-      const color = active ? "#64ffe1" : p.ground ? "#ffc575" : "#e4f6ff";
+      const [kind, , plane] = aircraftIcon(p.aircraft_type);
+      const color = p.historical ? "#a4b8cf" : active ? "#64ffe1" : p.ground ? "#ffc575" : "#e4f6ff";
       const trail = trails.get(p.id) || [];
       for (let j = 1; j < trail.length; j++) {
         const [a, b] = trail[j - 1],
@@ -171,10 +173,10 @@ export function targets(planes, selected, trails, scale, labelsOn) {
           if (tag) break;
         }
       }
-      return `<g class="target ${active ? "locked" : ""}" tabindex="0" data-id="${esc(p.id)}" role="button" aria-pressed="${active}" aria-label="${esc(p.callsign)}" transform="translate(${point(x, y)})">
-       <title>${esc(p.callsign)} · ${esc(p.aircraft_type)} · ${esc(p.registration)}</title>
+      return `<g class="target ${p.historical ? "historical" : ""} ${active ? "locked" : ""}" tabindex="0" data-id="${esc(p.id)}" role="button" aria-pressed="${active}" aria-label="${p.historical ? "Last seen " : ""}${esc(p.callsign)}" transform="translate(${point(x, y)})">
+       <title>${p.historical ? "Last seen · " : ""}${esc(p.callsign)} · ${kind} · ${esc(p.aircraft_type)} · ${esc(p.registration)}</title>
        <circle r="21" fill="transparent"/>
-       ${active ? `<circle r="21" stroke="#69ffe3" stroke-width="1.3" fill="#4dffdb" fill-opacity=".12"/><circle r="25" stroke="#6dffe8" fill="none" stroke-opacity=".5" stroke-dasharray="8 31.27" stroke-width="2"/>` : ""}
+       ${p.historical ? '<circle r="22" stroke="#bfd0de" stroke-width="2" stroke-dasharray="5 4" fill="#081421" fill-opacity=".7"/>' : active ? `<circle r="21" stroke="#69ffe3" stroke-width="1.3" fill="#4dffdb" fill-opacity=".12"/><circle r="25" stroke="#6dffe8" fill="none" stroke-opacity=".5" stroke-dasharray="8 31.27" stroke-width="2"/>` : ""}
        <path class="jet" d="${plane}" transform="rotate(${track(p)}) scale(${active ? 1.14 : 1})" fill="${color}" stroke="#03101d" stroke-width=".9"/>
        ${tag}
     </g>`;

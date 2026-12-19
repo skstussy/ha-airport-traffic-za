@@ -82,6 +82,7 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
     _unrecorded_attributes = frozenset(
         {
             "aircraft",
+            "last_seen",
             "arrivals",
             "departures",
             "updated",

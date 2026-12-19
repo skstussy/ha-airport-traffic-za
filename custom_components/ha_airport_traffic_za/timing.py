@@ -81,7 +81,8 @@ def comparisons(board, movements, now, home="CPT"):
             services.append(row)
             if not flight["cancelled"] and len(matched[i]) == 1:
                 obs, when = matched[i][0]
-                minutes = round((when - scheduled).total_seconds() / 60)
+                # Both clocks display whole minutes. Compare those same endpoints.
+                minutes = int(when.timestamp() // 60 - scheduled.timestamp() // 60)
                 deltas.append(minutes)
                 seen.append(
                     dict(

@@ -80,6 +80,7 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(334px,1fr);backg
 .target:focus-visible circle,.target:hover circle{stroke:white;stroke-width:2}
 .jet{filter:drop-shadow(0 2px 3px #020916aa)}
 .locked .jet{filter:drop-shadow(0 0 6px #40ffda88)}
+.historical .jet{filter:none}
 .range,.maptools,.zoom,.clear{position:absolute;border-radius:10px;background:#091626ed;border:1px solid #435d74;overflow:hidden;box-shadow:0 3px 12px #00102244}
 .range{left:14px;top:14px;gap:6px;color:#d7effd;padding:8px 10px;pointer-events:none;letter-spacing:.1px}
 .range .icon{color:var(--mint)}
@@ -112,6 +113,22 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .row{display:grid;grid-template-columns:32px minmax(0,1.38fr) minmax(0,.78fr) minmax(0,1fr);padding:14px 16px;gap:10px;width:100%;border-bottom:1px solid #203248;font-size:13px}
 .badge{width:32px;height:32px;color:#acd2f0;background:#1b3045;border-radius:50%}
 .badge.amber{background:#3a3129}
+.freshness{font-size:12px;line-height:1.4;color:#b3cfde;text-align:right;padding:0 22px 9px;background:#0e1b2d;margin-top:-9px}
+@container(min-width:756px){
+  header{padding-bottom:25px}
+  .freshness{margin-top:-21px;padding-bottom:5px;background:none}
+}
+.search{display:flex;align-items:center;gap:9px;margin:9px 12px;padding:0 10px;min-height:36px;border:1px solid #31465c;background:#081421;border-radius:9px;color:var(--sub)}
+.search:focus-within{border-color:var(--mint);color:var(--mint)}
+.search input{min-width:0;flex:1;width:100%;padding:8px 0;border:0;outline:0;background:transparent;color:#eff6ff;font:inherit;font-size:13px}
+.search input::placeholder{color:#a4b8cf}
+.search input::-webkit-search-cancel-button{display:none}
+.search button{width:30px;text-align:center;font-size:21px}
+.history{display:flex;width:100%;align-items:center;gap:10px;padding:13px 15px;border-top:1px dashed #40546a;background:#101e30;color:#c7d7e7;font-size:13px}
+.history span:first-of-type{flex:1;overflow-wrap:anywhere}
+.history span:last-child{text-align:right}
+.history small{font-size:11px;margin-top:2px}
+@container(max-width:500px){.freshness{padding:4px 14px 8px;font-size:11px}.search input{font-size:16px}.search input::placeholder{font-size:12px}}
 .badge.mint,.chosen .badge{background:#1e5053;color:var(--mint)}
 .row b{font-size:15px;letter-spacing:.1px}
 .row small{margin-top:4px;font-size:11.5px}

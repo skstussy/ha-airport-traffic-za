@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from .const import AIRPORTS
 from .feeds import Record, offset
+from .flight_events import AIRLINES, flight_code
 
 # Airport elevation (ft) and true runway headings in either direction, from
 # OurAirports airports.csv and runways.csv. Hoedspruit lacks heading data.
@@ -35,6 +36,7 @@ FIELDS = {
 }
 
 HISTORY = timedelta(minutes=20)
+LAST_SEEN = timedelta(minutes=15)
 MAX_GAP = timedelta(minutes=3)
 
 
@@ -97,11 +99,49 @@ class MovementTracker:
         self.last_approach: dict[str, datetime] = {}
         self.landings: dict[str, Record] = {}
         self.departures: dict[str, Record] = {}
+        self.tracks: dict[str, Record] = {}
+
+    def last_seen(self, planes: list[Record], now: datetime, radius: float) -> list[Record]:
+        """Keep display-only positions separate from live data and movement events."""
+        missing = dict(self.tracks)
+        current = {}
+        for p in planes:
+            ident = p["id"]
+            missing.pop(ident, None)
+            if p["ground"] or p["distance_km"] > radius:
+                continue
+            current[ident] = {
+                key: p.get(key)
+                for key in (
+                    "id",
+                    "callsign",
+                    "flight_number",
+                    "booking_code",
+                    "airline",
+                    "registration",
+                    "aircraft_type",
+                    "east_km",
+                    "north_km",
+                    "distance_km",
+                    "track",
+                    "observed",
+                    "approach",
+                )
+            }
+        cutoff = now - LAST_SEEN
+        recent = sorted(
+            (p for p in missing.values() if datetime.fromisoformat(p["observed"]) > cutoff),
+            key=lambda p: (p["approach"] in ("final", "likely"), p["observed"]),
+            reverse=True,
+        )[:25]
+        self.tracks = {p["id"]: p for p in recent}
+        self.tracks.update(current)
+        return recent
 
     def update(self, planes: list[Record], now: datetime, interval=60) -> Record:
         """Infer approaches and new departures. Signal loss never means landed."""
         # Allow one slower radar poll plus reporting lag. Never join long outages.
-        gap = max(MAX_GAP, timedelta(seconds=min(interval + 90, 360)))
+        gap = min(HISTORY, max(MAX_GAP, timedelta(seconds=interval + 90)))
         self.previous = {k: v for k, v in self.previous.items() if now - v.time <= gap}
         self.last_approach = {k: t for k, t in self.last_approach.items() if now - t <= gap}
         for events in (self.landings, self.departures):
@@ -110,6 +150,12 @@ class MovementTracker:
                     del events[key]
         approaching = []
         for p in planes:
+            # Use the local airline table even when there is no timetable.
+            code, operator = flight_code(p["callsign"])
+            if operator in AIRLINES and p["callsign"] not in (p["registration"], p["id"]):
+                prefix, p["airline"] = AIRLINES[operator]
+                if code[3:].isdigit():
+                    p["booking_code"] = prefix + code[3:]
             when = datetime.fromisoformat(p["observed"])
             if now - when > timedelta(seconds=90):
                 continue
@@ -194,11 +240,19 @@ class MovementTracker:
                     and height <= 500 + distance * 450
                     and ident not in self.last_approach
                 )
-                if inbound:
+                # A low circuit far from the airport can appear to point at a runway.
+                # Keep marginal tracks visible without creating airport events or ETAs.
+                if inbound and height < (distance - 6) * 65:
+                    p.update(movement="Possible approach", approach="possible")
+                elif inbound:
+                    final = distance <= 12 and aligned and miss <= 1.8 and height <= 3000
+                    p["approach"] = "final" if final else "likely"
                     self.last_approach[ident] = when
                     eta = _eta(now, when, distance, closing, height, vertical)
                     p.update(movement="Approaching", calculated_eta=eta.isoformat())
-                    approaching.append(_row(p, distance, "Approaching", eta))
+                    approaching.append(
+                        {**_row(p, distance, "Approaching", eta), "approach": p["approach"]}
+                    )
                     approaching_now = True
                 elif outbound or (initial_climb and ident not in self.landings):
                     p["movement"] = "Climbing"

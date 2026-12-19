@@ -126,7 +126,7 @@ async def _read_html(session, page, params):
             f"https://{CPT}/{page}.php",
             params=params,
             headers={
-                "User-Agent": "HA-Airport-Traffic-ZA/0.9.0 (+https://github.com/skstussy/ha-airport-traffic-za)"
+                "User-Agent": "HA-Airport-Traffic-ZA/0.10.0 (+https://github.com/skstussy/ha-airport-traffic-za)"
             },
             allow_redirects=False,
             timeout=ClientTimeout(total=10),

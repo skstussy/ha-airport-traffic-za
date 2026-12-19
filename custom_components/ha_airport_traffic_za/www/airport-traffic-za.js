@@ -1,5 +1,6 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
 import { basemap, grid, targets } from "./scope.js";
+import { radarAge, searchFlights } from "./tracking.js";
 import {
   esc,
   clock,
@@ -9,6 +10,7 @@ import {
   flag,
   empty,
   details,
+  lastPosition,
   trafficRow,
   liveBoard,
   schedule,
@@ -29,6 +31,11 @@ class AirportTrafficZA extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.shadowRoot.addEventListener("input", (e) => {
+      if (!e.target.matches(".search input")) return;
+      this.query = e.target.value;
+      this.render(true);
+    });
     this.shadowRoot.addEventListener("keydown", (e) => {
       if (["Enter", " "].includes(e.key) && e.target.matches(".target")) {
         e.preventDefault();
@@ -47,8 +54,10 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action;
-        if (action === "reset") this.zoom = 1;
+        if (action === "clear-search") this.query = "";
+        else if (action === "reset") this.zoom = 1;
         else if (action === "eta") {
+          this.query = "";
           this.tab = "arrivals";
           this.mode = "live";
           this.filter = "all";
@@ -68,12 +77,13 @@ class AirportTrafficZA extends HTMLElement {
       } else if (el.dataset.id) {
         if (this.tab !== "traffic") this.filter = "all";
         this.selected = el.dataset.id;
+        this.mode = "live";
         if (el.classList.contains("locate")) {
-          this.mode = "live";
+          this.query = "";
           this.detail = true;
         }
         this.tab = "traffic";
-        const p = this.planes.find((p) => p.id === this.selected);
+        const p = [...this.planes, ...this.history].find((p) => p.id === this.selected);
         if (p && p.distance_km > this.data.radius_km / this.zoom) this.zoom = 1;
       } else if (el.dataset.mode) this.mode = el.dataset.mode;
       else if (el.dataset.tab) {
@@ -86,6 +96,8 @@ class AirportTrafficZA extends HTMLElement {
           Math.min(8, this.zoom * Number(el.dataset.zoom)),
         );
       this.render();
+      if (el.dataset.action === "clear-search")
+        this.shadowRoot.querySelector(".search input")?.focus({ preventScroll: true });
       if (el.classList.contains("locate"))
         this.shadowRoot
           .querySelector(".chart")
@@ -101,12 +113,28 @@ class AirportTrafficZA extends HTMLElement {
       }
     });
   }
+  connectedCallback() {
+    this.tick();
+    this.timer = setInterval(() => this.tick(), 1000);
+  }
+  disconnectedCallback() {
+    clearInterval(this.timer);
+  }
+  tick() {
+    if (!this.online) return;
+    if (this.expiry <= Date.now()) this.render();
+    const age = this.shadowRoot.querySelector(".freshness");
+    if (age) age.textContent = radarAge(this.data.updated, this.data.radar_interval_seconds);
+  }
   getCardSize() {
     return 13;
   }
   setConfig(config) {
     this.shadowRoot.querySelector("dialog")?.remove();
     this.config = config;
+    this.query = "";
+    this.history = [];
+    this.expiry = Infinity;
     this.options = cardOptions(config);
     this.zoom = this.options.zoom;
     this.filter = "all";
@@ -190,6 +218,7 @@ class AirportTrafficZA extends HTMLElement {
       this.data = attrs;
     } else this.trails.clear();
     this.planes = this.online ? attrs.aircraft : [];
+    this.history = this.online ? (attrs.last_seen || []) : [];
     this.movements = {
       arrivals:
         arrivals?.state === "unavailable"
@@ -243,7 +272,7 @@ class AirportTrafficZA extends HTMLElement {
     }`;
   }
 
-  render() {
+  render(searching = false) {
     if (this.shadowRoot.querySelector("dialog[open]")) return;
     const root = this.shadowRoot,
       d = this.data || this.last[0]?.attributes || {},
@@ -283,12 +312,21 @@ class AirportTrafficZA extends HTMLElement {
       air,
       overhead: (p) => air(p) && p.distance_km <= d.overhead_km,
     };
-    const planes = this.planes.filter(match[this.filter]);
+    const find = searchFlights(this.query, this.timing, this.planes);
+    const planes = this.planes.filter(match[this.filter]).filter(find);
+    const now = Date.now();
+    const recent = this.history
+      .map((p) => ({ ...p, historical: true, expires: Date.parse(p.observed) + 900000 }))
+      .filter((p) => p.expires > now);
+    this.expiry = Math.min(Infinity, ...recent.map((p) => p.expires));
+    const history = this.filter === "all" ? recent.filter(find) : [];
     const current =
       planes.find((p) => p.id === this.selected) ||
+      history.find((p) => p.id === this.selected) ||
       planes.find(air) ||
-      planes[0];
-    this.selected = current?.id;
+      planes[0] || history[0];
+    if (!this.query) this.selected = current?.id;
+    const plotted = current?.historical ? [...planes, current] : planes;
     const route =
       current &&
       [
@@ -336,7 +374,7 @@ class AirportTrafficZA extends HTMLElement {
     }[this.filter];
     const scope = this.online
       ? `<svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
-       ${this.base}${targets(planes, this.selected, this.trails, scale, this.labels)}</svg>
+       ${this.base}${targets(plotted, current?.id, this.trails, scale, this.labels)}</svg>
        <div class="range">${icon("radar", 15)} ${+range.toFixed(1)} km</div>
        <div class="maptools">
          <button data-action="labels" aria-label="Aircraft labels" title="Aircraft labels" aria-pressed="${this.labels}">${icon("labels")}</button>
@@ -350,32 +388,38 @@ class AirportTrafficZA extends HTMLElement {
        ${filterLabel ? `<button class="clear" data-action="all">${filterLabel} ×</button>` : ""}
        `
       : empty(radarMessage, radarDetail, "warning");
-    const rows = traffic
-      ? planes.map((p) => trafficRow(p, current)).join("") ||
-        empty(
-          this.online ? "No aircraft in view" : radarMessage,
-          filterLabel
-            ? "Clear the filter to see all traffic."
-            : this.online
-              ? "The list updates with the next radar report."
-              : radarDetail,
-        )
-      : live
-        ? this.online
-          ? liveBoard(this.movements[this.tab], this.tab, this.planes)
-          : empty(radarMessage, radarDetail)
-        : timing
-          ? timetable(b, this.tab, this.planes, this.openFlight)
-          : b
-            ? schedule(b?.[this.tab])
-            : empty("FlightAware unavailable", "", "warning");
+    const boardRows = (live ? this.movements : b)?.[this.tab]?.filter(find);
+    const recentArrivals = this.tab === "arrivals" && (live || timing);
+    const pastRows = history
+      .filter((p) => traffic || (recentArrivals && ["final", "likely"].includes(p.approach)))
+      .map((p) => lastPosition(p)).join("");
+    let rows;
+    if (live && !this.online) {
+      rows = empty(radarMessage, radarDetail, "warning");
+    } else if (this.query && (traffic ? planes : boardRows)?.length === 0 && !pastRows) {
+      rows = empty("No matching flights", "Try a flight number, registration, airline or route.");
+    } else if (traffic) {
+      rows = planes.map((p) => trafficRow(p, current)).join("") + pastRows ||
+        empty("No aircraft in view", filterLabel
+          ? "Clear the filter to see all traffic."
+          : "The list updates with the next radar report.");
+    } else if (pastRows && boardRows?.length === 0) {
+      rows = pastRows;
+    } else if (live) {
+      rows = liveBoard(boardRows, this.tab, this.planes) + pastRows;
+    } else if (timing) {
+      const filtered = b && { ...b, [this.tab]: boardRows };
+      rows = pastRows + timetable(filtered, this.tab, this.planes, this.openFlight);
+    } else {
+      rows = b ? schedule(boardRows) : empty("FlightAware unavailable", "", "warning");
+    }
     const wind = w?.wind === "VRB" ? "VRB" : num(w?.wind, "°");
     const link = (url, text) =>
       `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${text} ${icon("link", 12)}</a>`;
     const tabCount = traffic
       ? planes.length
-      : (live ? this.movements : b)?.[this.tab]?.length;
-    root.innerHTML = `<style>${styles}</style><ha-card>
+      : boardRows?.length;
+    const markup = `<style>${styles}</style><ha-card>
       <header>
         <img alt="" width="50" height="50" src="${mark}">
         <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(this.options.title || d.airport || this.icao)}</strong></div>
@@ -385,6 +429,7 @@ class AirportTrafficZA extends HTMLElement {
           <span>${this.online ? clock(d.updated, true) + " SAST" : limited ? clock(until) + " SAST" : "Retrying"}</span>
         </div>
       </header>
+      ${this.online ? `<div class="freshness">${radarAge(d.updated, d.radar_interval_seconds)}</div>` : ""}
       ${this.quotaBar(status, limited)}
       ${
         this.options.stats
@@ -404,7 +449,7 @@ class AirportTrafficZA extends HTMLElement {
       <main class="${this.expanded ? "expanded" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
           ${details(route ? { ...current, origin: route.origin, destination: route.destination } : current, this.detail)}
-          ${current && !current.ground && current.altitude_ft != null ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(current.callsign)}</button>` : ""}
+          ${current && !current.historical && !current.ground && current.altitude_ft != null ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(current.callsign)}</button>` : ""}
         </div>
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>
@@ -417,6 +462,11 @@ class AirportTrafficZA extends HTMLElement {
           </div>`
               : ""
           }
+          <div class="search">
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg>
+            <input type="search" value="${esc(this.query)}" placeholder="Search flights, aircraft or routes" aria-label="Search flights" autocomplete="off" spellcheck="false">
+            <button data-action="clear-search" aria-label="Clear search" ${this.query ? "" : "hidden"}>×</button>
+          </div>
           <div class="list">${rows}</div>
           ${!traffic && live ? `<small class="stamp">${icon("radar", 14)} Radar estimates · SAST · 20 min history</small>` : !traffic && b ? `<small class="stamp">${timing ? esc(b.source) : "FlightAware"} · ${clock(b.updated)} SAST</small>` : ""}
         </aside>
@@ -437,11 +487,25 @@ class AirportTrafficZA extends HTMLElement {
         <small class="credit">${esc(d.attribution || "Radar offline")} · NOAA AWC · Natural Earth · USGS / NOAA${d.truncated ? " · Partial coverage" : ""}</small>
       </footer>
     </ha-card>`;
+    // Keep the input, caret and mobile keyboard intact while typing.
+    if (searching) {
+      const next = document.createElement("template");
+      next.innerHTML = markup;
+      for (const selector of [".chart", "nav", ".list", ".search button"])
+        root.querySelector(selector).replaceWith(next.content.querySelector(selector));
+      this.previousTab = this.tab + this.mode + this.filter + this.query;
+      return;
+    }
+    root.innerHTML = markup;
     const list = root.querySelector(".list");
-    const section = this.tab + this.mode + this.filter;
+    const section = this.tab + this.mode + this.filter + this.query;
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
-    if (focus) {
+    if (focus?.matches(".search input")) {
+      const input = root.querySelector(".search input");
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(focus.selectionStart, focus.selectionEnd);
+    } else if (focus) {
       const replacement = [...root.querySelectorAll("button,.target")].find(
         (el) =>
           el.tagName === focus.tagName &&

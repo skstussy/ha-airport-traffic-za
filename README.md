@@ -20,7 +20,15 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.9.0
+## What’s new in 0.10.0
+
+**Find a flight and keep its last position in view.** Search the current board and radar by callsign, flight number, registration, aircraft type, airline or route. Try `SA327`, `SAA327` or `helicopter`. The card uses the data already in Home Assistant. No extra requests, keys or setup are needed.
+
+The header shows the age of the last successful radar update and the expected time to the next one. Recognised aircraft types have distinct silhouettes. A dashed grey marker shows the selected aircraft’s **last seen** position for up to 15 minutes. A missing signal never confirms a landing.
+
+**Possible approaches** stay in Traffic. Only likely and final approaches qualify for calculated arrivals and approach alerts. The movement tracker also accounts for longer polling when airports share a free allowance. [How tracking works](docs/guide.md#using-the-card)
+
+## Flight watches
 
 **Watch one flight from the card.** Expand a flight in **Timetable** or select an airborne aircraft on the radar. Tap **Watch**, choose your Companion App device and select the events you want. No YAML, extra provider requests or paid keys are required.
 
