@@ -22,18 +22,35 @@ const cloudText = w => (w.clouds || []).map(c =>
   [sky[c.cover] || c.cover, finite(c.base_ft) ? num(c.base_ft," ft") : "", c.type].filter(Boolean).join(" ")
 ).join(" · ") || sky[w.sky] || w.sky || "—";
 
+function components(w,bearing) {
+  const delta = w.wind*deg-bearing;
+  const head = w.speed_kt*Math.cos(delta), cross = w.speed_kt*Math.sin(delta);
+  const value = n => Math.abs(n).toFixed(1)+" kt";
+  return [(head < -0.05 ? "Tail " : "Head ")+value(head),
+    "Cross "+value(cross)+(Math.abs(cross)<0.05 ? "" : cross>0 ? " R" : " L")];
+}
+
+export function followWeather(card, fix) {
+  const w=card.weather;
+  if (!w || !card.options.weather || card.replay || card.lost) return "";
+  const along=direction(w) && finite(fix.track) && !fix.uncertain && !fix.ground ?
+    components(w,fix.track*deg).join(" · ")+" relative to track" : from(w)+" · "+num(w.speed_kt," kt");
+  return `<button class="follow-weather" data-action="weather-info">
+    <b>${esc(card.icao)} surface · ${clock(w.observed)} SAST</b>
+    <small>${esc(along)}</small>
+    <small>${esc([warnings(w),cloudText(w)].filter(Boolean).join(" · "))}${w.clouds?.some(c=>finite(c.base_ft))?" above airport":""}</small>
+  </button>`;
+}
+
 function runwayRows(icao,w) {
   if (!direction(w)) return "<small>Runway components need a steady reported direction.</small>";
   // METAR uses true north. Runway numbers are rounded magnetic headings.
   return (runways[icao] || []).map(([a,x,y,b,u,v]) => {
     const bearing = Math.atan2((u-x)*Math.cos((v+y)*deg/2),v-y);
     return [a,b].map((id,i) => {
-      const delta = w.wind*deg-bearing-i*Math.PI;
-      const head = w.speed_kt*Math.cos(delta), cross = w.speed_kt*Math.sin(delta);
-      const value = n => Math.abs(n).toFixed(1)+" kt";
+      const [along,across]=components(w,bearing+i*Math.PI);
       return `<div class="wind-row"><b>RWY ${esc(id)}</b>
-        <span>${head < -0.05 ? "Tail" : "Head"} ${value(head)}</span>
-        <span>Cross ${value(cross)}${Math.abs(cross)<0.05 ? "" : cross>0 ? " R" : " L"}</span></div>`;
+        <span>${along}</span><span>${across}</span></div>`;
     }).join("");
   }).join("");
 }
@@ -90,10 +107,11 @@ export function station(card) {
     <title>Wind from ${esc(from(w))} · ${esc(wind)} · ${clock(w.observed)} SAST</title>
     <path d="M-16 16L0 0" stroke="#c8dedb" stroke-width="1.6"/>
     <circle r="6" fill="#122737" stroke="#dcebf8"/>
-    <g transform="rotate(${angle})"><g class="${animated}" style="--duration:${Math.max(.32,1.65-gust*.045)}s;--len:${stretch(speed)};--gust:${stretch(gust)}" transform="scale(${stretch(speed)} 1)">
+    ${!direction(w) && speed>0 ? '<circle r="9" fill="#0e2435" stroke="#ffce84" stroke-width="2" stroke-dasharray="3 2"/>' :
+    `<g transform="rotate(${angle})"><g class="${animated}" style="--duration:${Math.max(.32,1.65-gust*.045)}s;--len:${stretch(speed)};--gust:${stretch(gust)}" transform="scale(${stretch(speed)} 1)">
       <path d="M0-5L25-2V2L0 5Z" fill="#ff624e" stroke="#072135" stroke-width="1"/>
       <path d="M5-4L10-3.6V3.6L5 4Z M15-3L20-2.4V2.4L15 3Z" fill="white"/>
-    </g></g>
+    </g></g>`}
     <circle r="1.8" fill="#fff"/>
     <text x="0" y="-${direction(w)&&Math.sin(angle*deg)<-.45 ? 28 : 10}" text-anchor="middle" fill="#fff" stroke="#071622" stroke-width="3" paint-order="stroke" font-size="10" font-weight="700">${esc(wind)}</text>
   </g>`;
@@ -118,11 +136,12 @@ export function weatherLayers(card) {
     <small>${card.replay ? "Current station reports hidden in replay." : card.weather ?
         "Wind, clouds and hazards at "+esc(card.icao)+" · "+clock(card.weather.observed)+" SAST" : "Airport METAR unavailable"}</small>
     <small>External RainViewer tiles · Hatching marks missing coverage. Try model rain if unavailable.</small>
+    ${o.rain ? `<label class="wx-opacity">Radar opacity <input aria-label="Rain opacity" type="range" min="10" max="100" step="5" data-opacity value="${card.opacity}"><output>${card.opacity}%</output></label>
+      <small>${card.replay ? "Rain follows recorded time." : "Past 2 hours · 10-minute frames"} · Coverage can vary.</small>` : ""}
     <b class="wx-title">Hourly model · Open-Meteo</b>
     ${Object.entries({modelRain:"Model rain",modelCloud:"Model clouds",modelWind:"Model wind"})
       .map(([k,v])=>`<label><input type="checkbox" data-layer="${k}" ${o[k]?"checked":""}>${v}</label>`).join("")}
     <small>Airport grid · 24 km spacing. Cloud %, precipitation in the preceding hour (mm), surface wind in kt. Estimates only.</small>
     ${o.modelRain || o.modelCloud || o.modelWind ? `<label class="wx-opacity">Model opacity <input aria-label="Model opacity" type="range" min="10" max="100" step="5" data-opacity="model" value="${card.modelOpacity}"><output>${card.modelOpacity}%</output></label>` : ""}
-    ${o.rain ? `<label class="wx-opacity">Radar opacity <input aria-label="Rain opacity" type="range" min="10" max="100" step="5" data-opacity value="${card.opacity}"><output>${card.opacity}%</output></label>
-      <small>${card.replay ? "Rain follows recorded time." : "Past 2 hours · 10-minute frames"} · Coverage can vary.</small>` : ""}`;
+    ${card.weather ? '<button class="mint" data-action="weather-info">Airport weather ↗</button>' : ""}`;
 }

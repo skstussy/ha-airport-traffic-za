@@ -20,7 +20,19 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.16.0
+## What’s new in 0.17.0
+
+**See the wind at the airport.** Tap the striped windsock to inspect wind direction, speed, gusts, cloud layers, visibility and estimated runway wind components. Live Follow compares the airport surface wind with the aircraft’s ground track.
+
+**Choose weather layers.** Open **Radar layers and colour key** to show cloud and visibility reports, precipitation radar or regional model estimates. Where radar coverage is missing, try **Model rain**. The optional external maps start off and require no API key for personal use. They leave the free aircraft request allowance unchanged.
+
+![Airport windsock and model wind arrows with hourly precipitation on the Cape Town radar](docs/weather17.png)
+
+*Simulated flight and weather reports.* [Weather and coverage guide](docs/guide.md#weather-layers) · [Phone layout](docs/mobile17.png) · [Runway winds](docs/wind17.png)
+
+**Replay the full path.** Open a recording and tap **Full path** to fit the observed route on the map. History refreshes as reports arrive and retains your search. New weather triggers support local Home Assistant automations.
+
+### Earlier improvements in 0.16.0
 
 **Replay an aircraft after it leaves the radar.** Open **Flight history** to search up to two hours of recent observations, including aircraft you never selected. The integration uses reports it already receives. History builds in Home Assistant memory and clears on restart.
 
@@ -168,7 +180,7 @@ To change a card later, open **Edit dashboard** and tap the pencil on the card. 
 | Arrivals | Likely approaches, calculated ETAs and landings detected during the last 20 minutes |
 | Departures | Takeoffs and initial climbs detected during the last 20 minutes |
 | Timetable | Opt in to see scheduled flights, radar matches and estimated differences. Choose **Flight is running late** or **Flight is early** on the airport device to automate a threshold. |
-| Weather | Airport observation time, wind, temperature, flight category and the raw METAR where available |
+| Weather | Airport observations, wind components and optional [RainViewer radar](https://www.rainviewer.com/) and [Open-Meteo estimates](https://open-meteo.com/) |
 
 The board estimates movements from reported positions. It can miss flights, especially on the ground. For scheduled departures and confirmed changes, **ACSA flights** opens the official board at nine airports. See [how estimates work](docs/guide.md#flight-board).
 

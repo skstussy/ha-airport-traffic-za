@@ -470,12 +470,21 @@ def test_weather_layers(browser, width):
     assert "180° 13G25 kt" in sock.text_content()
     assert sock.locator("g").first.get_attribute("transform") == "rotate(270)"
     assert "Hail" in page.locator(".wx-station").text_content()
+    if width == 320:
+        zoom = page.locator(".zoom").bounding_box()
+        assert zoom["y"] + zoom["height"] <= page.locator(".wx-hud").bounding_box()["y"]
     sock.locator("text").click()
     body = page.locator(".wx-dialog .report").inner_text()
     assert "RWY 19" in body and "Head 12.6 kt" in body
     assert "Broken 1 200 ft CB" in body.replace("\xa0", " ")
     assert "Pressure" in body and "Visibility" in body
     page.keyboard.press("Escape")
+    page.locator("[data-action=follow]").click()
+    assert "relative to track" in page.locator(".follow-weather").inner_text()
+    page.locator(".follow-weather").click()
+    page.locator(".wx-dialog").wait_for()
+    page.keyboard.press("Escape")
+    page.locator("[data-action=follow]").click()
     page.get_by_label("Radar layers and colour key").click()
     page.locator("[data-layer=windsock]").uncheck()
     assert not sock.count()

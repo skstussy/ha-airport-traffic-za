@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.16.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.17.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -60,7 +60,7 @@ Open **Edit dashboard** and tap the pencil on an Airport Traffic ZA card. Change
 | Opening tab | Start on **Traffic**, **Arrivals** or **Departures**. |
 | Starting zoom | Choose 1×, 2×, 4× or 8×. The monitored area stays the same. |
 | Layout | **Automatic** puts the list beside the radar when space allows. **Radar above flight list** always stacks them. |
-| Radar | Toggle aircraft labels, flight trails, shaded terrain and range rings independently. Choose runway overlays, altitude labels, track direction lines, short predictions, the HA home marker and last seen positions. The new radar layers are off by default. |
+| Radar | Choose aircraft labels, trails, terrain, rings, runways, altitude, predictions, home, last seen and [weather layers](#weather-layers). External weather layers are off by default. |
 | Aircraft colours | Expand the section to choose eight colours. Reset display settings restores the original palette. |
 | Card sections | Show or hide traffic counts, airport weather and airport links. Turn on **Open flight details** to start with the flight strip expanded. |
 | Reset display settings | Restore the default view and clear the custom title. The airport, dashboard layout and visibility rules are preserved. |
@@ -123,6 +123,8 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 ### Flight history
 
+The list refreshes when the radar receives a new batch. The search and scroll position are preserved. Select **Full path** in the playback controls to fit the entire recording. Start and End mark the first and last observations, which can be well away from takeoff and landing. Dashed lines show the sampled route. Gaps and uncertain positions interrupt the line. Tap **Full path** again to centre on the current sample.
+
 Open **Flight history** for the airport on the card. Search by callsign, registration or aircraft type and choose a row. A single observation opens as a still position. With two or more observations you can play the recorded track even after the aircraft has left coverage. **Go live** returns to the live map and resumes any still-valid Follow session.
 
 <img src="history16.png" width="340" alt="Recent aircraft, registration, recorded time range and report count">
@@ -162,6 +164,34 @@ The tab keeps up to 120 reports for one followed aircraft per user and airport s
 
 If the dashboard and integration versions differ, select **Reload dashboard** after the Home Assistant restart. A missing airport icon or terrain image falls back to an inline radar symbol or the bundled vector map until you reload. If Home Assistant displays a page loading error before the card appears, reload the page and check the Home Assistant logs if it recurs.
 
+### Weather layers
+
+Tap the **windsock** or expand the weather strip below the radar. The time is the [airport METAR observation](https://aviationweather.gov/help/data/) in SAST. The striped tail points downwind. The label gives the direction the wind comes **from** relative to true north. For example, **180° 13G21 kt** means a southerly wind of 13 knots gusting to 21. A limp sock means calm. A dashed circle indicates variable or unknown direction. The animation illustrates reported values and respects reduced motion.
+
+<img src="wind17.png" width="320" alt="Airport observations and wind components for both ends of each runway">
+
+*Illustrative data.* Cloud bases are in feet above the airport. Crosswind L or R indicates the side the wind comes from when facing along that runway. Head and tail components use sustained surface wind and the true orientation of the bundled runway ends. Live Follow shows how that same surface wind lines up with the aircraft's ground track. Winds aloft may differ considerably. These estimates give no indication of which runway is active. For hobby use only. Never rely on this dashboard for flight decisions or severe weather warnings.
+
+Open **Radar layers and colour key** in the top right of the map, including in fullscreen. For a permanent choice, use the card editor under **Radar**. Keep **Airport weather** enabled under **Card sections**.
+
+| Option | What it shows |
+| --- | --- |
+| Windsock | Wind speed and direction at the airport, even when the map is centred on home. If the airport is off screen, use the weather strip. |
+| Airport hazards | Reported rain, thunderstorms, hail, fog and other weather at the station. Nearby weather is labelled separately. Only a hail report (GR) indicates hail. |
+| Clouds & visibility | Reported layers and visibility at the airport. CAVOK indicates at least 10 km visibility and no significant weather or cloud under the reporting criteria. |
+| Rain radar | Optional [RainViewer](https://www.rainviewer.com/) precipitation tiles. Tap **▶ Rain** to loop up to two hours of 10-minute frames and **Latest** to return. Hatching marks gaps. **No radar coverage** means the view is outside the published coverage mask. **Rain unavailable** indicates a failed request. Neither indicates dry conditions. |
+| Model rain | Hourly estimated precipitation in mm over the preceding hour. Blue starts above zero, green at 1 mm, amber at 4 mm and red at 10 mm. Includes all precipitation types. |
+| Model clouds | Estimated cloud fraction in percent, shown with light shading. This is a weather model, separate from the airport's cloud heights. |
+| Model wind | Animated arrows point downwind at 10 m above ground. Speeds are in knots. Zoom in to see more readings. |
+
+**Cape Town tip.** If there is no radar coverage, turn off **Rain radar** and enable **Model rain**. Model layers use a 5 × 5 grid of public sample locations spaced 24 km apart around the airport. Blocks show estimates shared across each cell. Detail is limited at close zoom. Adjust model and radar opacity independently. Weather layer controls and aircraft remain usable if a provider fails.
+
+**Replay.** The windsock and current station observations are hidden on the replay map. Enabled regional overlays follow the recorded time using the latest available frame at or before the selected point. Radar frames more than 30 minutes behind the observation are omitted. The model uses the matching hour. These are provider estimates and composites, with their own timestamps. Availability depends on the provider’s retained frames.
+
+**Free operation and privacy.** The windsock, station warnings, Follow and runway estimates reuse the existing airport reports. Optional maps have separate limits from aircraft radar. Rain radar requests the [RainViewer frame list and geographic tile indices](https://www.rainviewer.com/api/weather-maps-api.html) from the browser. This exposes the browser's public IP and approximate map region to the provider. The card sends no exact home coordinates or aircraft identifiers. [RainViewer usage terms](https://www.rainviewer.com/api.html) apply. Regional model layers request one shared grid per viewed airport per hour from Home Assistant, using public airport coordinates. Estimates and arrows are adapted from [Open-Meteo](https://open-meteo.com/en/docs) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Use these free layers for personal, non-commercial dashboards within the [provider limits](https://open-meteo.com/en/terms).
+
+**Weather automations.** Create a device trigger on a configured airport, choose **Airport weather changes** and select a condition. Options include rain, thunderstorm, hail, fog, sustained wind of at least 20 kt, gusts of at least 30 kt, visibility below 5 km and a shift into IFR or LIFR. Only a transition in new airport observations fires the trigger. The first reading sets a baseline. Quick view and model layers never trigger these automations. Use the existing wind sensors for your own numeric thresholds.
+
 ### Optional radar layers
 
 | Layer | What it shows |
@@ -185,7 +215,7 @@ The aircraft icon remains at its reported fix or connects to it by a fine line i
 - A fine line links a displaced marker to its actual reported position. Panning moves the range rings with the view. The dotted coverage boundary stays at the original radar centre. The map controls never change provider coverage or overhead alerts.
 - **HA home** is off by default. Enabling it displays the home coordinates available to the browser when in view. Anyone viewing the card can see this marker. This is separate from centring the radar on home.
 - North is up. The range badge gives the outer ring’s radius. The three inner rings divide that radius into quarters. Zoom changes the map while the traffic list keeps its configured range.
-- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. The default setup requests radar and weather readings. Enabling the public Cape Town timetable adds hourly web requests by default.
+- The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. The base map and terrain are bundled locally. The default setup requests radar and airport weather readings. External weather layers and the Cape Town timetable are optional.
 - Ordinary trails join up to 12 reported positions and clear on reload, lost contact or a long gap. Follow keeps a separate trail for the selected aircraft. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
 - Header time is the last radar refresh. Position time belongs to a specific aircraft. Weather time is the airport observation time. Card times use South African Standard Time (UTC+2). Altitude is in feet, speed in knots and distance in kilometres.
 

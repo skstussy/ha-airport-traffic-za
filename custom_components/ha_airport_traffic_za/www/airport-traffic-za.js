@@ -686,7 +686,7 @@ class AirportTrafficZA extends HTMLElement {
       this.online ? targets(plotted, current?.id, displayTrails, scale,
         this.labels, this.view, {...this.options, projection}, this.base) : "";
     const scope = this.online || frame
-      ? `<svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
+      ? `<div class="plot"><svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
        <g class="world">${this.base.svg}
        ${modelMap(this,scale)}
        ${this.options.weather && this.options.rain ? `<foreignObject x="0" y="0" width="600" height="500" pointer-events="none"><canvas class="rain-canvas" width="600" height="500" style="opacity:${this.opacity/100}"></canvas></foreignObject>` : ""}
@@ -694,7 +694,6 @@ class AirportTrafficZA extends HTMLElement {
        ${station(this)}
        ${pathOverview(this,scale)}
        ${markers}</g></svg>
-       <div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this)}</div>
        ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : ""}
        ${frame ? `<span class="forecast replay-mark">${this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
@@ -725,7 +724,7 @@ class AirportTrafficZA extends HTMLElement {
        ${frame ? "" :
          this.lost ? '<button class="clear" data-action="stop-follow">Stop following</button>' :
          current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="${this.follow ? "Stop following" : "Follow"} ${esc(displayName(current))}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
-       `
+       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this)}</div>`
       : empty(radarMessage, radarDetail, "warning") +
         (wide ? '<button class="clear" data-action="fullscreen">Exit fullscreen</button>' : "");
     const boardRows = (live ? this.movements : b)?.[this.tab]?.filter(find);

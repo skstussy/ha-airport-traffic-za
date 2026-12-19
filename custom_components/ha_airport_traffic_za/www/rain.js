@@ -71,8 +71,6 @@ async function raster(rows,path) {
   canvas.width=600;
   canvas.height=500;
   const ctx=canvas.getContext("2d");
-  const control=v.el.parentElement.querySelector("button");
-  if(control) control.hidden=false;
   const project = async mask => Promise.all([...keys.values()].map(async ([tx,ty])=>{
     const layer=await tile(mask?"/v2/coverage/0":path,tx,ty,mask);
     rows.forEach(({x,y,step},row)=>{
@@ -112,7 +110,7 @@ export function drawRain(card,scale) {
   card.rainView = null;
   const el = card.shadowRoot.querySelector("[data-rain-state]");
   if (!el) return;
-  const view = card.rainView = {el,scale,next:0,sequence:0};
+  card.rainView = {el,scale,next:0,sequence:0};
   tickRain(card);
 }
 
@@ -122,6 +120,8 @@ export async function tickRain(card) {
   const canvas=card.shadowRoot.querySelector(".rain-canvas");
   if (!canvas || !v.el.isConnected) return;
   const ctx=canvas.getContext("2d");
+  const control=v.el.parentElement.querySelector("button");
+  if(control) control.hidden=false;
   const time=card.replay?.points[card.replay.index].time;
   v.pending=true;
   try {

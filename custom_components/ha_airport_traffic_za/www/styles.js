@@ -313,6 +313,8 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .report h4{margin:14px 0 5px;color:var(--mint)}
 .report code{color:#bbd3ee;background:#091625;border-radius:8px;padding:10px}
 .wx-dialog{width:min(560px,94vw)}
+.follow-weather{display:block;width:100%;border-radius:9px;background:#11293b;text-align:left;line-height:1.5;padding:8px 10px;margin:8px 0;font-size:12px}
+.follow-weather b{color:var(--mint);margin:0}
 .wx-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
 @container(min-width:720px){
   .weather+.report .wx-values{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -338,7 +340,9 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
   100%{transform:rotate(4deg) scaleX(var(--len))}
 }
 .wx-hud{position:absolute;top:54px;left:14px;display:grid;gap:4px;justify-items:start;max-width:min(315px,88%);pointer-events:none}
-.wx-hud:has(~.forecast){top:84px}
+.plot{position:relative}
+:host(:is(:fullscreen,[wide-map])) .plot{height:100%}
+.plot:has(.forecast)+.wx-hud{top:84px}
 .wx-hud>*{pointer-events:auto;border-radius:8px;background:#091626ed;border:1px solid #365367;padding:5px 8px;font-size:11px;color:#cee5fa;max-width:100%}
 .wx-station{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 .rain-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -349,9 +353,13 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .rain-bar span{color:#dfeefa}
 @container(max-width:540px){
   .wx-hud{left:8px;top:45px}
-  .wx-hud:has(~.forecast){top:69px}
+  .plot:has(.forecast)+.wx-hud{top:69px}
   .wx-hud>*{font-size:10px;padding:4px 6px}
   .wx-station{max-width:60cqw}
+  :host(:not(:fullscreen,[wide-map])) .scope .wx-hud:not(:empty){position:static;display:flex;flex-wrap:wrap;max-width:100%;padding:5px;background:#091727}
+  :host(:not(:fullscreen,[wide-map])) .wx-station{max-width:100%}
+  .windsock text{font-size:14px}
+  .model-grid text{font-size:13px}
 }
 .report code{display:block;margin-top:6px;font-size:13px}
 footer{justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 20px}
