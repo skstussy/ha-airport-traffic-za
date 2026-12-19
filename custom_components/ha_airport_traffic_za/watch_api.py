@@ -8,15 +8,18 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
 from .config_flow import vol
 from .const import AIRPORTS, DOMAIN
+from .preview import AirportViews
 from .watch import EVENTS, THRESHOLDS
 from .watch_store import Watches, eligible_phones
 
 WATCHES = f"{DOMAIN}.watches"
+VIEWS = f"{DOMAIN}.views"
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -72,7 +75,33 @@ def handle(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/preview",
+        vol.Required("source"): vol.In(AIRPORTS),
+        vol.Required("icao"): vol.In(AIRPORTS),
+    }
+)
+@websocket_api.async_response
+async def preview(hass, connection, msg):
+    source = msg["source"]
+    entries = list(hass.config_entries.async_loaded_entries(DOMAIN))
+    if not any(e.data["airport"] == source for e in entries) or not readable(
+        hass, connection.user, source, "airborne"
+    ):
+        connection.send_error(msg["id"], "unavailable", "Airport unavailable.")
+        return
+    result = await hass.data[VIEWS].read(
+        async_get_clientsession(hass),
+        msg["icao"],
+        sum(not e.options.get("fr24_token") for e in entries),
+    )
+    connection.send_result(msg["id"], result)
+
+
 async def setup(hass):
+    hass.data[VIEWS] = AirportViews(hass.data[DOMAIN])
+    websocket_api.async_register_command(hass, preview)
     store = Store(hass, 1, WATCHES)
     watches = hass.data[WATCHES] = Watches(
         hass, store, await store.async_load() or {}, phones, readable, deliver

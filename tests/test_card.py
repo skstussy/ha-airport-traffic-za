@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright
 
-from custom_components.ha_airport_traffic_za.const import CARD_PATH, VERSION
+from custom_components.ha_airport_traffic_za.const import AIRPORTS, CARD_PATH, VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / "custom_components/ha_airport_traffic_za/www"
@@ -173,6 +173,7 @@ def open_dashboard(browser, width, *, requests=None):
         name = route.request.url.split("/")[-1]
         if name in {
             "airport-traffic-za.js",
+            "airports.js",
             "alerts.js",
             "map.js",
             "ui.js",
@@ -213,6 +214,111 @@ def open_dashboard(browser, width, *, requests=None):
     return page, errors
 
 
+@pytest.mark.parametrize("width", [320, 1100])
+def test_switch_airports(browser, width):
+    page, errors = open_dashboard(browser, width)
+    data = snapshot()
+    cpt = data["states"]["sensor.cpt_airborne"]
+    data["states"]["sensor.custom_radar"] = {
+        "entity_id": "sensor.custom_radar",
+        "state": "0",
+        "attributes": {
+            **cpt["attributes"],
+            "airport_icao": "FALE",
+            "iata": "DUR",
+            "airport": "King Shaka",
+            "aircraft": [],
+            "centre": [-29.61, 31.12],
+            "airport_position": [-29.61, 31.12],
+        },
+    }
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.visits=[];
+        window.h=h;
+        h.user={id:"test"};
+        h.callWS=async m=>{
+          if(m.action==="list")return {watches:[]};
+          visits.push(m);
+          if(m.icao==="FAGG")return new Promise(resolve=>window.finish=resolve);
+          if(m.icao==="FAEL")return {status:"reserved",retry:3000};
+          const src=h.states["sensor.cpt_airborne"].attributes;
+          const traffic={...src, airport:"O.R. Tambo International", iata:"JNB",
+            airport_icao:m.icao, centre:[-26.14,28.24], airport_position:[-26.14,28.24],
+            updated:new Date().toISOString(),
+            aircraft:[{...src.aircraft[0],callsign:"TEST42", observed:new Date().toISOString()}]};
+          return {status:"ok",airborne:1,traffic,radar_requests:184,retry:210,
+            movements:{arrivals:[],departures:[]}, weather:{temperature_c:28}};
+        };
+        card.setConfig(Object.freeze({entity:"sensor.cpt_airborne",title:"Home radar"}));
+        card.hass=h;
+    }""",
+        data,
+    )
+    select = page.get_by_role("combobox", name="Change airport by province")
+    assert select.input_value() == "FACT"
+    assert select.locator("optgroup").count() == 9
+    options = select.locator("option").evaluate_all(
+        "os=>os.map(o=>[o.value,o.label.split(' ')[0]])"
+    )
+    assert len(options) == len(AIRPORTS)
+    assert dict(options) == {k: a.iata for k, a in AIRPORTS.items()}
+    assert select.locator('[label="Gauteng"] option[value=FAOR]').count() == 1
+    assert select.locator('[label="Western Cape"] option[value=FAGG]').count() == 1
+    page.locator("[data-action=follow]").click()
+    assert page.locator(".tracker").is_visible()
+    select.select_option("FALE")
+    assert "King Shaka" in page.locator(".name strong").inner_text()
+    assert not page.locator(".tracker,.target").count()
+    assert page.evaluate("visits.length") == 0
+    select.select_option("FAGG")
+    page.locator(".scope").get_by_text("Loading airport").wait_for()
+    page.wait_for_function("!!window.finish")
+    select.select_option("FAOR")
+    page.locator(".map").wait_for()
+    page.evaluate("finish({status:'failed'}); card.hass={...h}")
+    assert select.input_value() == "FAOR"
+    assert page.evaluate("visits.map(m=>m.icao)") == ["FAGG", "FAOR"]
+    assert page.evaluate("visits[1].source") == "FACT"
+    assert page.locator(".target").count() == 1
+    assert not page.locator("[data-watch]").count()
+    assert "28 °C" in page.locator(".weather").inner_text()
+    assert "184 / 500" in page.locator(".quota").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert page.locator(".name strong").inner_text() == "O.R. Tambo International"
+    page.locator("[data-action=follow]").click()
+    page.clock.fast_forward(211000)
+    page.locator(".timeline").wait_for()
+    assert page.evaluate("visits.length") == 3
+    assert page.evaluate("card.session.points.length") == 2
+    page.locator("[data-action=play-follow]").click()
+    select.select_option("FAEL")
+    assert "Saving the remaining" in page.locator(".scope").inner_text()
+    assert not page.locator(".timeline,.tracker,.map").count()
+    page.get_by_role("button", name="Back to CPT").click()
+    assert select.input_value() == "FACT"
+    assert page.locator(".name strong").inner_text() == "Home radar"
+    assert page.locator(".tracker").is_visible()
+    assert page.evaluate("card.session.points.length") == 1
+    assert page.evaluate("card.config.entity") == "sensor.cpt_airborne"
+    page.clock.fast_forward(220000)
+    assert page.evaluate("visits.length") == 4
+    select.select_option("FAOR")
+    page.locator(".map").wait_for()
+    page.evaluate("card.style.display='none'")
+    page.wait_for_function("card.offscreen")
+    page.clock.fast_forward(230000)
+    assert page.evaluate("visits.length") == 5
+    page.evaluate("card.style.display=''")
+    page.wait_for_function("visits.length===6")
+    page.evaluate("card.hass={...h,user:{id:'second'}}")
+    assert select.input_value() == "FACT"
+    assert not page.locator(".tracker,.away").count()
+    assert not errors
+    page.close()
+
+
 def test_upgrade_uses_versioned_modules(browser):
     """Existing browser caches may still hold ui.js without lastPosition."""
     manifest = json.loads((WWW.parent / "manifest.json").read_text(encoding="utf-8"))
@@ -226,6 +332,7 @@ def test_upgrade_uses_versioned_modules(browser):
         assert page.evaluate("!!customElements.get('airport-traffic-za')")
         for module in (
             "ui",
+            "airports",
             "scope",
             "runways",
             "navigation",

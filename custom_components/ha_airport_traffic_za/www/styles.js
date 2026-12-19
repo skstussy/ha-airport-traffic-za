@@ -15,7 +15,15 @@ header,.stats,.stats button,.location,.signal,.details button,nav,.row,.weather,
 header{padding:19px 22px;gap:14px;background:radial-gradient(ellipse at 0 0,#16576588,transparent 70%),#0e1b2d}
 header>.icon{color:var(--mint);padding:5px;border-radius:22%;background:#16394b}
 header img{border-radius:22%;flex:none}
-.name{min-width:0;overflow-wrap:anywhere}
+.name{position:relative;min-width:0;overflow-wrap:anywhere;border-radius:6px}
+.name select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:16px system-ui;color:#eff6ff;background:#102338}
+.name select optgroup{color:var(--mint)}
+.name select option{color:#eff6ff}
+.name:focus-within{outline:2px solid var(--mint);outline-offset:3px}
+.name:hover strong,.location .icon{color:var(--mint)}
+.name+.time{margin-left:auto}
+.away{background:#112b3b;display:flex;align-items:center;justify-content:space-between;padding:5px 18px;gap:8px;color:#c2d5e8;font-size:12px}
+.away button{color:var(--mint);background:#153c48;border:1px solid #2d686c;border-radius:8px;padding:8px 10px;font-weight:600;flex:none}
 .name strong{font-size:clamp(18px,2.5cqw,26px);line-height:1.18;letter-spacing:-.65px;display:block;text-wrap:balance}
 .location,.signal,.range,.time>span:last-child{font:600 12px/1.3 ui-monospace,Consolas,monospace;letter-spacing:1px}
 .location{color:#bdd6e9;gap:9px;margin-bottom:4px}

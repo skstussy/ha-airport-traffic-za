@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.14.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.15.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -19,7 +19,7 @@ Start with the airport radar. You can enable home-centred tracking later without
 5. Refresh the dashboard. Choose **Edit dashboard → Add card**, search for **Airport Traffic ZA** and select it.
 6. Pick an airport by name and code. Adjust the [card settings](#card-settings), check the preview and choose **Save → Done**.
 
-The card finds the airport’s sensors automatically. Keep **Airborne**, **Live arrivals**, **Live departures** and **Temperature** enabled. To add a second airport, repeat steps 3–6.
+The card finds the airport’s sensors automatically. Keep **Airborne**, **Live arrivals**, **Live departures** and **Temperature** enabled. One configured airport lets you [browse all 22 airports](#switch-airports). Repeat steps 3–6 if you want another airport monitored in the background.
 
 ### Install manually
 
@@ -28,6 +28,18 @@ Download the versioned `ha-airport-traffic-za-*.zip` asset from [Releases](https
 ### Upgrade or roll back
 
 Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. You can open existing cards in the visual editor. A restart clears recent track history. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
+
+## Switch airports
+
+1. Tap the airport name or the arrow beside the airport codes at the top of the card.
+2. Find the province and choose an airport. For example, under **Gauteng**, choose **JNB · Johannesburg · O.R. Tambo**.
+3. Tap **Back to CPT** (or your own default code) to return. Reloading the dashboard also restores the saved airport. To change the default, use [Card settings](#card-settings).
+
+**Configured airports** use their existing sensors, coverage, alerts and enabled schedules. Switching views leaves all those devices and automations running.
+
+**Quick view** works for airports you haven’t added. It shows free airport-centred radar within 40 km, an overhead count within 5 km, radar-based arrivals and departures, and weather when available. Follow and replay work here too. Each airport keeps its own Follow history in the tab. Leaving a view stops collecting new points there. To enable background monitoring, flight alerts, a timetable or custom coverage, add that airport under **Settings → Devices & services → Add integration → HA Airport Traffic ZA**.
+
+Quick view requests a report while the card is visible and refreshes about every 3½ minutes. Viewers share recent results. Switching quickly can cause a short wait. Quick view uses the same [free allowance](#polling-and-radar-quota) as your configured airports. With one airport running all day at the default interval, about 88 of 500 daily requests remain for browsing, restarts and other uses. Quick view pauses when the remaining allowance is reserved for scheduled updates. The local daily count resets at 02:00 SAST.
 
 ## Card settings
 
@@ -39,7 +51,7 @@ Open **Edit dashboard** and tap the pencil on an Airport Traffic ZA card. Change
 
 | Setting | What it changes |
 | --- | --- |
-| Airport | Choose from airports already added to Home Assistant. Each card displays one airport. |
+| Airport | Choose the default from airports already added to Home Assistant. Each card displays one airport at a time. |
 | Card title | Enter a name such as “Kitchen radar”. Leave it blank to show the airport name. |
 | Opening tab | Start on **Traffic**, **Arrivals** or **Departures**. |
 | Starting zoom | Choose 1×, 2×, 4× or 8×. The monitored area stays the same. |

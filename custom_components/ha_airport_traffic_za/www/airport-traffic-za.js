@@ -13,7 +13,6 @@ import {
   num,
   icon,
   jet,
-  flag,
   empty,
   details,
   scopeInfo,
@@ -27,6 +26,7 @@ import {
 import { styles } from "./styles.js";
 import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
+import { airportPicker, awayBar, chooseAirport, previewMessage, refreshPreview } from "./airports.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 
@@ -44,6 +44,10 @@ class AirportTrafficZA extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
     this.shell = this.shadowRoot.querySelector("ha-card");
+    this.visibility = new IntersectionObserver(([entry]) => {
+      this.offscreen = !entry.isIntersecting;
+      refreshPreview(this);
+    });
     this.shadowRoot.addEventListener("error", ({ target }) => {
       if (target.matches("header img")) {
         this.missingIcon = true;
@@ -70,6 +74,10 @@ class AirportTrafficZA extends HTMLElement {
       });
     }
     this.shadowRoot.addEventListener("change", ({ target }) => {
+      if (target.matches(".name select")) {
+        chooseAirport(this, target.value);
+        return;
+      }
       if (target.matches("[data-timeline]")) {
         this.scrubbing = false;
         replayAction(this, "scrub", target.valueAsNumber);
@@ -121,6 +129,11 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action;
+        if (action === "default-airport") {
+          this.setConfig(this.config);
+          this.shadowRoot.querySelector(".name select")?.focus({preventScroll:true});
+          return;
+        }
         if (action === "reload") {
           window.location.reload();
           return;
@@ -208,15 +221,18 @@ class AirportTrafficZA extends HTMLElement {
     });
   }
   connectedCallback() {
+    this.visibility.observe(this);
     this.tick();
     this.timer = setInterval(() => this.tick(), 1000);
   }
   disconnectedCallback() {
+    this.visibility.disconnect();
     clearInterval(this.timer);
     this.scrubbing = false;
     this.drag = null;
   }
   tick() {
+    refreshPreview(this);
     const now = Date.now();
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
     tickReplay(this, now);
@@ -244,10 +260,18 @@ class AirportTrafficZA extends HTMLElement {
     return 13;
   }
   setConfig(config) {
+    this.config = config;
+    this.resetAirport();
+    if (this._hass) this.hass = this._hass;
+  }
+  resetAirport() {
+    this.entity = this.config.entity;
+    this.preview = this.away = null;
+    this.missingTerrain = this.quota = false;
+    this.previousTab = null;
     this.shadowRoot.querySelector("dialog")?.remove();
     this.session = null;
     this.restored = false;
-    this.config = config;
     resetView(this);
     this.layers = false;
     this.drag = null;
@@ -257,7 +281,7 @@ class AirportTrafficZA extends HTMLElement {
     this.query = "";
     this.history = [];
     this.expiry = Infinity;
-    this.options = cardOptions(config);
+    this.options = cardOptions(this.config);
     this.zoom = this.options.zoom;
     this.filter = "all";
     this.expanded = this.options.stacked;
@@ -275,13 +299,20 @@ class AirportTrafficZA extends HTMLElement {
     this.last = [];
     this.siblings = {};
     this.data = null;
-    if (this._hass) this.hass = this._hass;
+    this.online = false;
+    this.planes = [];
+    this.timing = this.board = this.weather = null;
+    this.hasTiming = false;
+    this.movements = {};
   }
   set hass(hass) {
     const userChanged = !!this._hass && this._hass.user?.id !== hass.user?.id;
     this._hass = hass;
     if (!this.config) return;
-    const radar = hass.states[this.config.entity];
+    if (this.away && (userChanged || !isAirport(hass.states[this.config.entity]) ||
+        (!this.preview && !isAirport(hass.states[this.entity])))) this.resetAirport();
+    if (this.preview) return;
+    const radar = hass.states[this.entity];
     const icao = isAirport(radar)
       ? radar.attributes.airport_icao
       : this.data?.airport_icao;
@@ -317,6 +348,10 @@ class AirportTrafficZA extends HTMLElement {
     const timing = hass.states[this.siblings.matched_flights];
     const current = [radar, weather, board, arrivals, departures, timing];
     if (this.options.home) current.push(hass.config?.latitude, hass.config?.longitude);
+    this.updateData(current, userChanged);
+  }
+  updateData(current, userChanged = false) {
+    const [radar, weather, board, arrivals, departures, timing] = current;
     if (userChanged) {
       this.session = null;
       this.restored = false;
@@ -337,7 +372,7 @@ class AirportTrafficZA extends HTMLElement {
       weather?.state === "unavailable" ? null : weather?.attributes;
     this.board = board?.state === "unavailable" ? null : board?.attributes;
     if (this.online) {
-      if (userChanged || this.data?.updated !== attrs.updated) this.readWatches();
+      if (!this.preview && (userChanged || this.data?.updated !== attrs.updated)) this.readWatches();
       if (this.data && String(this.data.centre) !== String(attrs.centre)) resetView(this);
       if (this.options.trails && this.data?.updated !== attrs.updated) {
         if (
@@ -430,7 +465,7 @@ class AirportTrafficZA extends HTMLElement {
         ? `<div class="budget">
       <b>adsb.lol · ${limit} requests per public IP per day</b>
       <div>This integration counted ${calls} requests across all free airports in the current quota window. Other apps may use the same allowance. The provider’s remaining balance is unknown.</div>
-      <div>${esc(this.icao)} polls every ${seconds} s · about ${Math.ceil(86400 / seconds)} scheduled requests per day.</div>
+      <div>${esc(this.icao)} ${this.preview ? `refreshes every ${seconds} s while visible. Configured airports have priority.` : `polls every ${seconds} s · about ${Math.ceil(86400 / seconds)} scheduled requests per day.`}</div>
       <div>Dashboard ${esc(cardVersion)} · Integration ${esc(status.integration_version)}${status.integration_version && status.integration_version !== cardVersion ? " · Reload the dashboard" : ""}</div>
     </div>`
         : ""
@@ -451,10 +486,11 @@ class AirportTrafficZA extends HTMLElement {
     const status = this.last[0]?.attributes || {};
     const until = status.rate_limited_until;
     const limited = !this.online && Date.parse(until) > Date.now();
-    const radarMessage = limited ? "Radar rate limited" : "Radar unavailable";
-    const radarDetail = limited
+    const message = previewMessage(this.preview);
+    const radarMessage = message?.[0] || (limited ? "Radar rate limited" : "Radar unavailable");
+    const radarDetail = message?.[1] || (limited
       ? `Requests paused. Automatic retry from ${clock(until)} SAST.`
-      : "Waiting for a new position report.";
+      : "Waiting for a new position report.");
     const traffic = this.tab === "traffic",
       live = this.mode === "live";
     const estimates = (this.movements.arrivals || []).filter((r) => r.time_source === "calculated");
@@ -648,14 +684,16 @@ class AirportTrafficZA extends HTMLElement {
     const markup = `
       <header>
         ${this.missingIcon ? icon("radar", 42) : `<img alt="" width="50" height="50" src="${mark}">`}
-        <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(this.options.title || d.airport || this.icao)}</strong></div>
-        <button class="watch-list" aria-label="My flight alerts" title="My flight alerts" data-watch="">${icon("bell", 18)}</button>
+        ${airportPicker(this,d)}
+        ${this.preview ? "" : `<button class="watch-list" aria-label="My flight alerts" title="My flight alerts" data-watch="">${icon("bell", 18)}</button>`}
         <div class="time">
-          <span class="signal ${this.online ? "mint" : "amber"}"><i></i>${this.online ? "RADAR" : limited ? "RATE LIMIT" : "OFFLINE"}</span>
-          <span>${this.online ? clock(d.updated, true) + " SAST" : limited ? clock(until) + " SAST" : "Retrying"}</span>
+          <span class="signal ${this.online ? "mint" : "amber"}"><i></i>${this.online ? "RADAR" : limited ? "RATE LIMIT" : message ? "QUICK VIEW" : "OFFLINE"}</span>
+          <span>${this.online ? clock(d.updated, true) + " SAST" : limited ? clock(until) + " SAST" :
+            this.preview ? Number.isFinite(this.preview.next) ? "Retry " + clock(this.preview.next) : "Loading…" : "Retrying"}</span>
         </div>
       </header>
       ${this.online ? `<div class="freshness">${radarAge(d.updated, d.radar_interval_seconds)}</div>` : ""}
+      ${awayBar(this)}
       ${status.integration_version && status.integration_version !== cardVersion ?
         `<div class="version-notice" role="status">
           <span>Dashboard ${esc(cardVersion)} · Integration ${esc(status.integration_version)}<small>Reload to use the installed version.</small></span>
@@ -681,7 +719,7 @@ class AirportTrafficZA extends HTMLElement {
         <div class="chart"><div class="scope">${scope}</div>
           ${wide ? "" : timeline(this)}
           ${frame ? "" : details(selected, this.detail, home, this.timing?.places)}
-          ${!frame && current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
+          ${!this.preview && !frame && current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
         </div>
         ${followPanel(this, selected, home)}
         <aside>
@@ -747,7 +785,9 @@ class AirportTrafficZA extends HTMLElement {
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
     if (searching || focus?.isConnected) return;
-    if (focus?.matches("[data-timeline]")) {
+    if (focus?.matches(".name select")) {
+      root.querySelector(".name select")?.focus({preventScroll:true});
+    } else if (focus?.matches("[data-timeline]")) {
       root.querySelector(".timeline input")?.focus({preventScroll:true});
     } else if (focus?.matches(".search input")) {
       const input = root.querySelector(".search input");

@@ -22,6 +22,36 @@ from custom_components.ha_airport_traffic_za.feeds import FeedError, RateLimited
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
+async def test_airport_preview(hass, hass_ws_client):
+    """Only public live reports are shared. Previewing never retargets HA devices."""
+    package = f"custom_components.{DOMAIN}"
+    with (
+        patch(f"{package}.feeds.fetch", return_value={"ac": []}) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+        patch(f"{package}.preview.weather", side_effect=FeedError("No METAR")),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        client = await hass_ws_client(hass)
+        command = {"type": f"{DOMAIN}/preview", "source": "FACT", "icao": "FALE"}
+        with patch(f"{package}.watch_api.readable", return_value=False):
+            await client.send_json({**command, "id": 1})
+            assert not (await client.receive_json())["success"]
+        free.assert_called_once()
+        for index in (2, 3):
+            await client.send_json({**command, "id": index})
+            response = await client.receive_json()
+            assert response["result"]["traffic"]["iata"] == "DUR"
+        assert free.call_count == 2
+        assert hass.states.get("sensor.dur_airborne") is None
+        assert hass.states.get("sensor.cpt_airborne").attributes["airport_icao"] == "FACT"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_companion_watch_websocket(hass, hass_ws_client, hass_admin_user):
     """Exercise HA permissions, websocket routing and a synthetic mobile notify service."""
     from pytest_homeassistant_custom_component.common import MockConfigEntry

@@ -20,7 +20,13 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.14.0
+## What’s new in 0.15.0
+
+**Tap the airport name to switch airports.** The dropdown groups all 22 airports by province. Pick an airport to view its radar, arrivals, departures and available weather. Tap **Back to CPT** (or your own default code) to return. Your dashboard configuration stays the same.
+
+**Explore with one configured airport.** [Quick view](docs/guide.md#switch-airports) uses free public data while you’re looking at the card. It supports Follow and replay, shares recent reports across viewers and reserves requests for your configured airports. Those keep their sensors, schedules and alerts running. Selecting another configured airport uses its existing data.
+
+### Earlier improvements in 0.14.0
 
 **Follow an aircraft beside the map.** Select a live aircraft and tap **Follow**. On a wide dashboard, instruments and graphs sit below the traffic list. On phones, they sit below the map. See the aircraft type, airline and registration when known, flight phase, altitude, ground speed, track, vertical speed and time tracked. Turn on **HA home** for distance and direction from home.
 

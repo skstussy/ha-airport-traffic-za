@@ -8,7 +8,7 @@ const limit = 120;
 const interval = card => (card.data?.radar_interval_seconds || 210) * 1000;
 const timeout = card => Math.max(900000, 2 * interval(card) + 150000);
 const storageKey = card =>
-  JSON.stringify(["airport-follow-v1", card._hass.user?.id, card.config.entity, card.icao]);
+  JSON.stringify(["airport-follow-v1", card._hass.user?.id, card.entity, card.icao]);
 
 function save(card) {
   try {
