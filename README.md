@@ -20,7 +20,19 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.15.0
+## What’s new in 0.16.0
+
+**Replay an aircraft after it leaves the radar.** Open **Flight history** to search up to two hours of recent observations, including aircraft you never selected. The integration uses reports it already receives. History builds in Home Assistant memory and clears on restart.
+
+**Find and pin airports.** Tap **☆ Airports** and search by city, name, province, IATA or ICAO code. Star your favourites to switch in one tap. The province dropdown is still available.
+
+**Inspect a flight.** Step through reports, change playback speed or enable **Smooth** for labelled estimated motion. Check track distance, altitude change and peak readings. In fullscreen, tap **Show instruments** for graphs. The free quota panel now estimates spare requests for browsing.
+
+![Flight history replay with step buttons, flight progress and instrument graphs](docs/replay16.png)
+
+*Simulated data.* [Flight history and playback](docs/guide.md#flight-history) · [Airport favourites](docs/guide.md#switch-airports)
+
+### Earlier improvements in 0.15.0
 
 **Tap the airport name to switch airports.** The dropdown groups all 22 airports by province. Pick an airport to view its radar, arrivals, departures and available weather. Tap **Back to CPT** (or your own default code) to return. Your dashboard configuration stays the same.
 

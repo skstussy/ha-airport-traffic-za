@@ -174,6 +174,7 @@ def open_dashboard(browser, width, *, requests=None):
         if name in {
             "airport-traffic-za.js",
             "airports.js",
+            "library.js",
             "alerts.js",
             "map.js",
             "ui.js",
@@ -299,6 +300,7 @@ def test_switch_airports(browser, width):
     page.get_by_role("button", name="Back to CPT").click()
     assert select.input_value() == "FACT"
     assert page.locator(".name strong").inner_text() == "Home radar"
+    assert "184 / 500" in page.locator(".quota").inner_text()
     assert page.locator(".tracker").is_visible()
     assert page.evaluate("card.session.points.length") == 1
     assert page.evaluate("card.config.entity") == "sensor.cpt_airborne"
@@ -319,6 +321,107 @@ def test_switch_airports(browser, width):
     page.close()
 
 
+@pytest.mark.parametrize("width", [320, 1100])
+def test_favourites_history_and_instruments(browser, width):
+    page, errors = open_dashboard(browser, width)
+    data = snapshot()
+    data["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"][1].update(
+        aircraft_type="PA18", speed_kt=259
+    )
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        window.h=h;h.user={id:"one"};
+        window.requests=[];
+        window.track={key:'one',id:'gone',name:'TEST42',registration:'ZS-TST',points:[
+          {time:Date.now()-900000,x:3,y:0,type:'E190',speed:145,alt:4500,track:90},
+          {time:Date.now()-690000,x:6,y:4,type:'E190',speed:150,alt:4000,track:90},
+          {time:Date.now()-270000,x:7,y:4,type:'E190',speed:155,alt:3400,track:90,gap:true}
+        ]};
+        h.callWS=async m=>{
+          if(m.action==='list')return {watches:[]};
+          requests.push(m);
+          if(m.type.endsWith('/preview'))return {status:'reserved',retry:999};
+          return m.track ? {track} : {tracks:[{...track,start:track.points[0].time,
+            end:track.points.at(-1).time,count:track.points.length,type:'E190'}]};
+        };
+        card.setConfig({entity:'sensor.cpt_airborne'});
+        card.hass=h;
+    }""",
+        data,
+    )
+    assert "type and speed" in page.locator(".quality").inner_text()
+    page.locator(".quota").click()
+    assert "spare requests" in page.locator(".budget").inner_text()
+    page.locator(".quota").click()
+    page.locator("[data-action=find-airport]").click()
+    field = page.locator("dialog input")
+    for term in ("Johannesburg", "O.R. Tambo", "JNB", "FAOR", "Gauteng"):
+        field.fill(term)
+        assert page.locator("[data-code=FAOR]").is_visible()
+    page.get_by_label("Pin JNB", exact=True).click()
+    page.locator("dialog .dismiss").click()
+    page.locator("[data-airport=FAOR]").wait_for()
+    assert page.evaluate("requests.length") == 0
+    page.evaluate("card.hass={...h,user:{id:'two'}}")
+    assert not page.locator("[data-airport=FAOR]").count()
+    page.evaluate("card.hass=h")
+    page.locator("[data-airport=FAOR]").click()
+    assert page.locator(".name select").input_value() == "FAOR"
+    page.locator("[data-action=default-airport]").click()
+    page.locator("[data-action=follow]").click()
+    page.locator("[data-action=flight-history]").click()
+    page.locator(".record").wait_for()
+    field.fill("nothing")
+    assert not page.locator(".record").count()
+    field.fill("ZSTST")
+    page.locator(".record").click()
+    page.locator(".archive-label").wait_for()
+    assert page.evaluate("card.session.archived && card.session.id==='gone'")
+    assert page.evaluate("card.view") == [3, 0]
+    assert page.locator(".target").count() == 1
+    assert page.locator(".target").get_attribute("data-id") == "gone"
+    page.get_by_label("Next report").click()
+    assert page.evaluate("card.view") == [6, 4]
+    assert "5.0 km" in page.locator(".progress").inner_text()
+    page.get_by_role("button", name="Previous report").click()
+    page.locator("[data-action=rate]").click()
+    assert page.locator("[data-action=rate]").inner_text() == "2×"
+    page.locator("[data-action=smooth]").click()
+    page.locator("[data-action=play-follow]").click()
+    assert "Estimated motion" in page.locator(".replay-mark").inner_text()
+    page.clock.fast_forward(530)
+    assert "Estimated motion" not in page.locator(".replay-mark").inner_text()
+    page.clock.fast_forward(530)
+    assert page.evaluate("!card.replay.playing && card.replay.index===2")
+    assert page.locator(".trail").count() == 1
+    assert "5.0 km" in page.locator(".progress").inner_text()
+    page.get_by_label("Fullscreen radar").click()
+    page.get_by_text("Show instruments").click()
+    assert page.locator(".instrument-body .series").count() == 2
+    assert page.locator(".instrument-body .progress").is_visible()
+    page.get_by_text("Hide instruments").click()
+    page.get_by_label("Exit fullscreen").click()
+    page.locator("[data-action=live-follow]").click()
+    assert page.evaluate("card.session.id==='ZS-SZF' && !card.replay")
+    assert page.evaluate("requests.length") == 3
+    page.evaluate("track.points=track.points.slice(0,1)")
+    page.locator("[data-action=flight-history]").click()
+    page.locator(".record").click()
+    page.get_by_text("Single recorded position").wait_for()
+    assert not page.locator("[data-action=play-follow]").count()
+    page.locator("[data-action=live-follow]").click()
+    assert page.evaluate("card.session.id==='ZS-SZF' && !card.replay")
+    page.locator("[data-action=find-airport]").click()
+    page.locator("[data-code=FAOR]").click()
+    page.get_by_text("Back to CPT").wait_for()
+    assert page.locator(".name select").input_value() == "FAOR"
+
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert not errors
+    page.close()
+
+
 def test_upgrade_uses_versioned_modules(browser):
     """Existing browser caches may still hold ui.js without lastPosition."""
     manifest = json.loads((WWW.parent / "manifest.json").read_text(encoding="utf-8"))
@@ -333,6 +436,7 @@ def test_upgrade_uses_versioned_modules(browser):
         for module in (
             "ui",
             "airports",
+            "library",
             "scope",
             "runways",
             "navigation",

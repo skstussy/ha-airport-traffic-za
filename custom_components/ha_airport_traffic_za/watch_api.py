@@ -1,7 +1,7 @@
 """User-scoped card commands and background Companion App delivery."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
@@ -9,11 +9,12 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
 from .config_flow import vol
-from .const import AIRPORTS, DOMAIN
+from .const import AIRPORTS, DOMAIN, HISTORY
 from .preview import AirportViews
 from .watch import EVENTS, THRESHOLDS
 from .watch_store import Watches, eligible_phones
@@ -99,8 +100,38 @@ async def preview(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/history",
+        vol.Required("source"): vol.In(AIRPORTS),
+        vol.Required("icao"): vol.In(AIRPORTS),
+        vol.Optional("track"): str,
+    }
+)
+@callback
+def history(hass, connection, msg):
+    """Only the selected entity's readers may retrieve its configured history."""
+    code, source = msg["icao"], msg["source"]
+    loaded = {e.data["airport"] for e in hass.config_entries.async_loaded_entries(DOMAIN)}
+    if source not in loaded or not readable(hass, connection.user, source, "airborne"):
+        connection.send_error(msg["id"], "unavailable", "Airport unavailable.")
+        return
+    # A different source can only request public, airport-centred Quick view data.
+    store = hass.data[HISTORY] if code == source else hass.data[VIEWS].history
+    archive = store.get(code)
+    connection.send_result(msg["id"], archive.read(msg.get("track")) if archive else {"tracks": []})
+
+
 async def setup(hass):
+    websocket_api.async_register_command(hass, history)
     hass.data[VIEWS] = AirportViews(hass.data[DOMAIN])
+
+    @callback
+    def expire_history(now):
+        for archive in (*hass.data[HISTORY].values(), *hass.data[VIEWS].history.values()):
+            archive.prune(now)
+
+    async_track_time_interval(hass, expire_history, timedelta(minutes=5))
     websocket_api.async_register_command(hass, preview)
     store = Store(hass, 1, WATCHES)
     watches = hass.data[WATCHES] = Watches(

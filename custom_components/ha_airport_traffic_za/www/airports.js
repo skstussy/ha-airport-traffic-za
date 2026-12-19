@@ -2,7 +2,7 @@
 import { esc, icon, flag } from "./ui.js";
 import { isAirport } from "./editor.js";
 
-const provinces = {
+export const provinces = {
   "Eastern Cape": {
     FAEL: ["ELS", "East London · King Phalo"],
     FAPE: ["PLZ", "Gqeberha · Chief Dawid Stuurman"],
@@ -40,7 +40,7 @@ const provinces = {
     FAGG: ["GRJ", "George"],
   },
 };
-const airports = Object.assign({}, ...Object.values(provinces));
+export const airports = Object.assign({}, ...Object.values(provinces));
 
 export function chooseAirport(card, code) {
   if (!Object.hasOwn(airports, code)) return;
@@ -115,7 +115,8 @@ export async function refreshPreview(card) {
   const {traffic, weather, movements, airborne, radar_requests} = result;
   const sensor = attributes => attributes && ({attributes});
   card.updateData(traffic ? [
-    {state:String(airborne), attributes:{...traffic, radar_requests}},
+    {state:String(airborne), attributes:{...traffic, radar_requests, radar_quota_day:result.radar_quota_day,
+      free_airports:result.free_airports}},
     sensor(weather), null, sensor(movements), sensor(movements),
   ] : [{...card.last[0], state:"unavailable"}]);
 }

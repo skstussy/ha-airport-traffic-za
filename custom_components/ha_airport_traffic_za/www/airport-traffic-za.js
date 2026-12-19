@@ -3,7 +3,7 @@ import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets } from "./scope.js";
 import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
 import {
-  compactFollow, followPanel, followTrail, predictionNote, projectionSeconds, replayAction,
+  animateReplay, compactFollow, followPanel, followTrail, predictionNote, projectionSeconds, replayAction,
   replayFrame, sampleLabel, setZoom, startFollow, stopFollow, tickFollow, tickReplay, timeline, updateFollow,
 } from "./follow.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
@@ -27,6 +27,7 @@ import { styles } from "./styles.js";
 import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
 import { airportPicker, awayBar, chooseAirport, previewMessage, refreshPreview } from "./airports.js";
+import { toolbar, openLibrary } from "./library.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 
@@ -41,6 +42,8 @@ class AirportTrafficZA extends HTMLElement {
   }
   constructor() {
     super();
+    this.rate = 1;
+    this.smooth = false;
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
     this.shell = this.shadowRoot.querySelector("ha-card");
@@ -118,6 +121,11 @@ class AirportTrafficZA extends HTMLElement {
       }
     });
     this.shadowRoot.addEventListener("click", (e) => {
+      const airport = e.target.closest("[data-airport]");
+      if (airport) {
+        if (airport.dataset.airport !== this.icao) chooseAirport(this, airport.dataset.airport);
+        return;
+      }
       const watch = e.target.closest("[data-watch]");
       if (watch) {
         openWatches(this, watch.dataset.watch);
@@ -129,6 +137,10 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action;
+        if (action === "find-airport" || action === "flight-history") {
+          openLibrary(this,action);
+          return;
+        }
         if (action === "default-airport") {
           this.setConfig(this.config);
           this.shadowRoot.querySelector(".name select")?.focus({preventScroll:true});
@@ -149,7 +161,7 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) resetView(this);
           else startFollow(this, el.dataset.plane);
-        } else if (action === "play-follow" || action === "live-follow") {
+        } else if (["play-follow","live-follow","previous","next","rate","smooth","instruments"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
@@ -179,7 +191,8 @@ class AirportTrafficZA extends HTMLElement {
           this.filter = "all";
           this.category = "all";
         }
-        if (this.session && this.session.id !== el.dataset.id) resetView(this);
+        if (this.session?.archived && el.classList.contains("target")) return;
+        if (this.session && (this.session.archived || this.session.id !== el.dataset.id)) resetView(this);
         this.replay = null;
         this.selected = el.dataset.id;
         this.mode = "live";
@@ -226,6 +239,7 @@ class AirportTrafficZA extends HTMLElement {
     this.timer = setInterval(() => this.tick(), 1000);
   }
   disconnectedCallback() {
+    clearTimeout(this.playTimer);
     this.visibility.disconnect();
     clearInterval(this.timer);
     this.scrubbing = false;
@@ -265,6 +279,7 @@ class AirportTrafficZA extends HTMLElement {
     if (this._hass) this.hass = this._hass;
   }
   resetAirport() {
+    this.instruments = false;
     this.entity = this.config.entity;
     this.preview = this.away = null;
     this.missingTerrain = this.quota = false;
@@ -311,7 +326,11 @@ class AirportTrafficZA extends HTMLElement {
     if (!this.config) return;
     if (this.away && (userChanged || !isAirport(hass.states[this.config.entity]) ||
         (!this.preview && !isAirport(hass.states[this.entity])))) this.resetAirport();
-    if (this.preview) return;
+    if (this.preview) {
+      const source = hass.states[this.config.entity].attributes;
+      if (this.observeQuota(source) && this.data) this.render();
+      return;
+    }
     const radar = hass.states[this.entity];
     const icao = isAirport(radar)
       ? radar.attributes.airport_icao
@@ -352,6 +371,8 @@ class AirportTrafficZA extends HTMLElement {
   }
   updateData(current, userChanged = false) {
     const [radar, weather, board, arrivals, departures, timing] = current;
+    if (userChanged) this.budget = null;
+    this.observeQuota(radar?.attributes);
     if (userChanged) {
       this.session = null;
       this.restored = false;
@@ -439,12 +460,27 @@ class AirportTrafficZA extends HTMLElement {
     }
   }
 
+  observeQuota(status) {
+    if (!Number.isFinite(status?.radar_requests)) return false;
+    const day = status.radar_quota_day ?? Math.floor(Date.now()/86400000);
+    const calls = status.radar_requests;
+    if (this.budget && (day < this.budget.day || day === this.budget.day && calls <= this.budget.calls)) return false;
+    this.budget = {day,calls};
+    return true;
+  }
+
   quotaBar(status, limited) {
     const {
       radar_daily_limit: limit,
-      radar_requests: calls,
+      radar_requests: reported,
       radar_interval_seconds: seconds,
     } = status;
+    const day = Math.floor(Date.now()/86400000);
+    const calls = this.budget?.day === day ? this.budget.calls :
+      status.radar_quota_day < day ? 0 : reported;
+    const entries = status.free_airports ?? 1;
+    const reserve = entries ? Math.ceil(((day+1)*86400-Date.now()/1000)/210) + entries : 0;
+    const spare = limited ? 0 : Math.max(0,limit-calls-reserve);
     if (
       ![limit, calls, seconds].every(Number.isFinite) ||
       limit <= 0 ||
@@ -464,6 +500,7 @@ class AirportTrafficZA extends HTMLElement {
       this.quota
         ? `<div class="budget">
       <b>adsb.lol · ${limit} requests per public IP per day</b>
+      <div class="mint">Quick view · About ${spare} spare requests after scheduled updates</div>
       <div>This integration counted ${calls} requests across all free airports in the current quota window. Other apps may use the same allowance. The provider’s remaining balance is unknown.</div>
       <div>${esc(this.icao)} ${this.preview ? `refreshes every ${seconds} s while visible. Configured airports have priority.` : `polls every ${seconds} s · about ${Math.ceil(86400 / seconds)} scheduled requests per day.`}</div>
       <div>Dashboard ${esc(cardVersion)} · Integration ${esc(status.integration_version)}${status.integration_version && status.integration_version !== cardVersion ? " · Reload the dashboard" : ""}</div>
@@ -693,6 +730,7 @@ class AirportTrafficZA extends HTMLElement {
         </div>
       </header>
       ${this.online ? `<div class="freshness">${radarAge(d.updated, d.radar_interval_seconds)}</div>` : ""}
+      ${toolbar(this)}
       ${awayBar(this)}
       ${status.integration_version && status.integration_version !== cardVersion ?
         `<div class="version-notice" role="status">
@@ -784,6 +822,7 @@ class AirportTrafficZA extends HTMLElement {
     const section = this.tab + this.mode + this.filter + this.query;
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
+    animateReplay(this, scale);
     if (searching || focus?.isConnected) return;
     if (focus?.matches(".name select")) {
       root.querySelector(".name select")?.focus({preventScroll:true});

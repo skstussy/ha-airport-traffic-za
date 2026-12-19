@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from .const import AIRPORTS, ATTRIBUTIONS, FREE_RADAR_SECONDS, VERSION
 from .feeds import FeedError, RateLimited, radar, weather
+from .history import FlightHistory
 from .movements import MovementTracker
 from .quota import DAILY_LIMIT, DAY
 
@@ -17,6 +18,7 @@ class AirportViews:
         self.quota = quota
         self.locks = {code: asyncio.Lock() for code in AIRPORTS}
         self.trackers = {}
+        self.history = {}
         self.reports = {}
         self.conditions = {}
         self.next_request = 0
@@ -54,6 +56,8 @@ class AirportViews:
                 **report,
                 "retry": retry,
                 "radar_requests": quota.calls if quota.day == int(stamp // DAY) else 0,
+                "radar_quota_day": int(stamp // DAY),
+                "free_airports": free_entries,
             }
 
     async def _fetch(self, session, code, stamp):
@@ -77,6 +81,9 @@ class AirportViews:
         except FeedError as error:
             return {"status": "failed", "backoff": error.retry or 0}
 
+        if code not in self.history:
+            self.history[code] = FlightHistory()
+        self.history[code].record(data["traffic"]["aircraft"], FREE_RADAR_SECONDS)
         expires, conditions = self.conditions.get(code, (0, None))
         if stamp >= expires:
             delay = 600

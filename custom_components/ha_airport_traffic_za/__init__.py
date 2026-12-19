@@ -9,8 +9,9 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .const import AIRPORTS, CARD_PATH, DOMAIN, free_interval
+from .const import AIRPORTS, CARD_PATH, DOMAIN, HISTORY, QUOTA_CHANGED, free_interval
 from .feeds import FeedError, RateLimited, operations, radar, weather
+from .history import FlightHistory
 from .movements import MovementTracker
 from .quota import RadarQuota
 from .timetable import calendar_board, cape_town
@@ -27,12 +28,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register the bundled card once for every dashboard."""
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
+    from homeassistant.helpers.dispatcher import async_dispatcher_send
     from homeassistant.helpers.storage import Store
 
     from .watch_api import setup
 
     store = Store(hass, 1, f"{DOMAIN}.quota")
-    hass.data[DOMAIN] = RadarQuota(store, await store.async_load() or {})
+    hass.data[DOMAIN] = RadarQuota(
+        store,
+        await store.async_load() or {},
+        lambda: hass.loop.call_soon(async_dispatcher_send, hass, QUOTA_CHANGED),
+    )
+    hass.data[HISTORY] = {}
     await setup(hass)
     path = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_PATH, str(path), False)])
@@ -61,6 +68,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     token = options.get("fr24_token")
     key = options.get("aeroapi_key")
     tracker = MovementTracker(icao)
+    history = hass.data[HISTORY][icao] = FlightHistory()
+    entry.async_on_unload(partial(hass.data[HISTORY].pop, icao, None))
     quota = hass.data[DOMAIN]
 
     def radar_seconds():
@@ -79,7 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         try:
             if not token:
                 quota.reserve(datetime.now(UTC))
-            return await radar(
+            data = await radar(
                 session,
                 icao,
                 centre,
@@ -89,6 +98,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 tracker,
                 seconds,
             )
+            history.record(data["traffic"]["aircraft"], seconds)
+            return data
         except FeedError as err:
             if not token and isinstance(err, RateLimited):
                 quota.pause(err.until)

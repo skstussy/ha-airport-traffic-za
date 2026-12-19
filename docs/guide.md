@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.15.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.16.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -30,6 +30,10 @@ Download the versioned `ha-airport-traffic-za-*.zip` asset from [Releases](https
 Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. You can open existing cards in the visual editor. A restart clears recent track history. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
 
 ## Switch airports
+
+Tap **☆ Airports** to search by city, name, province, IATA or ICAO code. For example, try **Johannesburg**, **JNB** or **FAOR**. Use the star beside an airport to pin or unpin its shortcut. Favourites belong to the current Home Assistant user in this browser. Pinning an airport makes no provider request.
+
+You can also use the province dropdown.
 
 1. Tap the airport name or the arrow beside the airport codes at the top of the card.
 2. Find the province and choose an airport. For example, under **Gauteng**, choose **JNB · Johannesburg · O.R. Tambo**.
@@ -117,6 +121,18 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
   <img src="details.png" width="300" alt="Expanded aircraft details and METAR on a phone">
 </p>
 
+### Flight history
+
+Open **Flight history** for the airport on the card. Search by callsign, registration or aircraft type and choose a row. A single observation opens as a still position. With two or more observations you can play the recorded track even after the aircraft has left coverage. **Go live** returns to the live map and resumes any still-valid Follow session.
+
+<img src="history16.png" width="340" alt="Recent aircraft, registration, recorded time range and report count">
+
+Configured airports collect reports even with the dashboard closed. Quick view keeps a separate airport-centred history from reports requested by viewers. Records are shared with authorised viewers of the corresponding radar. Opening history uses the HA connection and makes no additional provider requests.
+
+History starts with the first report after installation. Each radar keeps up to 100 recent tracks and 60 positions per track from the last two hours in memory. History clears on Home Assistant restart. Reloading a configured entry also clears its archive. No flight archive is written to the recorder. A Follow timeline in your browser tab is separate.
+
+**Track distance** sums straight segments between consecutive reliable observations. Missing or uncertain readings break the path. **Altitude change** compares the first and displayed observations. **Peak altitude** and **Top speed** use the readings up to the selected point. Actual distance and peaks between reports are unknown. Amber data checks highlight unusual speed or type combinations and registration-like callsigns that differ from the reported registration. These are hints and do not change the original report.
+
 ### Smart Aircraft Follow
 
 1. Select a live aircraft on the radar or in the list and tap **Follow**. The card clears the search and filters so a change of flight phase won't hide the aircraft.
@@ -127,6 +143,10 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 6. Tap **Stop**, **Following** or the zoom multiplier to finish. Panning, selecting a different aircraft, filtering or typing a new search also ends Follow. Use **Watch** separately for Home Assistant notifications.
 
 #### Replay a flight
+
+Use the previous and next buttons for individual reports. Tap **1×** to cycle through **2×**, **0.25×**, **0.5×** and **1×**. Each step covers one observation. These speeds compress the time between reports.
+
+**Smooth** is optional. During playback, the marker can travel along a straight line to the next fix. **Estimated motion** labels this animation. Readings stay on the recorded sample. The marker skips animation for gaps, uncertain positions, off-screen destinations or a device preference for reduced motion. In fullscreen, **Show instruments** opens the graphs and progress summary. Use **Hide instruments** to collapse them.
 
 After two reports, press **Replay** to step through one observation per second. Drag the slider to preview a time and release it to centre the map on that observation. Arrow keys step through samples. Use **Pause** to inspect the altitude, speed, track and flight phase. Mint segments indicate an altitude increase, blue a decrease and grey no change or unknown altitude. Gaps and uncertain samples break the line. Lines connect observations and cannot show the exact path flown between them.
 
@@ -178,6 +198,8 @@ Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure*
 **Centre radar on Home Assistant** moves both circles to your configured home location if it is within 100 km of the airport. This sends coordinates rounded to three decimal places to the selected radar service and includes the centre in the Airborne sensor attributes. Share dashboard access accordingly. Reload the entry after moving Home Assistant. If home is out of range after a move, radar falls back to the airport. Weather and schedules always refer to the airport.
 
 ### Polling and radar quota
+
+The quota counter follows the shared local count across airport switches. Expand it to see the estimated number of spare Quick view requests after reserving scheduled polling through the next 02:00 SAST reset. This conservative estimate cannot account for other applications on the same public IP.
 
 <img src="quota.png" width="460" alt="Example of the expanded Free radar quota bar and a rate limit with a retry time in SAST">
 

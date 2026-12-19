@@ -12,9 +12,10 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import AIRPORTS, ATTRIBUTIONS, DOMAIN, NAME, VERSION, links
+from .const import AIRPORTS, ATTRIBUTIONS, DOMAIN, NAME, QUOTA_CHANGED, VERSION, links
 from .feeds import RateLimited
 from .quota import DAILY_LIMIT
 
@@ -120,6 +121,13 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
         else:
             self._attr_attribution = ATTRIBUTIONS[feed]
 
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        if self.quota and self.entity_description.key == "airborne":
+            self.async_on_remove(
+                async_dispatcher_connect(self.hass, QUOTA_CHANGED, self.async_write_ha_state)
+            )
+
     @property
     def capability_attributes(self):
         """Keep sensor identity available even when the coordinator is offline."""
@@ -131,7 +139,17 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
             attrs.update(airport=airport.name, iata=airport.iata, integration_version=VERSION)
             attrs["radar_interval_seconds"] = self.coordinator.update_interval.total_seconds()
             if self.quota:
-                attrs.update(radar_requests=self.quota.calls, radar_daily_limit=DAILY_LIMIT)
+                attrs.update(
+                    radar_requests=self.quota.calls,
+                    radar_daily_limit=DAILY_LIMIT,
+                    radar_quota_day=self.quota.day,
+                    free_airports=sum(
+                        not e.options.get("fr24_token")
+                        for e in self.hass.config_entries.async_entries(
+                            DOMAIN, include_ignore=False, include_disabled=False
+                        )
+                    ),
+                )
             if not self.available and self.coordinator.last_exception:
                 error = self.coordinator.last_exception.__cause__
                 if isinstance(error, RateLimited):

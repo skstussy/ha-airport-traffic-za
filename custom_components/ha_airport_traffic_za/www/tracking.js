@@ -36,6 +36,21 @@ export const approachLabel = {
   possible: "Possible approach", likely: "Likely approach", final: "Final approach",
 };
 
+// Advisory only. A callsign can legitimately differ from a registration.
+export function readingWarning(p) {
+  const reg = String(p.registration || "").toUpperCase().replace(/-/g,"");
+  const call = String(p.callsign || "").toUpperCase().trim();
+  const type = String(p.aircraft_type || "").toUpperCase();
+  if (p.speed_kt < 0 || p.speed_kt > 800 || (p.ground && p.speed_kt > 180))
+    return "Check reported speed";
+  if ((/^(PA18|C150|C152|C172|P28A|R22|R44)$/.test(type) && p.speed_kt > 230) ||
+      (aircraftIcon(type)[0] === "Helicopter" && p.speed_kt > 255))
+    return "Check aircraft type and speed";
+  if (/^Z[STU][A-Z]{3}$/.test(call) && reg && call !== reg)
+    return "Callsign differs from registration";
+  return "";
+}
+
 export function phase(p) {
   if (p.uncertain) return "Uncertain";
   if (p.ground) return p.movement || "On ground";

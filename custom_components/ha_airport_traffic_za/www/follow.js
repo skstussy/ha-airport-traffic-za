@@ -1,7 +1,7 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
 import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
-import { phase, refreshStatus } from "./tracking.js";
+import { phase, refreshStatus, readingWarning } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
 
 const limit = 120;
@@ -11,6 +11,7 @@ const storageKey = card =>
   JSON.stringify(["airport-follow-v1", card._hass.user?.id, card.entity, card.icao]);
 
 function save(card) {
+  if (card.session?.archived) return;
   try {
     if (card.session) sessionStorage.setItem(storageKey(card), JSON.stringify(card.session));
     else sessionStorage.removeItem(storageKey(card));
@@ -18,11 +19,13 @@ function save(card) {
 }
 
 export function stopFollow(card) {
+  clearTimeout(card.playTimer);
   card.replay = null;
   card.scrubbing = false;
   if (card.session) {
+    const archived = card.session.archived;
     card.session = null;
-    save(card);
+    if (!archived) save(card);
   }
   card.follow = null;
   card.lost = false;
@@ -77,6 +80,11 @@ function autoZoom(card, p) {
 }
 
 export function updateFollow(card) {
+  if (card.session?.archived) {
+    const fix = card.replay.points[card.replay.index];
+    card.view = [fix.x, fix.y];
+    return;
+  }
   if (card.online && !card.restored) {
     card.restored = true;
     restore(card);
@@ -103,7 +111,7 @@ export function updateFollow(card) {
     s.points.push({ time, x: p.east_km, y: p.north_km, alt: p.altitude_ft,
       name: s.name, type: p.aircraft_type, airline: p.airline, vertical: p.vertical_fpm,
       ground: !!p.ground, phase: phase(p), approach: !!p.approach,
-      speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain,
+      speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
       gap: !!s.missed || !!prev && time - prev.time > interval(card) + 120000 });
     s.points = s.points.slice(-limit);
     s.missed = false;
@@ -126,24 +134,62 @@ export function updateFollow(card) {
   card.followDeadline = card.lost ? last.time + timeout(card) : overdue;
 }
 
+export function showHistory(card, track) {
+  clearTimeout(card.playTimer);
+  card.query = "";
+  card.category = card.filter = "all";
+  card.tab = "traffic";
+  card.mode = "live";
+  card.follow = null;
+  card.lost = false;
+  card.followDeadline = Infinity;
+  card.zoom = 1;
+  for (const p of track.points) {
+    p.warning = readingWarning({registration:track.registration, callsign:track.name,
+      aircraft_type:p.type, speed_kt:p.speed, ground:p.ground});
+  }
+  card.session = {...track, archived:true};
+  card.replay = {points:track.points, index:0, playing:false};
+  card.render();
+}
+
 // Replay holds a snapshot of the current session. Live collection, expiry
 // and registration checks keep running independently of the playback cursor.
 export function replayAction(card, action, index) {
   const points = card.replay?.points || card.session?.points;
+  if (action === "instruments") {
+    card.instruments = !card.instruments;
+    return;
+  }
+  clearTimeout(card.playTimer);
+  if (card.session?.archived && action === "live-follow") {
+    stopFollow(card);
+    card.restored = false;
+    card.view = [0,0];
+    card.zoom = card.options.zoom;
+    return;
+  }
   if (action === "live-follow" || !points || points.length < 2) {
     card.replay = null;
     if (card.session?.zoom) card.zoom = card.session.zoom;
     return;
   }
-  const r = card.replay ||= { points: points.slice(), index: 0, playing: false };
+  if (action === "rate") card.rate = card.rate === 2 ? 0.25 : card.rate === 0.25 ? 0.5 : card.rate === 0.5 ? 1 : 2;
+  if (action === "smooth") card.smooth = !card.smooth;
+  if (["smooth","rate"].includes(action) && !card.replay) return;
+  const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
+  if (["previous","next"].includes(action)) {
+    index = r.index + (action === "previous" ? -1 : 1);
+    action = "scrub";
+  }
   if (action === "scrub") {
     r.playing = false;
     r.index = Math.max(0, Math.min(points.length - 1, index));
-  } else {
+  } else if (action === "play-follow") {
     if (r.index === points.length - 1) r.index = 0;
     r.playing = !r.playing;
-    r.next = Date.now() + 1000;
   }
+  r.next = Date.now() + 1000 / card.rate;
 }
 
 export function replayFrame(card) {
@@ -163,10 +209,29 @@ export function tickReplay(card, now) {
   const r = card.replay;
   if (!r?.playing || now < r.next || card.drag || card.scrubbing ||
       card.shadowRoot.querySelector("dialog[open]")) return;
-  r.next = now + 1000;
+  r.next = now + 1000 / card.rate;
   r.index++;
   if (r.index >= r.points.length - 1) r.playing = false;
   card.render();
+}
+
+// Animate only between two known, consecutive fixes. Keep the numeric instruments
+// on the recorded sample and never feed estimates back into history or live radar.
+export function animateReplay(card, scale) {
+  clearTimeout(card.playTimer);
+  const r = card.replay;
+  if (!r?.playing || !card.isConnected) return;
+  const duration = Math.max(1,r.next-Date.now());
+  card.playTimer = setTimeout(() => tickReplay(card,Date.now()),duration);
+  if (!card.smooth || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const a = r.points[r.index], b = r.points[r.index+1];
+  if (!b || b.gap || a.uncertain || b.uncertain) return;
+  const x = (b.x-a.x)*scale, y = (a.y-b.y)*scale;
+  const marker = card.shadowRoot.querySelector(".map .target");
+  if (!marker || Math.hypot(x,y) > 220 || Math.hypot(x,y) < 1) return;
+  const label = card.shadowRoot.querySelector(".replay-mark");
+  if (label) label.textContent += " · Estimated motion";
+  marker.animate([{transform:"translate(300px,250px)"},{transform:`translate(${300+x}px,${250+y}px)`}],{duration,fill:"forwards"});
 }
 
 export function sampleLabel(fix) {
@@ -178,7 +243,7 @@ export function timeline(card, compact = false) {
   if (!card.session) return "";
   const r = card.replay;
   const points = r?.points || card.session.points;
-  if (points.length < 2) return "";
+  if (points.length < 2) return r ? '<div class="timeline"><button data-action="live-follow">Go live</button><small>Single recorded position</small></div>' : "";
   const index = r?.index ?? points.length - 1;
   const play = r?.playing ? "Pause" : r && index < points.length - 1 ? "Play" : "Replay";
   return `<div class="timeline">
@@ -186,6 +251,12 @@ export function timeline(card, compact = false) {
     <input type="range" data-timeline aria-label="Recorded position" min="0" max="${points.length - 1}"
       value="${index}" aria-valuetext="${sampleLabel(points[index])}">
     <button data-action="live-follow" ${r ? "" : "disabled"}>${r ? "Go live" : "Latest"}</button>
+    <div class="play-options">
+      <button data-action="previous" aria-label="Previous report" ${index === 0 ? "disabled" : ""}>◀</button>
+      <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
+      <button data-action="rate" title="Playback speed · 1× plays one report per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
+      <button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
+    </div>
     <small data-sample>${compact ? "" : r ? sampleLabel(points[index]) : clock(points[0].time,true) + " – " + clock(points.at(-1).time,true) + " SAST"}</small>
     ${!compact && (card.options.trails || r) ? '<small class="trail-key">Trail <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>' : ""}
   </div>`;
@@ -273,7 +344,7 @@ function elapsedTime(start, end) {
 }
 
 export function tickFollow(card) {
-  if (!card.session) return;
+  if (!card.session || card.session.archived) return;
   const duration = card.shadowRoot.querySelector("[data-duration-start]");
   if (duration) duration.textContent = elapsedTime(Number(duration.dataset.durationStart), Date.now());
   const [tone, status, next] = signal(card);
@@ -313,8 +384,36 @@ function phaseText(card, p) {
   return card.lost ? "Last seen" : phase(p);
 }
 
+function progress(points) {
+  const valid = p => !p.uncertain;
+  const peak = (k,unit) => {
+    const values = points.filter(valid).map(p=>p[k]).filter(Number.isFinite);
+    return values.length ? num(Math.max(...values),unit) : "—";
+  };
+  let km = 0, legs = 0;
+  for (let i=1; i<points.length; i++) {
+    const a=points[i-1], b=points[i];
+    if (b.gap || !valid(a) || !valid(b)) continue;
+    km += Math.hypot(b.x-a.x,b.y-a.y);
+    legs++;
+  }
+  const a=points[0], b=points.at(-1);
+  const delta = points.length>1 && valid(a) && valid(b) && [a.alt,b.alt].every(Number.isFinite) ? b.alt-a.alt : null;
+  return `<div class="progress">
+    <span>Track distance<b>${legs ? km.toFixed(1)+" km" : "—"}</b></span>
+    <span>Altitude change<b>${delta>0 ? "+" : ""}${num(delta," ft")}</b></span>
+    <span>Peak altitude<b>${peak("alt"," ft")}</b></span>
+    <span>Top speed<b>${peak("speed"," kt")}</b></span>
+  </div>`;
+}
+
+function graphs(points) {
+  return `<div class="series-grid">${chart(points,"alt","Altitude"," ft")}${chart(points,"speed","Ground speed"," kt")}</div>`;
+}
+
 export function compactFollow(card, p) {
   const r = card.replay;
+  const points = r ? r.points.slice(0,r.index+1) : card.session.points;
   const fix = r ? r.points[r.index] : card.session.points.at(-1);
   const age = `<span data-age="${fix.time}">${ageLabel(fix.time)}</span>`;
   return `<div class="scope-info compact-follow">
@@ -322,6 +421,8 @@ export function compactFollow(card, p) {
     ${r ? `<strong class="amber">Replay · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + " · " + age}
     <small>${esc(phaseText(card,p))} · ${num(fix.alt," ft")} · ${num(fix.speed," kt")} · ${course(fix)}</small>
     ${timeline(card,true)}
+    <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
+    ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${progress(points)}${graphs(points)}</div>` : ""}
   </div>`;
 }
 
@@ -346,8 +447,8 @@ export function followPanel(card, p, home) {
   return `<section class="tracker" aria-label="Aircraft tracking">
     <div class="track-row">
       <b>${esc(last.name || s.name)} ${r ? `<span class="amber">Replay · ${r.index+1}/${r.points.length}</span>` : signalLabel(card)}</b>
-      <button data-action="auto" aria-pressed="${s.auto === true}" ${card.lost || r ? "disabled" : ""}>Auto zoom</button>
-      <button data-action="stop-follow">Stop</button>
+      ${s.archived ? "" : `<button data-action="auto" aria-pressed="${s.auto === true}" ${card.lost || r ? "disabled" : ""}>Auto zoom</button>`}
+      ${s.archived ? '<span class="archive-label">History</span>' : '<button data-action="stop-follow">Stop</button>'}
     </div>
     ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
@@ -363,8 +464,10 @@ export function followPanel(card, p, home) {
       <small>${r ? "Recorded" : "Position"} · ${r ? clock(last.time,true) + " SAST" : `<span data-age="${last.time}">${ageLabel(last.time)}</span>`}</small>
       ${r ? `<small>${card.online ? "List shows live data" : "Radar offline"}</small>` : `<small data-refresh>${signal(card)[2].replace("Next in","Radar in")}</small>`}
     </div>
-    <div class="series-grid">${chart(points,"alt","Altitude"," ft")}${chart(points,"speed","Ground speed"," kt")}</div>
+    ${last.warning ? `<small class="amber">${esc(last.warning)}</small>` : ""}
+    ${graphs(points)}
     <small>${note}</small>
+    ${progress(points)}
     ${prediction ? `<small data-projection-end="${end}" data-turn="${prediction === 30}">${predictionNote(end, prediction === 30)}</small>` : ""}
     ${prediction === 60 ? boundary(last, card.data.radius_km) : ""}
   </section>`;

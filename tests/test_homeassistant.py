@@ -46,9 +46,45 @@ async def test_airport_preview(hass, hass_ws_client):
             response = await client.receive_json()
             assert response["result"]["traffic"]["iata"] == "DUR"
         assert free.call_count == 2
+        await hass.async_block_till_done()
+        assert hass.states.get("sensor.cpt_airborne").attributes["radar_requests"] == 2
         assert hass.states.get("sensor.dur_airborne") is None
         assert hass.states.get("sensor.cpt_airborne").attributes["airport_icao"] == "FACT"
         assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_history_access(hass, hass_ws_client):
+    """History is read on demand with the local airborne sensor permission."""
+    package = f"custom_components.{DOMAIN}"
+    sample = {
+        "ac": [{"hex": "a1", "flight": "TEST1", "lat": -33.97, "lon": 18.60, "alt_baro": 1200}]
+    }
+    with (
+        patch(f"{package}.feeds.fetch", return_value=sample) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        entry = result["result"]
+        await hass.async_block_till_done()
+        client = await hass_ws_client(hass)
+        command = {"type": f"{DOMAIN}/history", "source": "FACT", "icao": "FACT"}
+        await client.send_json({**command, "id": 1})
+        rows = (await client.receive_json())["result"]["tracks"]
+        assert len(rows) == 1 and rows[0]["name"] == "TEST1"
+        command["track"] = rows[0]["key"]
+        await client.send_json({**command, "id": 2})
+        assert (await client.receive_json())["result"]["track"]["points"][0]["alt"] == 1200
+        with patch(f"{package}.watch_api.readable", return_value=False):
+            await client.send_json({**command, "id": 3})
+            assert not (await client.receive_json())["success"]
+        await client.send_json({**command, "id": 4, "icao": "FALE"})
+        assert not (await client.receive_json())["result"].get("track")
+        free.assert_called_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert not hass.data[f"{DOMAIN}.history"]
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")

@@ -11,7 +11,8 @@ DAY = 86400
 class RadarQuota:
     """Count attempted requests, including reloads, across all free airports."""
 
-    def __init__(self, store, saved):
+    def __init__(self, store, saved, on_reserve=None):
+        self.on_reserve = on_reserve
         self.store = store
         self.day = saved.get("day", 0)
         self.calls = saved.get("calls", 0)
@@ -33,6 +34,8 @@ class RadarQuota:
             raise RateLimited(datetime.fromtimestamp(self.resume, UTC))
         self.calls += 1
         self.store.async_delay_save(self.snapshot, 5)
+        if self.on_reserve:
+            self.on_reserve()
 
     def pause(self, until: datetime):
         """Keep the longest provider deadline, even across reloads."""
