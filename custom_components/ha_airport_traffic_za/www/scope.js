@@ -223,7 +223,9 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
     return [x-r,y-r,x+r,y+r];
   });
   const [ax,ay] = base.airport;
-  if(options.weather && options.windsock) occupied.push([ax-14,ay-57,ax+57,ay+6]);
+  const sock=options.sock;
+  const zone=sock && [sock[0]-46,sock[1]-46,sock[0]+46,sock[1]+27];
+  if (zone) occupied.push(zone);
   occupied.push(
     ...(!base.ends.length ? [[ax-20,ay+10,ax+20,ay+32]] : []),
     [0, 0, 102, 68],
@@ -283,6 +285,8 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
               b = t + h;
             if (l < 6 || t < 8 || r > 594 || b > 492) continue;
             if (overlaps(occupied,l,t,r,b)) continue;
+            const edge=dir===1?l:r;
+            if (zone && overlaps([zone],Math.min(x,edge),Math.min(y,y+dy),Math.max(x,edge),Math.max(y,y+dy))) continue;
             occupied.push([l, t, r, b]);
             labels++;
             tag = `<g class="tag" transform="translate(${point(l - x, t - y)})">

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.17.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.18.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -105,7 +105,7 @@ The expanded panel shows the recognised airline, its home-country flag and logo,
 | **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the next qualifying approach. Once a calculated ETA passes, **Awaiting update** replaces the expired time until another observation arrives. The selected flight can have a different ETA. |
 | **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. The mouse wheel zooms around the pointer. Drag the map to pan. Tap the multiplier to reset zoom and position and end Follow. |
 | **Follow** | Keep a live aircraft centred, adjust the zoom automatically and chart its reported altitude and speed. [Recover a lost track](#smart-aircraft-follow). |
-| Layers | Toggle runway overlays, HA home, last seen rows, altitude labels, track lines and predictions. Changes here last for the current view. Use the card editor to save defaults. |
+| Layers | Toggle runway overlays, HA home, last seen rows, altitude labels, track lines and predictions. Changes last for the current view unless you opt to remember weather layers. Use the card editor to save defaults. |
 | Fullscreen | Enlarge the radar. The selected aircraft’s model, available route, position age and basic flight data stay on screen. Tap the same button to exit. Some embedded browsers can only expand within the dashboard. |
 | **All traffic** | Select commercial, private / light, helicopters, approaching, departing, watched, uncertain or last seen. Tap the **Uncertain** count beside the selector to isolate those reports. Search works inside the selection. **Last seen** plots all matching historical positions and turns history back on. |
 | Tag symbol | Hide or show callsigns. The selected aircraft keeps priority when labels overlap. |
@@ -166,13 +166,22 @@ If the dashboard and integration versions differ, select **Reload dashboard** af
 
 ### Weather layers
 
-Tap the **windsock** or expand the weather strip below the radar. The time is the [airport METAR observation](https://aviationweather.gov/help/data/) in SAST. The striped tail points downwind. The label gives the direction the wind comes **from** relative to true north. For example, **180° 13G21 kt** means a southerly wind of 13 knots gusting to 21. A limp sock means calm. A dashed circle indicates variable or unknown direction. The animation illustrates reported values and respects reduced motion.
+Tap the **windsock** or expand the weather strip below the radar. The time is the [airport METAR observation](https://aviationweather.gov/help/data/) in SAST. The striped tail points downwind. The label gives the direction the wind comes **from** relative to true north. For example, **180° 13G21 kt** means a southerly wind of 13 knots gusting to 21. A limp sock means calm. A dashed circle indicates variable or unknown direction. The blue sector shows the reported range of wind directions, including ranges crossing north. The optional **Wind compass** marks north in mint. The animation illustrates reported values and respects reduced motion.
 
-<img src="wind17.png" width="320" alt="Airport observations and wind components for both ends of each runway">
+<img src="wind18.png" width="320" alt="Airport observations and wind components for both ends of each runway">
 
 *Illustrative data.* Cloud bases are in feet above the airport. Crosswind L or R indicates the side the wind comes from when facing along that runway. Head and tail components use sustained surface wind and the true orientation of the bundled runway ends. Live Follow shows how that same surface wind lines up with the aircraft's ground track. Winds aloft may differ considerably. These estimates give no indication of which runway is active. For hobby use only. Never rely on this dashboard for flight decisions or severe weather warnings.
 
-Open **Radar layers and colour key** in the top right of the map, including in fullscreen. For a permanent choice, use the card editor under **Radar**. Keep **Airport weather** enabled under **Card sections**.
+Open **Radar layers and colour key** in the top right of the map, including in fullscreen.
+
+- **Aircraft only** hides weather overlays. **Airport weather** shows the windsock, station hazards, clouds and visibility. **Regional weather** adds the three model layers and opens the timeline.
+- **Remember at** stores weather layers and opacity per airport and Home Assistant user in this browser. Remembered external layers will request data again when the airport is opened. Clear the checkbox to forget the preference. The selected time and playback state are temporary.
+- **Timeline** appears when a model layer has loaded. Select an hour from **−3h** through **+6h** or tap **Play weather** to step through available hours. Times are SAST. Disabled hours have no matching data. Forecasts show the model at each hour. Aircraft remain live. The windsock, station badge and measured rain overlay hide while browsing another hour. **Now** or **Close timeline** restores the live view.
+- Tap the map away from aircraft to inspect a grid cell, or choose **Inspect grid** for the airport cell. The readout follows the selected hour. A dash indicates missing data. Model cloud percentage includes all heights and can be high alongside a CAVOK airport report.
+
+![Hourly regional weather timeline with a forecast selected](timeline18.png)
+
+For permanent dashboard defaults, use the card editor under **Radar**. Keep **Airport weather** enabled under **Card sections**.
 
 | Option | What it shows |
 | --- | --- |
@@ -184,7 +193,9 @@ Open **Radar layers and colour key** in the top right of the map, including in f
 | Model clouds | Estimated cloud fraction in percent, shown with light shading. This is a weather model, separate from the airport's cloud heights. |
 | Model wind | Animated arrows point downwind at 10 m above ground. Speeds are in knots. Zoom in to see more readings. |
 
-**Cape Town tip.** If there is no radar coverage, turn off **Rain radar** and enable **Model rain**. Model layers use a 5 × 5 grid of public sample locations spaced 24 km apart around the airport. Blocks show estimates shared across each cell. Detail is limited at close zoom. Adjust model and radar opacity independently. Weather layer controls and aircraft remain usable if a provider fails.
+**Station indicators.** Red highlights reported thunderstorms and hail. Amber highlights other reported phenomena, heavy rain, wind from 20 kt, gusts from 30 kt, reported visibility below 5 km, ceiling below 1,000 ft or an estimated sustained crosswind of at least 15 kt on any listed runway. These are dashboard display thresholds. Tap the badge for the full report. Runway arrows show airflow with each runway heading up. The blue sector shows direction variability while the component estimates use the reported mean direction.
+
+**Cape Town tip.** If radar coverage is missing, tap **Use model rain** to switch to the hourly estimate. Model opacity starts at 50%. Model layers use a 5 × 5 grid of public sample locations spaced 24 km apart around the airport. Blocks show estimates shared across each cell. Detail is limited at close zoom. Adjust model and radar opacity independently. Weather layer controls and aircraft remain usable if a provider fails.
 
 **Replay.** The windsock and current station observations are hidden on the replay map. Enabled regional overlays follow the recorded time using the latest available frame at or before the selected point. Radar frames more than 30 minutes behind the observation are omitted. The model uses the matching hour. These are provider estimates and composites, with their own timestamps. Availability depends on the provider’s retained frames.
 

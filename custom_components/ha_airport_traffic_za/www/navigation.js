@@ -1,3 +1,4 @@
+import { inspectCell } from "./model.js";
 import { setZoom, stopFollow } from "./follow.js";
 
 // View offsets are kilometres from the sensor centre. Never change the feed radius.
@@ -109,6 +110,7 @@ export function navigation(card) {
       const unit = card.data.radius_km / (224 * card.zoom);
       pan(card, card.view[0] - d.x * unit, card.view[1] + d.y * unit);
     }
+    if (e.type==="pointerup" && !d.moved) inspectCell(card,d.start);
     if (d.moved || d.pending) card.render();
   }
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"])

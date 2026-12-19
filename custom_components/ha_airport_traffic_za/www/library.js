@@ -54,7 +54,14 @@ export function openLibrary(card, action) {
     else if (selected?.points && card.data) showHistory(card,selected);
     else card.render();
     card.shadowRoot.querySelector(`[data-action="${action}"]`)?.focus({preventScroll:true});
-    if (selected?.points) card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"end"});
+    if (selected?.points) {
+      const scope=card.shadowRoot.querySelector(".scope");
+      const timeline=card.shadowRoot.querySelector(".timeline");
+      // Leave space for the pinned Home Assistant header above the route.
+      if (scope && timeline && timeline.getBoundingClientRect().bottom-scope.getBoundingClientRect().top <= innerHeight-64)
+        scope.scrollIntoView({block:"start"});
+      else timeline?.scrollIntoView({block:"end"});
+    }
   });
   const command = {type:"ha_airport_traffic_za/history", icao:card.icao,
     source:card.preview?.source || card.icao};

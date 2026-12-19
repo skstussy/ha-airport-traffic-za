@@ -20,7 +20,19 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.17.0
+## What’s new in 0.18.0
+
+**Explore nine hours of weather around the airport.** Open **Radar layers and colour key → Regional weather**. Play hourly estimates from three hours ago through six hours ahead, or choose a time. Aircraft stay live. Tap an empty spot on the map for wind, total cloud cover and precipitation at that grid cell. Choose **Now** to return to the current hour.
+
+![Simulated Cape Town radar with an hourly weather forecast selected three hours ahead](docs/timeline18.png)
+
+*Illustrative data.* [Phone layout](docs/mobile18.png) · [Runway wind display](docs/wind18.png) · [Weather guide](docs/guide.md#weather-layers)
+
+**Read airport conditions.** A blue sector shows the reported range of wind directions. Tap the windsock for the report age, surface conditions and a wind arrow for each runway end. If RainViewer has no coverage, **Use model rain** switches to hourly precipitation estimates. Optional weather maps remain off by default and use no aircraft radar quota.
+
+**Save your view.** Select **Remember at** in the layer menu to keep weather choices and opacity for that airport in this browser. History uses the registration for incomplete callsigns. Replay fits the route and controls on shorter screens and uses the matching model hour.
+
+### Earlier improvements in 0.17.0
 
 **See the wind at the airport.** Tap the striped windsock to inspect wind direction, speed, gusts, cloud layers, visibility and estimated runway wind components. Live Follow compares the airport surface wind with the aircraft’s ground track.
 

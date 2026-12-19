@@ -97,11 +97,12 @@ async function raster(rows,path) {
 }
 
 export function rainControls(card) {
-  if (!card.options.weather || !card.options.rain) return "";
+  if (card.browsingWeather || !card.options.weather || !card.options.rain) return "";
   const loop=card.rainLoop && !card.replay;
   return `<div class="rain-bar">
     ${card.replay ? "" : `<button data-action="rain-loop" aria-pressed="${!!loop}" title="Animate the past two hours">${loop?"Latest":"▶ Rain"}</button>`}
     <span data-rain-state>Loading…</span>
+    <button data-action="use-model" hidden>Use model rain</button>
     <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a></div>`;
 }
 
@@ -120,7 +121,8 @@ export async function tickRain(card) {
   const canvas=card.shadowRoot.querySelector(".rain-canvas");
   if (!canvas || !v.el.isConnected) return;
   const ctx=canvas.getContext("2d");
-  const control=v.el.parentElement.querySelector("button");
+  const control=v.el.parentElement.querySelector("[data-action=rain-loop]");
+  const fallback=v.el.parentElement.querySelector("[data-action=use-model]");
   if(control) control.hidden=false;
   const time=card.replay?.points[card.replay.index].time;
   v.pending=true;
@@ -155,6 +157,7 @@ export async function tickRain(card) {
     ctx.clearRect(0,0,600,500);
     v.el.textContent="Rain unavailable";
   } finally {
+    fallback.hidden=v.el.textContent.includes("SAST");
     v.pending=false;
     v.next=Date.now()+(card.rainLoop?900:60000);
   }

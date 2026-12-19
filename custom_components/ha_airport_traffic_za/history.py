@@ -41,7 +41,14 @@ class FlightHistory:
             if last and stamp <= last["time"]:
                 continue
             registration = p.get("registration")
-            name = p.get("callsign") or registration or ident
+            name = (p.get("callsign") or "").strip()
+            if (
+                len(name) < 2
+                or name.upper() in {"N/A", "UNKNOWN", "NULL", "NONE"}
+                or not name.strip("-?")
+                or name == ident
+            ):
+                name = registration or ident
             if not previous or (
                 stamp - last["time"] > max(900, interval * 2 + 120) * 1000
                 or (
@@ -65,7 +72,7 @@ class FlightHistory:
                 self.tracks[previous["key"]] = previous
                 last = None
             previous["registration"] = previous["registration"] or registration
-            if name not in (ident, registration):
+            if name not in (ident, registration) or previous["name"] == ident:
                 previous["name"] = name
             gap = bool(
                 last

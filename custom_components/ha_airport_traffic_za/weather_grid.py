@@ -9,6 +9,8 @@ from .feeds import FeedError, RateLimited, fetch, number
 
 FIELDS = ("precipitation", "cloud_cover", "wind_speed_10m", "wind_direction_10m")
 SPACING = 24
+PAST = 4
+FUTURE = 6
 
 
 def locations(airport):
@@ -33,8 +35,12 @@ def parse_grid(rows, hour):
             isinstance(data.get(key), list) for key in ("time", *FIELDS)
         ):
             raise FeedError("Missing weather fields")
-        for i, stamp in enumerate(data["time"][:6]):
-            if not isinstance(stamp, int) or not hour - 4 * 3600 <= stamp <= hour or stamp % 3600:
+        for i, stamp in enumerate(data["time"][: PAST + FUTURE + 1]):
+            if (
+                not isinstance(stamp, int)
+                or not hour - PAST * 3600 <= stamp <= hour + FUTURE * 3600
+                or stamp % 3600
+            ):
                 continue
             values = [number(data[k][i]) if len(data[k]) > i else None for k in FIELDS]
             if any(v is not None for v in values):
@@ -72,8 +78,8 @@ class WeatherGrids:
                         hourly=",".join(FIELDS),
                         wind_speed_unit="kn",
                         timeformat="unixtime",
-                        past_hours=4,
-                        forecast_hours=1,
+                        past_hours=PAST,
+                        forecast_hours=FUTURE + 1,
                         cell_selection="nearest",
                     )
                     grid = parse_grid(rows, hour)

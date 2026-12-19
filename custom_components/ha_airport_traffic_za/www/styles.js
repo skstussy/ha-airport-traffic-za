@@ -109,7 +109,7 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(334px,1fr);backg
   .track-row button{padding:9px 7px}
   .track-row{column-gap:5px}
 }
-.scope{position:relative;isolation:isolate;background:radial-gradient(circle,#163449,#07121e);overflow:hidden}
+.scope{scroll-margin-top:64px;position:relative;isolation:isolate;background:radial-gradient(circle,#163449,#07121e);overflow:hidden}
 .scope>.empty{aspect-ratio:6/5;min-height:205px}
 .map{display:block;width:100%;font-family:ui-monospace,Consolas,monospace}
 .map{cursor:grab;touch-action:none;user-select:none}
@@ -320,7 +320,10 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
   .weather+.report .wx-values{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 .wx-values div{padding:9px 10px;background:#14293e;border:1px solid #263f55;border-radius:10px}
-.wind-row{display:grid;grid-template-columns:1fr 1.3fr 1.45fr;gap:4px;padding:7px 0;border-top:1px solid var(--line);font-size:clamp(11px,2cqw,13px)}
+.wx-alert.severe{color:#ffac9b;border-color:#bd604c}
+.wx-alert.caution{color:var(--amber);border-color:#967144}
+.wind-row svg{width:32px;height:32px;color:var(--mint)}
+.wind-row{display:grid;align-items:center;grid-template-columns:1fr 32px 1.3fr 1.45fr;gap:4px;padding:7px 0;border-top:1px solid var(--line);font-size:clamp(11px,2cqw,13px)}
 .wind-row b{color:var(--sky)}
 .wx-title{grid-column:1/-1;color:var(--mint);letter-spacing:.3px;padding:3px 0;border-bottom:1px solid var(--line)}
 .layers .wx-opacity{grid-column:1/-1}
@@ -330,9 +333,11 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .windsock:focus-visible{outline:2px solid var(--mint)}
 @media(prefers-reduced-motion:no-preference){
   .flow{animation:wind-flow var(--period) linear infinite}
+  .droop{animation:droop 3s ease-in-out infinite alternate}
   .flutter{animation:flutter var(--duration) ease-in-out infinite alternate}
 }
 @keyframes wind-flow{to{stroke-dashoffset:-18}}
+@keyframes droop{from{transform:scaleX(.55) rotate(-3deg)}to{transform:scaleX(.53) rotate(3deg)}}
 @keyframes flutter{
   0%{transform:rotate(-3deg) scaleX(var(--len))}
   40%{transform:rotate(2deg) scaleX(var(--len))}
@@ -351,6 +356,27 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .rain-bar button[hidden]{display:none}
 .rain-bar button[aria-pressed=true]{color:var(--amber)}
 .rain-bar span{color:#dfeefa}
+.wx-presets{grid-column:1/-1;display:flex;gap:4px}
+.wx-presets button,.model-hours button{border-radius:6px;padding:6px;background:#173747;border:1px solid #396577;font-size:11px;text-align:center;color:var(--mint);flex:1}
+.wx-presets button:hover,.model-hours button[aria-pressed=true]{background:var(--mint);color:#04222d}
+.model-legend{gap:6px 10px;font-variant-numeric:tabular-nums}
+.model-legend strong{color:#e2efff}
+.model-hours{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;width:100%}
+.model-hours button:disabled{opacity:.45}
+.model-detail{display:grid;gap:3px;width:100%;border-top:1px solid #335168;padding:6px 0}
+.model-detail b{color:var(--mint)}
+.wx-hud:has(.model-hours,.model-detail){max-height:calc(100% - 136px);overflow:auto;overscroll-behavior:contain}
+:host(:not(:fullscreen,[wide-map])) .plot:has(.replay-mark) .map{max-height:max(240px,calc(100dvh - 238px))}
+/* Keep the expanded clock outside the aircraft hit area on a dashboard. */
+:host(:not(:fullscreen,[wide-map])) .scope .wx-hud:has(.model-hours,.model-detail){
+  position:static;display:flex;flex-wrap:wrap;max-width:100%;max-height:none;padding:6px;background:#091727
+}
+:host(:not(:fullscreen,[wide-map])) .model-legend:has(.model-hours,.model-detail){width:100%;padding:8px}
+@container(min-width:760px){
+  :host(:not(:fullscreen,[wide-map])) .model-hours{grid-template-columns:repeat(10,minmax(0,1fr))}
+  :host(:not(:fullscreen,[wide-map])) .model-hours button{padding:7px 0}
+  :host(:not(:fullscreen,[wide-map])) .model-detail{display:flex;flex-wrap:wrap;gap:4px 10px}
+}
 @container(max-width:540px){
   .wx-hud{left:8px;top:45px}
   .plot:has(.forecast)+.wx-hud{top:69px}

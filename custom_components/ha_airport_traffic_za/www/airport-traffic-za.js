@@ -28,9 +28,9 @@ import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
 import { airportPicker, awayBar, chooseAirport, previewMessage, refreshPreview } from "./airports.js";
 import { toolbar, openLibrary } from "./library.js";
-import { openWeather, station, stationBadge, weatherDetails, weatherLayers } from "./weather.js";
+import { sockLocation, weatherAge, loadWeather, saveWeather, weatherPreset, openWeather, station, stationBadge, weatherDetails, weatherLayers } from "./weather.js";
 import { drawRain, rainControls, tickRain } from "./rain.js";
-import { modelLegend, modelMap, refreshModel } from "./model.js";
+import { modelAction, syncModel, tickModel, modelLegend, modelMap, refreshModel } from "./model.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 
@@ -47,8 +47,6 @@ class AirportTrafficZA extends HTMLElement {
     super();
     this.rate = 1;
     this.smooth = false;
-    this.opacity = 60;
-    this.modelOpacity = 85;
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
     this.shell = this.shadowRoot.querySelector("ha-card");
@@ -92,6 +90,12 @@ class AirportTrafficZA extends HTMLElement {
         this.render();
         return;
       }
+      if (target.matches("[data-opacity],[data-remember]")) {
+        if (target.matches("[data-remember]")) this.rememberWeather=target.checked;
+        saveWeather(this);
+        if (target.matches("[data-remember]")) this.render();
+        return;
+      }
       if (target.matches(".category")) {
         this.category = target.value;
         this.filter = "all";
@@ -99,6 +103,11 @@ class AirportTrafficZA extends HTMLElement {
         resetView(this);
       } else if (target.matches("[data-layer]")) {
         this.options[target.dataset.layer] = target.checked;
+        if (target.checked && target.dataset.layer==="rain") {
+          this.modelHour=0;
+          this.modelPlaying=this.modelPaused=false;
+        }
+        if (this.rememberWeather) saveWeather(this);
         if (!this.options.rain) this.rainLoop = false;
         if (!this.options.history && this.category === "history") this.category = "all";
       } else return;
@@ -159,6 +168,13 @@ class AirportTrafficZA extends HTMLElement {
         if (action === "weather-info") {
           openWeather(this);
           return;
+        }
+        if (action.startsWith("model-")) modelAction(this,action,el);
+        if (action==="weather-preset") weatherPreset(this,el.dataset.preset);
+        if (action==="use-model") {
+          this.options.rain=this.rainLoop=false;
+          this.options.modelRain=true;
+          saveWeather(this);
         }
         if (action === "rain-loop") this.rainLoop = !this.rainLoop;
         if (action === "find-airport" || action === "flight-history") {
@@ -273,12 +289,15 @@ class AirportTrafficZA extends HTMLElement {
   }
   tick() {
     refreshPreview(this);
+    tickModel(this);
     tickRain(this);
     refreshModel(this);
     const now = Date.now();
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
     tickReplay(this, now);
     tickFollow(this);
+    for (const label of this.shadowRoot.querySelectorAll("[data-wx-age]"))
+      label.textContent=weatherAge(Number(label.dataset.wxAge));
     for (const label of this.shadowRoot.querySelectorAll("[data-age]"))
       label.textContent = ageLabel(Number(label.dataset.age), now);
     for (const dot of this.shadowRoot.querySelectorAll(".vector circle")) {
@@ -307,6 +326,7 @@ class AirportTrafficZA extends HTMLElement {
     if (this._hass) this.hass = this._hass;
   }
   resetAirport() {
+    this.weatherKey=null;
     this.rainLoop = false;
     this.lastRain = this.rainView = null;
     this.model = null;
@@ -402,6 +422,12 @@ class AirportTrafficZA extends HTMLElement {
   }
   updateData(current, userChanged = false) {
     const [radar, weather, board, arrivals, departures, timing] = current;
+    if (userChanged || !this.weatherKey || this.weatherAirport!==this.icao) {
+      this.weatherAirport=this.icao;
+      this.model=null;
+      this.rainLoop=false;
+      loadWeather(this,cardOptions(this.config));
+    }
     if (userChanged) this.budget = null;
     this.observeQuota(radar?.attributes);
     if (userChanged) {
@@ -612,6 +638,7 @@ class AirportTrafficZA extends HTMLElement {
     const plotted = this.category === "history" ? history :
       current?.historical ? [...available, current] : available;
     const frame = replayFrame(this);
+    syncModel(this);
     const displayTrails = this.session && (this.options.trails || frame) ?
       new Map(this.trails).set(this.session.id, followTrail(this)) : this.trails;
     const config = this._hass.config;
@@ -681,15 +708,16 @@ class AirportTrafficZA extends HTMLElement {
       overhead: "Overhead",
     }[this.filter];
     const projection = this.follow ? projectionSeconds(this.session.points) : undefined;
+    this.sock=this.online ? sockLocation(this,plotted,scale) : null;
     const markers = frame ? targets([frame], frame.id, displayTrails, scale, true, this.view,
       {...this.options, vectors:false, headings:false}, this.base) :
       this.online ? targets(plotted, current?.id, displayTrails, scale,
-        this.labels, this.view, {...this.options, projection}, this.base) : "";
+        this.labels, this.view, {...this.options, projection, sock:this.sock}, this.base) : "";
     const scope = this.online || frame
       ? `<div class="plot"><svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
        <g class="world">${this.base.svg}
        ${modelMap(this,scale)}
-       ${this.options.weather && this.options.rain ? `<foreignObject x="0" y="0" width="600" height="500" pointer-events="none"><canvas class="rain-canvas" width="600" height="500" style="opacity:${this.opacity/100}"></canvas></foreignObject>` : ""}
+       ${this.options.weather && this.options.rain && !this.browsingWeather ? `<foreignObject x="0" y="0" width="600" height="500" pointer-events="none"><canvas class="rain-canvas" width="600" height="500" style="opacity:${this.opacity/100}"></canvas></foreignObject>` : ""}
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
        ${station(this)}
        ${pathOverview(this,scale)}

@@ -21,6 +21,7 @@ const radarOptions = {
   history: ["Last seen positions", true],
   rings: ["Range rings", true],
   windsock: ["Animated airport windsock", true],
+  windCompass: ["Wind compass", false],
   hazards: ["Airport weather alerts", true],
   sky: ["Clouds and visibility", false],
   rain: ["Rain radar · external RainViewer tiles", false],

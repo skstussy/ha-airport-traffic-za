@@ -3,6 +3,52 @@ import {clock, esc, icon, num} from "./ui.js";
 import {compass} from "./aircraft.js";
 import runways from "./runways.js";
 
+const layers=["windsock","sky","hazards","rain","modelRain","modelCloud","modelWind","windCompass"];
+const preferenceKey=card=>"airport-weather-v1:"+(card._hass.user?.id || "local")+":"+card.icao;
+
+export function loadWeather(card,defaults) {
+  card.weatherKey=preferenceKey(card);
+  card.rememberWeather=card.storageError=false;
+  card.opacity=60;
+  card.modelOpacity=50;
+  card.modelCell=null;
+  card.modelOpen=card.modelPlaying=card.modelPaused=false;
+  card.modelHour=0;
+  for (const k of layers) card.options[k]=defaults[k];
+  try {
+    const saved=JSON.parse(localStorage.getItem(card.weatherKey));
+    if (!saved || typeof saved!=="object") return;
+    card.rememberWeather=true;
+    for (const k of layers) if (typeof saved[k]==="boolean") card.options[k]=saved[k];
+    for (const k of ["opacity","modelOpacity"]) {
+      if (Number.isFinite(saved[k]) && saved[k]>=10 && saved[k]<=100) card[k]=saved[k];
+    }
+  } catch { /* The card still works without browser storage. */ }
+}
+
+export function saveWeather(card) {
+  try {
+    if (card.rememberWeather) {
+      const values=Object.fromEntries(layers.map(k=>[k,card.options[k]]));
+      localStorage.setItem(card.weatherKey,JSON.stringify({...values,opacity:card.opacity,modelOpacity:card.modelOpacity}));
+    } else localStorage.removeItem(card.weatherKey);
+    card.storageError=false;
+  } catch { card.storageError=true; }
+}
+
+export function weatherPreset(card,preset) {
+  const regional=preset==="regional";
+  const station=preset!=="aircraft";
+  Object.assign(card.options,{windsock:station,sky:station,hazards:station,rain:false,
+    modelRain:regional,modelCloud:regional,modelWind:regional});
+  card.modelPlaying=card.modelPaused=card.rainLoop=false;
+  card.modelHour=0;
+  card.modelCell=null;
+  card.modelOpen=regional;
+  card.layers=false;
+  saveWeather(card);
+}
+
 const descriptions = {
   rain:"Rain", storm:"Thunderstorm", hail:"Hail", fog:"Fog", drizzle:"Drizzle",
   pellets:"Small hail / snow pellets", mist:"Mist", snow:"Snow", vicinity:"Weather nearby",
@@ -15,7 +61,22 @@ const speed = n => finite(n) ? num(n," kt")+" · "+num(n*1.852," km/h") : "—";
 const direction = w => finite(w.wind) && w.wind >= 0 && w.wind <= 360 && w.speed_kt > 0;
 const from = w => w.speed_kt === 0 ? "Calm" : direction(w) ?
   String(w.wind).padStart(3,"0")+"° "+compass(w.wind) : w.wind === "VRB" ? "Variable" : "—";
-const warnings = w => (w.phenomena || []).map(k => descriptions[k]).filter(Boolean).join(" · ");
+function warnings(w) {
+  const heavy=w.weather_codes?.some(c=>c.startsWith("+") && c.includes("RA"));
+  const alerts=(w.phenomena || []).map(k=>k==="rain" && heavy?"Heavy rain":descriptions[k]).filter(Boolean);
+  if (w.speed_kt>=20) alerts.push("Strong wind");
+  if (w.gust_kt>=30) alerts.push("Gusts "+w.gust_kt+" kt");
+  if (finite(w.visibility_km) && !w.visibility_minimum && w.visibility_km<5) alerts.push("Reduced visibility");
+  if (w.clouds?.some(c=>["BKN","OVC","VV"].includes(c.cover) && finite(c.base_ft) && c.base_ft<1000)) alerts.push("Low ceiling");
+  return alerts.join(" · ");
+}
+
+const age=w=>`<span data-wx-age="${Date.parse(w.observed)}">${weatherAge(Date.parse(w.observed))}</span>`;
+export const weatherAge=t=>finite(t)?Math.max(0,Math.floor((Date.now()-t)/60000))+" min ago":"—";
+const severity=w=>w.phenomena?.some(k=>["hail","storm"].includes(k)) ? "severe" : "caution";
+const bearingOf=([,x,y,,u,v])=>Math.atan2((u-x)*Math.cos((v+y)*deg/2),v-y);
+const crosswind=(icao,w)=>direction(w) && runways[icao]?.some(row=>Math.abs(w.speed_kt*Math.sin(w.wind*deg-bearingOf(row)))>=15);
+const hazards=(icao,w)=>[warnings(w),crosswind(icao,w) && "Runway crosswind ≥15 kt"].filter(Boolean).join(" · ");
 const visibility = w => finite(w.visibility_km) ?
   (w.visibility_minimum ? "≥ " : "")+(w.visibility_km < 1 ? num(w.visibility_km*1000," m") : w.visibility_km+" km") : "—";
 const cloudText = w => (w.clouds || []).map(c =>
@@ -32,7 +93,7 @@ function components(w,bearing) {
 
 export function followWeather(card, fix) {
   const w=card.weather;
-  if (!w || !card.options.weather || card.replay || card.lost) return "";
+  if (!w || !card.options.weather || card.browsingWeather || card.replay || card.lost) return "";
   const along=direction(w) && finite(fix.track) && !fix.uncertain && !fix.ground ?
     components(w,fix.track*deg).join(" · ")+" relative to track" : from(w)+" · "+num(w.speed_kt," kt");
   return `<button class="follow-weather" data-action="weather-info">
@@ -45,12 +106,21 @@ export function followWeather(card, fix) {
 function runwayRows(icao,w) {
   if (!direction(w)) return "<small>Runway components need a steady reported direction.</small>";
   // METAR uses true north. Runway numbers are rounded magnetic headings.
-  return (runways[icao] || []).map(([a,x,y,b,u,v]) => {
-    const bearing = Math.atan2((u-x)*Math.cos((v+y)*deg/2),v-y);
+  return (runways[icao] || []).map(row => {
+    const [a,,,b]=row;
+    const bearing = bearingOf(row);
     return [a,b].map((id,i) => {
       const [along,across]=components(w,bearing+i*Math.PI);
+      const cross=Math.abs(w.speed_kt*Math.sin(w.wind*deg-bearing));
+      const relative=w.wind-bearing/deg-i*180;
       return `<div class="wind-row"><b>RWY ${esc(id)}</b>
-        <span>${along}</span><span>${across}</span></div>`;
+        <svg viewBox="-20 -20 40 40" aria-label="Wind relative to runway heading up" role="img">
+          <rect x="-5" y="-18" width="10" height="36" rx="1" fill="#455e72"/>
+          <path d="M0 -16V16" stroke="white" stroke-dasharray="3 3"/>
+          <path d="M0 -17V15M-5 9L0 15L5 9" transform="rotate(${relative})" fill="none" stroke="currentColor" stroke-width="2.6"/>
+        </svg>
+        <span class="${along.startsWith("Head")?"mint":"amber"}">${along}</span>
+        <span class="${cross>=15?"amber":""}">${across}</span></div>`;
     }).join("");
   }).join("");
 }
@@ -64,13 +134,14 @@ export function weatherDetails(icao,w) {
   ];
   const codes = (w.weather_codes || []).join(" ");
   return `<div class="report">
-    <small>${esc(icao)} · Airport weather · ${clock(w.observed)} SAST${Date.now()-Date.parse(w.observed)>5400000 ? " · Older than 90 min" : ""}</small>
-    ${warnings(w) || codes ? `<b class="amber">${esc([warnings(w),codes].filter(Boolean).join(" · "))}</b>` : ""}
+    <small>${esc(icao)} · Airport weather · ${clock(w.observed)} SAST · ${age(w)}${Date.now()-Date.parse(w.observed)>5400000 ? " · Older than 90 min" : ""}</small>
+    ${hazards(icao,w) || codes ? `<b class="wx-alert ${severity(w)}">${esc([hazards(icao,w),codes].filter(Boolean).join(" · "))}</b>` : ""}
     <div class="wx-values">${cells.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div>
+    ${direction(w) && w.wind_sector?.length===2 ? `<small>Direction varies · ${esc(w.wind_sector.join("° – "))}° from true north</small>`:""}
     <small>Clouds · heights above airport</small>${esc(cloudText(w))}
     <h4>Runway wind · estimated</h4>
     ${runwayRows(icao,w)}
-    <small>L / R indicates the side the wind comes from. Surface observations only. For display, never for flight planning.</small>
+    <small>Arrows show airflow with each runway heading up. L / R indicates the side the wind comes from. Surface observations only. For display, never for flight planning.</small>
     <code>${esc(w.report || "Raw report unavailable")}</code></div>`;
 }
 
@@ -92,47 +163,78 @@ export function openWeather(card) {
   dialog.showModal();
 }
 
+function sector(w,compassOn) {
+  const point=(d,r)=>[Math.sin(d*deg)*r,-Math.cos(d*deg)*r].join(" ");
+  const [a,b]=w.wind_sector || [];
+  const arc=direction(w) && finite(a) && finite(b) ? `<path class="wind-sector" d="M0 0 L${point(a,25)} A25 25 0 0 1 ${point(b,25)}Z" fill="#6fe9ff" fill-opacity=".19" stroke="#8fe5ff" stroke-width="1.2"/>` : "";
+  return arc+(compassOn?`<circle r="25" fill="none" stroke="#99bfda" stroke-dasharray="1 3"/>
+    <path d="M0 -26V-21 M0 26V21 M26 0H21 M-26 0H-21" stroke="#b9edff" stroke-width="2"/>
+    <path d="M-3 -26L0 -31L3 -26Z" fill="#61f2d2"/>`:"");
+}
+
+// Move the annotation, never the reported aircraft position.
+export function sockLocation(card,planes,scale) {
+  if (!card.weather || !card.options.weather || !card.options.windsock || card.replay || card.browsingWeather) return null;
+  const [x,y]=card.base.airport;
+  const coords=planes.map(p=>[300+(p.east_km-card.view[0])*scale,250-(p.north_km-card.view[1])*scale]);
+  const candidates=[[34,-33],[-34,-33],[48,0],[-48,0],[35,42],[-35,42],[0,-60]];
+  const ranked=candidates.map(([dx,dy])=>{
+    const u=x+dx,v=y+dy;
+    const count=coords.filter(([a,b])=>Math.abs(a-u)<62 && b>v-57 && b<v+44).length;
+    const clipped=u<52 || u>548 || v<48 || v>470;
+    return {u,v,score:count+(clipped?10:0)};
+  });
+  const {u,v}=ranked.sort((a,b)=>a.score-b.score)[0];
+  return [u,v];
+}
+
 export function station(card) {
   const {weather:w,options:o} = card;
-  if (!w || !o.weather || !o.windsock || card.replay || !finite(w.speed_kt) || w.speed_kt<0) return "";
+  if (!card.sock || !w || !o.weather || !o.windsock || card.replay || !finite(w.speed_kt) || w.speed_kt<0) return "";
   const [x,y] = card.base.airport;
+  const [u,v]=card.sock;
   const angle = direction(w) ? w.wind+90 : 90;
   const speed = w.speed_kt;
   const gust = Math.max(speed,w.gust_kt || 0);
   const stretch = n => .55+.45*Math.min(n/15,1);
   const wind = speed===0 ? "Calm" : (direction(w) ? w.wind+"°" : w.wind==="VRB" ? "VRB" : "—")+" "+speed+(gust>speed?"G"+gust:"")+" kt";
-  const animated = direction(w) ? "flutter" : "";
-  return `<g class="windsock" transform="translate(${x+20},${y-20})" role="button" tabindex="0"
+  const animated = direction(w) ? "flutter" : speed===0 ? "droop" : "";
+  return `<g class="windsock" transform="translate(${u},${v})" role="button" tabindex="0"
       data-action="weather-info" aria-label="Airport wind · ${esc(wind)} · Open weather">
     <title>Wind from ${esc(from(w))} · ${esc(wind)} · ${clock(w.observed)} SAST</title>
-    <path d="M-16 16L0 0" stroke="#c8dedb" stroke-width="1.6"/>
+    <path d="M${x-u} ${y-v}L0 0" stroke="#c8dedb" stroke-width="1.6"/>
+    ${sector(w,o.windCompass)}
     <circle r="6" fill="#122737" stroke="#dcebf8"/>
     ${!direction(w) && speed>0 ? '<circle r="9" fill="#0e2435" stroke="#ffce84" stroke-width="2" stroke-dasharray="3 2"/>' :
-    `<g transform="rotate(${angle})"><g class="${animated}" style="--duration:${Math.max(.32,1.65-gust*.045)}s;--len:${stretch(speed)};--gust:${stretch(gust)}" transform="scale(${stretch(speed)} 1)">
+    `<g transform="rotate(${angle})"><g class="${animated}" style="--duration:${Math.max(.32,1.65-gust*.045)}s;--len:${stretch(speed)};--gust:${stretch(gust)+(gust>speed ? .1 : 0)}" transform="scale(${stretch(speed)} 1)">
       <path d="M0-5L25-2V2L0 5Z" fill="#ff624e" stroke="#072135" stroke-width="1"/>
       <path d="M5-4L10-3.6V3.6L5 4Z M15-3L20-2.4V2.4L15 3Z" fill="white"/>
     </g></g>`}
     <circle r="1.8" fill="#fff"/>
-    <text x="0" y="-${direction(w)&&Math.sin(angle*deg)<-.45 ? 28 : 10}" text-anchor="middle" fill="#fff" stroke="#071622" stroke-width="3" paint-order="stroke" font-size="10" font-weight="700">${esc(wind)}</text>
+    <text x="0" y="-${o.windCompass || w.wind_sector?.length ? 34 : direction(w)&&Math.sin(angle*deg)<-.45 ? 28 : 10}" text-anchor="middle" fill="#fff" stroke="#071622" stroke-width="3" paint-order="stroke" font-size="10" font-weight="700">${esc(wind)}</text>
   </g>`;
 }
 
 export function stationBadge(card) {
   const {weather:w,options:o} = card;
-  if (!o.weather || !w || card.replay || (!o.sky && !o.hazards)) return "";
-  const report = [o.hazards && (warnings(w) || w.weather_codes?.join(" ")),
+  if (!o.weather || !w || card.browsingWeather || card.replay || (!o.sky && !o.hazards)) return "";
+  const report = [o.hazards && (hazards(card.icao,w) || w.weather_codes?.join(" ")),
     o.sky && cloudText(w),o.sky && finite(w.visibility_km) && "Vis "+visibility(w)].filter(Boolean);
   if (!report.length) return "";
-  return `<button class="wx-station ${o.hazards && warnings(w) ? "amber" : ""}" data-action="weather-info">
-    ${esc(card.icao)} · ${clock(w.observed)} · ${esc(report.join(" · "))}</button>`;
+  return `<button class="wx-station ${o.hazards && hazards(card.icao,w) ? "wx-alert "+severity(w) : ""}" data-action="weather-info">
+    ${esc(card.icao)} · ${clock(w.observed)} · ${esc(report.join(" · "))} · ${age(w)}</button>`;
 }
 
 export function weatherLayers(card) {
   const o = card.options;
   if (!o.weather) return "";
   return `<b class="wx-title">${icon("weather",16)} Weather</b>
-    ${Object.entries({windsock:"Windsock",sky:"Clouds & visibility",hazards:"Airport hazards",rain:"Rain radar"})
+    <div class="wx-presets">${Object.entries({aircraft:"Aircraft only",airport:"Airport weather",regional:"Regional weather"})
+      .map(([k,v])=>`<button data-action="weather-preset" data-preset="${k}">${v}</button>`).join("")}</div>
+    ${Object.entries({windsock:"Windsock",sky:"Clouds & visibility",hazards:"Airport hazards",rain:"Rain radar",windCompass:"Wind compass"})
       .map(([k,v])=>`<label><input type="checkbox" data-layer="${k}" ${o[k]?"checked":""}>${v}</label>`).join("")}
+    <label><input type="checkbox" data-remember ${card.rememberWeather?"checked":""}>Remember at ${esc(card.icao)}</label>
+    ${card.storageError?"<small>Browser storage unavailable</small>":""}
     <small>${card.replay ? "Current station reports hidden in replay." : card.weather ?
         "Wind, clouds and hazards at "+esc(card.icao)+" · "+clock(card.weather.observed)+" SAST" : "Airport METAR unavailable"}</small>
     <small>External RainViewer tiles · Hatching marks missing coverage. Try model rain if unavailable.</small>
@@ -141,7 +243,7 @@ export function weatherLayers(card) {
     <b class="wx-title">Hourly model · Open-Meteo</b>
     ${Object.entries({modelRain:"Model rain",modelCloud:"Model clouds",modelWind:"Model wind"})
       .map(([k,v])=>`<label><input type="checkbox" data-layer="${k}" ${o[k]?"checked":""}>${v}</label>`).join("")}
-    <small>Airport grid · 24 km spacing. Cloud %, precipitation in the preceding hour (mm), surface wind in kt. Estimates only.</small>
+    <small>Tap map for 24 km grid details. Total cloud %, precipitation in the preceding hour (mm), surface wind in kt. Estimates only.</small>
     ${o.modelRain || o.modelCloud || o.modelWind ? `<label class="wx-opacity">Model opacity <input aria-label="Model opacity" type="range" min="10" max="100" step="5" data-opacity="model" value="${card.modelOpacity}"><output>${card.modelOpacity}%</output></label>` : ""}
     ${card.weather ? '<button class="mint" data-action="weather-info">Airport weather ↗</button>' : ""}`;
 }

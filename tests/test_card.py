@@ -450,6 +450,7 @@ def test_weather_layers(browser, width):
     data["states"]["sensor.cpt_temperature"]["attributes"].update(
         wind=180,
         gust_kt=25,
+        wind_sector=[130, 220],
         dewpoint_c=12,
         pressure_hpa=1011,
         visibility_km=3,
@@ -469,7 +470,9 @@ def test_weather_layers(browser, width):
     sock = page.locator(".windsock")
     assert "180° 13G25 kt" in sock.text_content()
     assert sock.locator("g").first.get_attribute("transform") == "rotate(270)"
-    assert "Hail" in page.locator(".wx-station").text_content()
+    assert sock.locator(".wind-sector").count()
+    badge = page.locator(".wx-station.severe").text_content()
+    assert "Hail" in badge and "Heavy rain" in badge and "Reduced visibility" in badge
     if width == 320:
         zoom = page.locator(".zoom").bounding_box()
         assert zoom["y"] + zoom["height"] <= page.locator(".wx-hud").bounding_box()["y"]
@@ -477,6 +480,7 @@ def test_weather_layers(browser, width):
     body = page.locator(".wx-dialog .report").inner_text()
     assert "RWY 19" in body and "Head 12.6 kt" in body
     assert "Broken 1 200 ft CB" in body.replace("\xa0", " ")
+    assert "130° – 220°" in body and page.locator(".wind-row svg").count() == 4
     assert "Pressure" in body and "Visibility" in body
     page.keyboard.press("Escape")
     page.locator("[data-action=follow]").click()
@@ -493,7 +497,7 @@ def test_weather_layers(browser, width):
     page.evaluate("card.weather.wind='VRB';card.render()")
     assert "VRB" in sock.text_content() and not sock.locator(".flutter").count()
     page.evaluate("card.weather.speed_kt=0;card.render()")
-    assert "Calm" in sock.text_content()
+    assert "Calm" in sock.text_content() and sock.locator(".droop").count()
     page.evaluate("card.weather=null;card.render()")
     assert not sock.count() and not page.locator(".wx-station").count()
     assert "unavailable" in page.locator(".weather").inner_text()
@@ -635,6 +639,100 @@ def test_no_radar_coverage_and_model(browser, outage):
     page.get_by_label("Radar layers and colour key").click()
     page.locator("[data-layer=modelWind]").uncheck()
     assert not page.locator(".flow").count()
+    page.get_by_label("Radar layers and colour key").click()
+    page.get_by_text("Use model rain").click()
+    assert not page.locator(".rain-canvas").count() and page.evaluate("card.options.modelRain")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1200])
+def test_hourly_weather_timeline(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 690})
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.h=h;
+        window.grids=0;
+        const hour=Math.floor(Date.now()/3600000)*3600;
+        const track={key:"two",id:"test",name:"TEST",count:2,points:[
+          {time:(hour-300)*1000,x:1,y:1},{time:(hour+180)*1000,x:3,y:4}
+        ]};
+        h.callWS=async m=>{
+          if(m.type.endsWith("/history")) return m.track?{track}:{tracks:[track]};
+          if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+          grids++;
+          return {retry:1800,spacing:24,frames:Array.from({length:10},(_,i)=>({
+            time:hour+(i-3)*3600,cells:Array(25).fill([i,80,16,270])
+          })).filter((_,i)=>i!==8)};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne"});
+        card.hass=h;
+    }""",
+        snapshot(),
+    )
+    layers = page.get_by_label("Radar layers and colour key")
+    layers.click()
+    page.locator("[data-remember]").check()
+    page.locator("[data-preset=regional]").click()
+    page.locator(".model-hours").wait_for()
+    assert page.evaluate("grids===1 && card.modelOpacity===50")
+    assert page.locator('[data-hour="5"]').is_disabled()
+    page.locator('[data-hour="6"]').click()
+    assert "Forecast" in page.locator(".model-legend").inner_text()
+    assert not page.locator(".windsock,.wx-station").count()
+    assert page.locator(".target").count() == 7
+    page.locator("[data-action=model-cell]").click()
+    assert "9 mm" in page.locator(".model-detail").inner_text()
+    page.locator("[data-action=model-play]").click()
+    assert page.evaluate("card.modelHour===-3 && card.modelPlaying")
+    page.clock.fast_forward(2600)
+    assert page.evaluate("card.modelHour===-2")
+    page.locator("[data-action=model-play]").click()
+    assert "Past model" in page.locator(".model-legend").inner_text()
+    page.locator("[data-action=model-play]").click()
+    assert page.evaluate("card.modelHour===-2 && card.modelPlaying")
+    page.locator('[data-hour="0"]').click()
+    assert page.locator(".windsock").count()
+    page.locator("[data-action=model-cell]").click()
+    page.locator("[data-action=model-toggle]").click()
+    box = page.locator(".map").bounding_box()
+    page.locator(".map").click(position={"x": box["width"] * 0.77, "y": box["height"] * 0.8})
+    assert "SE of FACT" in page.locator(".model-detail").inner_text()
+    page.locator("[data-action=model-cell]").click()
+    layers.click()
+    page.get_by_label("Model opacity").fill("65")
+    layers.click()
+    page.get_by_label("Fullscreen radar").click()
+    page.locator("[data-action=model-toggle]").click()
+    page.locator('[data-hour="2"]').click()
+    page.get_by_label("Exit fullscreen").click()
+    page.locator("[data-action=flight-history]").click()
+    page.locator(".record").click()
+    page.locator(".replay-mark").wait_for()
+    assert not page.locator(".model-hours").count()
+    assert "Replay model" in page.locator(".model-legend").inner_text()
+    assert page.locator(".scope").bounding_box()["y"] >= 56
+    bar = page.locator(".timeline").bounding_box()
+    assert bar["y"] + bar["height"] <= 691
+    page.locator("[data-action=model-cell]").click()
+    assert "2 mm" in page.locator(".model-detail").inner_text()
+    page.get_by_label("Next report").click()
+    assert "3 mm" in page.locator(".model-detail").inner_text()
+    page.locator(".timeline [data-action=live-follow]").click()
+    assert page.locator(".windsock").count() and page.evaluate("grids===1")
+    page.evaluate("card.setConfig(card.config)")
+    assert page.evaluate("card.options.modelRain && card.modelOpacity===65")
+    layers.click()
+    page.locator("[data-preset=aircraft]").click()
+    assert not page.locator(".windsock,.model-grid").count()
+    layers.click()
+    page.locator("[data-preset=airport]").click()
+    assert page.locator(".windsock").count() and not page.locator(".model-grid").count()
+    page.evaluate("card.hass={...h,user:{id:'second'}}")
+    assert page.evaluate("!card.options.modelRain && card.modelOpacity===50")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     assert not errors
     page.close()
 

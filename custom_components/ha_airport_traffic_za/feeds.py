@@ -275,6 +275,10 @@ def metar_details(report):
                 }
             )
     # International METARs give metres after the wind. AWC's visib is in statute miles.
+    variation = re.search(r"\d(?:KT|MPS) (\d{3})V(\d{3})\b", body)
+    sector = [int(v) for v in variation.groups()] if variation else []
+    if sector and (max(sector) > 360 or not 0 < (sector[1] - sector[0]) % 360 < 180):
+        sector = []
     metric = re.search(
         r"\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)(?: \d{3}V\d{3})? (\d{4})\b", body
     )
@@ -295,6 +299,7 @@ def metar_details(report):
         "visibility_km": visibility,
         "visibility_minimum": minimum,
         "clouds": layers,
+        "wind_sector": sector,
         "weather_codes": weather_codes[:6],
         "phenomena": list(phenomena),
     }

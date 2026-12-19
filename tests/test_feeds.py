@@ -124,6 +124,10 @@ def test_local_weather_groups():
     assert set(data["phenomena"]) == {"storm", "rain", "hail"}
     assert data["clouds"] == [{"cover": "BKN", "base_ft": 1000, "type": "CB"}]
     assert (data["gust_kt"], data["pressure_hpa"], data["dewpoint_c"]) == (25, 1010, 15)
+    assert data["wind_sector"] == [130, 210]
+    for variation, expected in [("320V040", [320, 40]), ("210V420", []), ("TEMPO 320V040", [])]:
+        report = {"rawOb": f"METAR FACT 191200Z 35010KT {variation} CAVOK"}
+        assert feeds.metar_details(report)["wind_sector"] == expected
     for text in ("CAVOK", "9999"):
         clear = feeds.metar_details(
             {"rawOb": f"METAR FAOR 191200Z 00000KT {text} BECMG TSRA", "visib": "6+"}

@@ -63,3 +63,11 @@ def test_history_identity_and_limits():
     )
     assert len(h.tracks) == MAX_TRACKS
     assert not any(t["id"] == "adc001" for t in h.tracks.values())
+
+
+def test_partial_callsign_uses_registration():
+    h = FlightHistory()
+    for i, name in enumerate(["N", "UNKNOWN", "TEST1", "?"]):
+        h.record([sample(i, callsign=name)], 210, NOW + timedelta(seconds=i))
+        assert h.read(now=NOW)["tracks"][0]["name"] == ("ZS-ABC" if i < 2 else "TEST1")
+    assert len(h.tracks) == 1
