@@ -59,6 +59,8 @@ async def test_adsb():
 
 
 async def test_fr24():
+    # A full browser suite can take longer than the radar's 120-second age limit.
+    now = datetime.now(UTC)
     plane = {
         "fr24_id": "abc",
         "callsign": "LNK97",
@@ -67,14 +69,14 @@ async def test_fr24():
         "alt": 6000,
         "gspeed": 230,
         "type": "E190",
-        "timestamp": NOW.isoformat(),
+        "timestamp": now.isoformat(),
     }
     session = client(
         {
             "data": [
                 plane,
                 {**plane, "fr24_id": "2", "alt": 0},
-                {**plane, "fr24_id": "3", "timestamp": (NOW - timedelta(minutes=3)).isoformat()},
+                {**plane, "fr24_id": "3", "timestamp": (now - timedelta(minutes=3)).isoformat()},
             ]
         }
     )

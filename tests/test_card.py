@@ -154,6 +154,7 @@ def open_dashboard(browser, width, *, requests=None):
     page = browser.new_page(viewport={"width": width, "height": 1100}, device_scale_factor=1.5)
     errors = []
     page.set_default_timeout(5000)
+    page.set_default_navigation_timeout(15000)
     page.on("pageerror", lambda exc: errors.append(str(exc)))
 
     def serve(route):
@@ -910,18 +911,29 @@ def test_navigation(browser, width):
     attrs["last_seen"] = [attrs["aircraft"].pop(0)]
     page.evaluate("h=>card.hass=h", state)
     assert not page.evaluate("card.follow")
+    page.evaluate(
+        """()=>{
+        window.redraws=0;
+        const observer=new MutationObserver(records=>window.redraws += records.length);
+        observer.observe(card.shadowRoot.querySelector("ha-card"), {childList:true});
+    }"""
+    )
     page.get_by_label("Fullscreen radar").click()
     page.get_by_label("Exit fullscreen").wait_for()
     assert not page.locator("aside").is_visible()
     assert page.locator(".scope").bounding_box()["height"] >= 1098
+    assert page.evaluate("window.redraws") == 1
     page.get_by_label("Exit fullscreen").click()
+    page.get_by_label("Fullscreen radar").wait_for()
     page.locator("aside").wait_for()
+    assert page.evaluate("window.redraws") == 2
     page.evaluate("()=>{card.requestFullscreen=async()=>{throw Error('embedded')}}")
     page.get_by_label("Fullscreen radar").click()
     page.get_by_label("Exit fullscreen").wait_for()
     assert page.locator(".scope").bounding_box()["height"] >= 1098
     page.keyboard.press("Escape")
     page.locator("aside").wait_for()
+    assert page.evaluate("window.redraws") == 4
     assert not errors
     page.close()
 

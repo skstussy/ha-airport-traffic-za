@@ -15,26 +15,33 @@ function pan(card, east, north) {
 const position = (e, svg) =>
   new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
 
+function redrawFullscreen(card) {
+  card.render();
+  card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
+}
+
 export async function fullscreen(card) {
+  // Native transitions redraw on fullscreenchange, including Escape. Only
+  // the embedded fallback needs a manual redraw after changing the attribute.
   if (card.hasAttribute("wide-map")) {
     card.removeAttribute("wide-map");
   } else if (card.matches(":fullscreen")) {
-    await document.exitFullscreen();
+    return document.exitFullscreen();
   } else {
     try {
       await card.requestFullscreen();
+      return;
     } catch {
       // Mobile webviews and embedded dashboards may deny native fullscreen.
       card.setAttribute("wide-map", "");
     }
   }
-  card.render();
-  card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
+  redrawFullscreen(card);
 }
 
 export function navigation(card) {
   const root = card.shadowRoot;
-  card.addEventListener("fullscreenchange", () => card.render());
+  card.addEventListener("fullscreenchange", () => redrawFullscreen(card));
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && card.hasAttribute("wide-map")) fullscreen(card);
   });
