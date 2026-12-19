@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright
 
-from custom_components.ha_airport_traffic_za.const import CARD_PATH
+from custom_components.ha_airport_traffic_za.const import CARD_PATH, VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / "custom_components/ha_airport_traffic_za/www"
@@ -933,7 +933,7 @@ def test_smart_follow(browser, width):
     state["user"] = {"id": "test"}
     sensor = state["states"]["sensor.cpt_airborne"]
     attrs = sensor["attributes"]
-    attrs["integration_version"] = "0.13.0"
+    attrs["integration_version"] = VERSION
     p = attrs["aircraft"][0]
     setup = """h=>{
         window.card=document.querySelector('airport-traffic-za');
@@ -942,10 +942,13 @@ def test_smart_follow(browser, width):
     }"""
     page.evaluate(setup, state)
     page.locator(".quota").click()
-    assert "Dashboard 0.13.0 · Integration 0.13.0" in page.locator(".budget").inner_text()
+    assert f"Dashboard {VERSION} · Integration {VERSION}" in page.locator(".budget").inner_text()
     page.locator("[data-action=follow]").click()
     panel = page.locator(".tracker")
     assert "Likely approach" in panel.inner_text()
+    assert "Tracking" in panel.inner_text()
+    assert "Next in" in panel.inner_text()
+    assert "One reading" in panel.inner_text()
     assert page.evaluate("card.zoom") == 2
     assert panel.locator("circle").count() == 2
     assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth")
@@ -973,6 +976,10 @@ def test_smart_follow(browser, width):
     assert "Final approach" in panel.inner_text()
     assert "2 reports" in panel.inner_text()
     assert panel.locator("circle").count() == 4
+    assert "↓ 27 kt" in panel.inner_text()
+    assert "140 – 167 kt" in panel.inner_text()
+    dot = panel.locator("circle").first.bounding_box()
+    assert abs(dot["width"] - dot["height"]) < 0.1
     assert page.locator('.vector circle[data-duration="30000"]').count() == 1
     assert "Prediction expires in" in panel.inner_text()
     assert page.evaluate("card.view") == [-4, -4]
@@ -981,8 +988,10 @@ def test_smart_follow(browser, width):
     page.clock.fast_forward(32000)
     assert not page.locator(".vector").count()
     assert "Prediction expired" in panel.inner_text()
+    page.evaluate("window.plot=card.shadowRoot.querySelector('.series')")
     page.clock.fast_forward(60000)
-    assert "Aging report" in panel.inner_text()
+    assert "Awaiting refresh" in panel.inner_text()
+    assert page.evaluate("plot.isConnected")
     attrs["aircraft"].pop(0)
     attrs["last_seen"] = [p.copy()]
     attrs["updated"] = "2026-12-16T12:41:44Z"
@@ -1004,6 +1013,7 @@ def test_smart_follow(browser, width):
     send()
     assert "Contact restored" in panel.inner_text()
     assert "Climbing" in panel.inner_text()
+    assert "↑" not in panel.inner_text()
     assert page.evaluate("card.follow") == p["id"]
     assert page.locator(".series.alt path").get_attribute("d").count("M") == 1
     sensor["state"] = "unavailable"
@@ -1012,6 +1022,129 @@ def test_smart_follow(browser, width):
     page.clock.fast_forward(901000)
     assert not panel.count()
     assert page.evaluate("sessionStorage.length") == 0
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("interval", [60, 210, 420])
+def test_follow_refresh_cadence(browser, interval):
+    page, errors = open_dashboard(browser, 1100)
+    state = snapshot()
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    attrs["radar_interval_seconds"] = interval
+    attrs["aircraft"][0].update(approach=None, movement="Airborne")
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',details:true});
+        card.hass=h;
+    }""",
+        state,
+    )
+    page.locator("[data-action=follow]").click()
+    for selector in (".tracker", ".extra", ".traffic.chosen"):
+        assert "Descending" in page.locator(selector).inner_text()
+    page.get_by_label("Fullscreen radar").click()
+    page.get_by_label("Exit fullscreen").wait_for()
+    page.clock.fast_forward((interval - 40) * 1000)
+    assert "Awaiting refresh" in page.locator(".scope-info").inner_text()
+    assert "Updating" in page.locator("[data-refresh]").text_content()
+    page.clock.fast_forward(16000)
+    assert "Delayed" in page.locator(".scope-info").inner_text()
+    page.get_by_label("Exit fullscreen").click()
+    assert "Radar refresh overdue" in page.locator(".tracker").inner_text()
+    page.clock.fast_forward(135000)
+    assert "Signal lost" in page.locator(".tracker").inner_text()
+    assert not errors
+    page.close()
+
+
+def test_dashboard_version_recovery(browser):
+    page, errors = open_dashboard(browser, 360)
+    state = snapshot()
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    setup = """h=>{
+        const card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne'});
+        card.hass=h;
+    }"""
+    attrs["integration_version"] = "different"
+    page.evaluate(setup, state)
+    page.locator("[data-action=follow]").click()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Reload dashboard").click()
+    attrs["integration_version"] = VERSION
+    page.evaluate(setup, state)
+    assert not page.locator(".version-notice").count()
+    assert "Tracking" in page.locator(".tracker").inner_text()
+    assert not errors
+    page.close()
+
+
+def test_missing_local_images(browser):
+    page, errors = open_dashboard(browser, 960)
+    failed = []
+
+    def unavailable(route):
+        failed.append(route.request.url)
+        route.fulfill(status=404, body="")
+
+    page.route("**/icon.png", unavailable)
+    page.route("**/terrain/*.webp", unavailable)
+    page.evaluate(
+        """h=>{
+        const card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne'});
+        card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator("header > svg.icon").wait_for(timeout=3000)
+    page.locator('.map [fill="#172e40"]').first.wait_for(state="attached", timeout=3000)
+    page.locator("[data-action=follow]").click()
+    assert page.locator(".map .locked").count() == 1
+    assert not page.locator(".map image, header img").count()
+    assert len(failed) <= 3
+    assert not errors
+    page.close()
+
+
+def test_follow_dashboard_scroll(browser):
+    """A dashboard can scroll inside a shadow root, independently of the board."""
+    page, errors = open_dashboard(browser, 1100)
+    state = snapshot()
+    page.evaluate(
+        """h=>{
+        const host = document.body.appendChild(document.createElement('div'));
+        window.scroller = host.attachShadow({mode:'open'}).appendChild(document.createElement('div'));
+        scroller.style.cssText='height:560px;overflow:auto';
+        window.card = scroller.appendChild(document.querySelector('airport-traffic-za'));
+        card.setConfig({entity:'sensor.cpt_airborne'});
+        card.hass = h;
+        window.shell = card.shadowRoot.querySelector('ha-card');
+        scroller.scrollTop = 250;
+    }""",
+        state,
+    )
+
+    def check_position():
+        assert page.evaluate("scroller.scrollTop") == 250
+        assert page.evaluate("shell === card.shadowRoot.querySelector('ha-card')")
+
+    check_position()
+    for selector in (
+        "[data-action=follow]",
+        "[data-zoom='2']",
+        "[data-action=auto]",
+        "[data-action=detail]",
+    ):
+        page.locator(selector).evaluate("el=>el.click()")
+        check_position()
+    page.clock.fast_forward(50000)
+    check_position()
+    state["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"][0]["altitude_ft"] = 2900
+    page.evaluate("h=>card.hass=h", state)
+    check_position()
     assert not errors
     page.close()
 

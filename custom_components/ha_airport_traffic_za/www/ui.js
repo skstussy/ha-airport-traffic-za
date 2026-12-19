@@ -1,5 +1,5 @@
 import { ageLabel, compass, countries, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
-import { aircraftIcon, approachLabel } from "./tracking.js";
+import { aircraftIcon, approachLabel, phase } from "./tracking.js";
 
 const esc = (value) =>
   String(value ?? "—").replace(
@@ -96,7 +96,7 @@ function profile(p, home, places) {
     ["Track", trackKnown(p.track) ? Math.round(p.track) % 360 + "° " + compass(p.track) : "Unknown"],
     ["Vertical speed", num(p.vertical_fpm, " ft/min")],
     ["Radar distance", esc(p.distance_km.toFixed(1)) + " km"],
-    ["Movement", esc(approachLabel[p.approach] || p.movement || (p.ground ? "On ground" : "Airborne"))],
+    ["Movement", esc(phase(p))],
     ["Position time", clock(p.observed, true) + " · " + positionAge(p)],
   ];
   if (bearing) metrics.push(["From home", bearing]);
@@ -131,14 +131,14 @@ export function details(p, open, home, places) {
   </section>`;
 }
 
-export function scopeInfo(p) {
+export function scopeInfo(p, follow = "") {
   if (!p) return "";
   const name = modelName(p.aircraft_type) || p.aircraft_type || "Unknown type";
   const route = p.origin && p.destination ? " · " + p.origin + " → " + p.destination : "";
   const status = p.historical ? "Last seen" : p.uncertain ? "Uncertain" : p.ground ? "Ground" :
     [num(p.altitude_ft, " ft"), num(p.speed_kt, " kt"), trackKnown(p.track) ? compass(p.track) : "Track unknown"].join(" · ");
   return `<div class="scope-info"><b>${esc(displayName(p))}</b> ${esc(name + route)}
-    <small>${status} · ${positionAge(p)}</small></div>`;
+    <small>${follow}${status} · ${positionAge(p)}</small></div>`;
 }
 
 export function lastPosition(p, selectable = true) {
@@ -160,7 +160,7 @@ export function trafficRow(p, current) {
     <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track, 21, p.aircraft_type)}</span>
     <div><b>${esc(displayName(p))}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small></div>
     <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
-    <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(approachLabel[p.approach] || p.movement || (p.ground ? "On ground" : climb > 125 ? "Climbing" : climb < -125 ? "Descending" : "Airborne"))}</small></div>
+    <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(phase(p))}</small></div>
   </button>`;
 }
 

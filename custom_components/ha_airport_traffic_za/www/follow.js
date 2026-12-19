@@ -1,7 +1,7 @@
 // Follow is local to this tab. Save only the selected aircraft's sampled
 // offsets and readings, never HA state, credentials or the home coordinates.
 import { ageLabel, displayName, trackKnown } from "./aircraft.js";
-import { approachLabel } from "./tracking.js";
+import { phase, refreshStatus } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
 
 const limit = 120;
@@ -115,23 +115,13 @@ export function updateFollow(card) {
   card.follow = card.lost ? null : s.id;
   card.selected = s.id;
   card.view = card.lost ? [last.x, last.y] : [p.east_km, p.north_km];
-  card.followDeadline = card.lost ? last.time + timeout(card) :
-    now < last.time + 90000 ? last.time + 90000 : overdue;
+  card.followDeadline = card.lost ? last.time + timeout(card) : overdue;
 }
 
 export function followTrail(s) {
   return s.points.map(p => [p.x, p.y, p.gap, p.uncertain]);
 }
 
-function phase(p) {
-  if (p.uncertain) return "Uncertain";
-  if (p.ground) return p.movement || "On ground";
-  if (p.approach) return approachLabel[p.approach];
-  if (p.vertical_fpm > 125) return "Climbing";
-  if (p.vertical_fpm < -125) return "Descending";
-  if (Number.isFinite(p.vertical_fpm)) return p.altitude_ft >= 18000 ? "Likely cruise" : "Level flight";
-  return p.movement || "Airborne";
-}
 
 export function projectionSeconds(points) {
   const last = points.at(-1), prev = points.at(-2);
@@ -142,50 +132,91 @@ export function projectionSeconds(points) {
 }
 
 function chart(points, key, label, unit) {
-  const first = points[0].time, span = points.at(-1).time - first;
-  const values = points.filter(p => !p.uncertain && Number.isFinite(p[key])).map(p => p[key]);
+  const last = points.at(-1), prior = points.at(-2);
+  const first = points[0].time, span = last.time - first;
+  const usable = p => p && !p.uncertain && Number.isFinite(p[key]);
+  const values = points.filter(usable).map(p => p[key]);
   const min = Math.min(...values), max = Math.max(...values);
-  const value = points.at(-1).uncertain ? null : points.at(-1)[key];
+  const change = usable(last) && usable(prior) && !last.gap ?
+    Math.round(last[key]) - Math.round(prior[key]) : null;
+  const reading = change === null ? num(usable(last) ? last[key] : null, unit) :
+    change === 0 ? "Steady" : (change > 0 ? "↑ " : "↓ ") + num(Math.abs(change), unit);
+  const range = !values.length ? "No readings" : min === max ? num(min, unit) :
+    num(min) + " – " + num(max, unit);
   let previous, lines = "", dots = "";
   for (const p of points) {
-    if (p.uncertain || !Number.isFinite(p[key])) {
+    if (!usable(p)) {
       previous = null;
       continue;
     }
-    const x = 4 + 192 * (p.time - first) / (span || 1);
+    const x = span ? 7 + 186 * (p.time - first) / span : 100;
     const y = max === min ? 20 : 35 - 30 * (p[key] - min) / (max - min);
     if (previous && !p.gap) lines += `M${previous}L${x},${y}`;
-    dots += `<circle cx="${x}" cy="${y}" r="2.5"><title>${clock(p.time,true)} · ${num(p[key],unit)}</title></circle>`;
+    // Draw the dots outside the stretched line viewport so they stay round.
+    dots += `<circle cx="${x / 2}%" cy="${y * 2.5}%" r="${p === last ? 3.5 : 2.5}"><title>${clock(p.time,true)} · ${num(p[key],unit)}</title></circle>`;
     previous = [x, y];
   }
-  const summary = values.length ? num(min,unit) + " to " + num(max,unit) : "No readings";
-  return `<div class="series ${key}"><small>${label}</small><b>${num(value,unit)}</b>
-    <svg role="img" aria-label="${label} · ${summary}" viewBox="0 0 200 40" preserveAspectRatio="none">
-      <path stroke="currentColor" fill="none" stroke-width="2" d="${lines}"/>
-      <g fill="currentColor">${dots}</g></svg></div>`;
+  const hint = change === null ? "Latest reading" : "Change since previous report";
+  return `<div class="series ${key}"><small>${label}</small>
+    <b title="${hint}">${reading}</b>
+    <svg role="img" aria-label="${label} · ${range} · ${hint} · ${reading}">
+      <svg viewBox="0 0 200 40" preserveAspectRatio="none">
+        <path stroke="currentColor" fill="none" stroke-width="2" vector-effect="non-scaling-stroke" d="${lines}"/>
+      </svg>
+      <g fill="currentColor">${dots}</g></svg>
+    <small>${values.length > 1 ? range : values.length ? "One reading" : "No readings"}</small></div>`;
+}
+
+// The feed's next poll is timed from the radar snapshot. Aircraft observation
+// times may be older, including when a provider repeats the same position.
+function signal(card) {
+  const last = card.session.points.at(-1);
+  if (card.lost) return ["lost", "Signal lost", "Waiting until " + clock(card.followDeadline,true) + " SAST"];
+  const now = Date.now(), period = interval(card);
+  const { next, delayed } = refreshStatus(card.data.updated, period / 1000, now);
+  const age = now - last.time;
+  if (delayed || Date.parse(card.data.updated) - last.time > period + 15000)
+    return ["amber", "Delayed", delayed ? "Radar refresh overdue" : next];
+  if (last.uncertain) return ["amber", "Low confidence", next];
+  if (age >= Math.min(90000, period)) return ["awaiting", "Awaiting refresh", next];
+  return ["mint", last.gap ? "Contact restored" : "Tracking", next];
+}
+
+export function signalLabel(card) {
+  const [tone, status] = signal(card);
+  return `<span data-signal class="${tone}" role="status">${status}</span>`;
+}
+
+export function tickFollow(card) {
+  if (!card.session) return;
+  const [tone, status, next] = signal(card);
+  for (const label of card.shadowRoot.querySelectorAll("[data-signal]")) {
+    if (label.textContent !== status) {
+      label.className = tone;
+      label.textContent = status;
+    }
+  }
+  const refresh = card.shadowRoot.querySelector("[data-refresh]");
+  if (refresh && refresh.textContent !== next) refresh.textContent = next;
 }
 
 export function followPanel(card, p) {
   const s = card.session;
   if (!s) return "";
   const points = s.points, last = points.at(-1);
-  const aging = Date.now() >= last.time + 90000;
-  const status = card.lost ? "Signal lost" :
-    p.uncertain ? "Low confidence" : aging ? "Aging report" :
-    points.length === 1 ? "First report" : last.gap ? "Contact restored" : "Tracking";
-  const note = card.lost ? "Waiting until " + clock(card.followDeadline,true) :
-    p.uncertain ? "Uncertain reading omitted" : points.length === 1 ?
-    "Waiting for next report" : "Observed readings";
+  const note = last.uncertain ? "Uncertain reading omitted" :
+    points.length === 1 ? "Waiting for next report" : last.gap ? "Gap in coverage" : "Change since last report";
   const prediction = !card.lost && card.options.vectors && !p.ground &&
     p.speed_kt <= 750 && projectionSeconds(points);
   const end = last.time + prediction * 1000;
   return `<section class="tracker" aria-label="Aircraft tracking">
     <div class="track-row">
-      <b>${esc(s.name)} <span class="${card.lost || p.uncertain || aging ? "amber" : "mint"}">${status}</span></b>
+      <b>${esc(s.name)} ${signalLabel(card)}</b>
       <button data-action="auto" aria-pressed="${s.auto === true}" ${card.lost ? "disabled" : ""}>Auto zoom</button>
       <button data-action="stop-follow">Stop</button>
     </div>
-    <small>${card.lost ? "Last seen" : esc(phase(p))} · <span data-age="${last.time}">${ageLabel(last.time)}</span> · ${points.length} report${points.length === 1 ? "" : "s"}</small>
+    <div class="track-meta"><small>${card.lost ? "Last seen" : esc(phase(p))} · <span data-age="${last.time}">${ageLabel(last.time)}</span> · ${points.length} report${points.length === 1 ? "" : "s"}</small>
+      <small data-refresh>${signal(card)[2]}</small></div>
     <div class="series-grid">${chart(points,"alt","Altitude"," ft")}${chart(points,"speed","Ground speed"," kt")}</div>
     <small>${points.length > 1 ? clock(points[0].time,true) + " – " : ""}${clock(last.time,true)} SAST · ${note}</small>
     ${prediction ? `<small data-projection-end="${end}">${predictionNote(end)}</small>` : ""}

@@ -36,15 +36,31 @@ export const approachLabel = {
   possible: "Possible approach", likely: "Likely approach", final: "Final approach",
 };
 
-export function radarAge(updated, interval, now = Date.now()) {
+export function phase(p) {
+  if (p.uncertain) return "Uncertain";
+  if (p.ground) return p.movement || "On ground";
+  if (approachLabel[p.approach]) return approachLabel[p.approach];
+  if (p.vertical_fpm > 125) return "Climbing";
+  if (p.vertical_fpm < -125) return "Descending";
+  if (Number.isFinite(p.vertical_fpm)) return p.altitude_ft >= 18000 ? "Likely cruise" : "Level flight";
+  return p.movement || "Airborne";
+}
+
+const duration = (seconds) => seconds < 60 ? seconds + "s" :
+  Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
+
+export function refreshStatus(updated, interval, now = Date.now()) {
   const age = Math.max(0, Math.floor((now - Date.parse(updated)) / 1000));
-  if (!Number.isFinite(age)) return "";
-  const duration = (seconds) => seconds < 60 ? seconds + "s" :
-    Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
+  if (!Number.isFinite(age)) return { age: "", next: "" };
   const left = interval - age;
-  const next = !interval ? "" : left > 0 ? " · Next in " + duration(left) :
-    left >= -15 ? " · Updating…" : " · Overdue";
-  return duration(age) + " ago" + next;
+  const next = !interval ? "" : left > 0 ? "Next in " + duration(left) :
+    left >= -15 ? "Updating…" : "Overdue";
+  return { age: duration(age) + " ago", next, delayed: left < -15 };
+}
+
+export function radarAge(updated, interval, now) {
+  const { age, next } = refreshStatus(updated, interval, now);
+  return next ? age + " · " + next : age;
 }
 
 const normal = (v) => String(v ?? "").toLowerCase().replace(/[\s-]/g, "");

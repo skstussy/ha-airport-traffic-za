@@ -2,7 +2,7 @@
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets } from "./scope.js";
 import { fullscreen, navigation, resetView } from "./navigation.js";
-import { followPanel, followTrail, predictionNote, projectionSeconds, setZoom, startFollow, stopFollow, updateFollow } from "./follow.js";
+import { followPanel, followTrail, predictionNote, projectionSeconds, setZoom, signalLabel, tickFollow, startFollow, stopFollow, updateFollow } from "./follow.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
 import {
   esc,
@@ -26,6 +26,16 @@ import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
+
+// Lovelace can scroll inside a slotted panel several shadow roots up.
+function scrollPositions(card) {
+  const positions = new Map();
+  for (let el = card; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
+    if (el.scrollTop) positions.set(el, el.scrollTop);
+  }
+  return positions;
+}
+
 class AirportTrafficZA extends HTMLElement {
   static getConfigElement() {
     return document.createElement("airport-traffic-za-editor");
@@ -37,6 +47,18 @@ class AirportTrafficZA extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
+    this.shell = this.shadowRoot.querySelector("ha-card");
+    this.shadowRoot.addEventListener("error", ({ target }) => {
+      if (target.matches("header img")) {
+        this.missingIcon = true;
+        target.outerHTML = icon("radar", 42);
+      } else if (target.matches(".map image") && !this.missingTerrain) {
+        this.missingTerrain = true;
+        this.mapKey = null;
+        this.render();
+      } else if (target.matches("img")) target.hidden = true;
+    }, true);
     navigation(this);
     this.shadowRoot.addEventListener("change", ({ target }) => {
       if (target.matches(".category")) {
@@ -76,6 +98,10 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action;
+        if (action === "reload") {
+          window.location.reload();
+          return;
+        }
         if (action === "clear-search") this.query = "";
         else if (action === "reset") resetView(this);
         else if (action === "fullscreen") {
@@ -166,6 +192,7 @@ class AirportTrafficZA extends HTMLElement {
   tick() {
     const now = Date.now();
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
+    tickFollow(this);
     for (const label of this.shadowRoot.querySelectorAll("[data-age]"))
       label.textContent = ageLabel(Number(label.dataset.age), now);
     for (const dot of this.shadowRoot.querySelectorAll(".vector circle")) {
@@ -227,12 +254,12 @@ class AirportTrafficZA extends HTMLElement {
       ? radar.attributes.airport_icao
       : this.data?.airport_icao;
     if (!icao) {
-      this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card>${empty(
+      this.shell.innerHTML = empty(
         this.config.entity ? "Airport unavailable" : "Choose an airport",
         this.config.entity
           ? "Check the Airborne sensor or select another airport in the card settings."
           : "Choose a configured airport in the card settings. If the list is empty, wait for Home Assistant to finish loading or check Devices & services.",
-      )}</ha-card>`;
+      );
       return;
     }
     const count = Object.keys(hass.states).length;
@@ -405,6 +432,8 @@ class AirportTrafficZA extends HTMLElement {
       ? d.acsa
       : null;
     const scroll = root.querySelector(".list")?.scrollTop || 0;
+    const layerScroll = root.querySelector(".layers")?.scrollTop || 0;
+    const positions = scrollPositions(this);
     const focus = root.activeElement;
     updateFollow(this);
     const range = d.radius_km / this.zoom,
@@ -451,7 +480,8 @@ class AirportTrafficZA extends HTMLElement {
     const mapKey = [d.centre, d.airport_icao, range, this.view, home,
       this.options.runways, this.options.extensions].join(":");
     if (this.online && this.mapKey !== mapKey) {
-      this.base = basemap(d, scale, this.options, this.view, home);
+      const options = this.missingTerrain ? {...this.options, terrain: false} : this.options;
+      this.base = basemap(d, scale, options, this.view, home);
       this.mapKey = mapKey;
     }
     const wide = this.matches(":fullscreen") || this.hasAttribute("wide-map");
@@ -518,7 +548,7 @@ class AirportTrafficZA extends HTMLElement {
        <g class="world">${this.base.svg}
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
        ${markers}</g></svg>
-       ${wide ? this.lost ? `<div class="scope-info amber">${esc(this.session.name)} · Waiting for contact</div>` : scopeInfo(selected) : ""}
+       ${wide ? this.lost ? `<div class="scope-info">${esc(this.session.name)} · ${signalLabel(this)}</div>` : scopeInfo(selected, this.follow ? signalLabel(this) + " · " : "") : ""}
        ${markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${+range.toFixed(1)} km</div>
        <div class="maptools">
@@ -577,9 +607,9 @@ class AirportTrafficZA extends HTMLElement {
     const tabCount = traffic
       ? this.category === "history" ? history.length : planes.length
       : boardRows?.length;
-    const markup = `<style>${styles}</style><ha-card>
+    const markup = `
       <header>
-        <img alt="" width="50" height="50" src="${mark}">
+        ${this.missingIcon ? icon("radar", 42) : `<img alt="" width="50" height="50" src="${mark}">`}
         <div class="name"><div class="location">${flag} ${esc(d.iata || "ZA")} <i></i> ${esc(this.icao)}</div><strong>${esc(this.options.title || d.airport || this.icao)}</strong></div>
         <button class="watch-list" aria-label="My flight alerts" title="My flight alerts" data-watch="">${icon("bell", 18)}</button>
         <div class="time">
@@ -587,9 +617,12 @@ class AirportTrafficZA extends HTMLElement {
           <span>${this.online ? clock(d.updated, true) + " SAST" : limited ? clock(until) + " SAST" : "Retrying"}</span>
         </div>
       </header>
-      ${status.integration_version && status.integration_version !== cardVersion ?
-        '<div class="budget amber">Dashboard version differs from the integration. Reload this page.</div>' : ""}
       ${this.online ? `<div class="freshness">${radarAge(d.updated, d.radar_interval_seconds)}</div>` : ""}
+      ${status.integration_version && status.integration_version !== cardVersion ?
+        `<div class="version-notice" role="status">
+          <span>Dashboard ${esc(cardVersion)} · Integration ${esc(status.integration_version)}<small>Reload to use the installed version.</small></span>
+          <button data-action="reload">Reload dashboard</button>
+        </div>` : ""}
       ${this.quotaBar(status, limited)}
       ${
         this.options.stats
@@ -654,22 +687,27 @@ class AirportTrafficZA extends HTMLElement {
       <footer>
         ${this.options.links ? `<div class="links">${acsa ? link(acsa, "ACSA flights") : ""}${fr24 ? link("https://www.flightradar24.com/data/airports/" + fr24, "Delay index") : ""}${link("https://www.flightaware.com/live/airport/" + encodeURIComponent(this.icao), "FlightAware")}</div>` : ""}
         <small class="credit">${esc(d.attribution || "Radar offline")} · NOAA AWC · Natural Earth · USGS / NOAA${d.truncated ? " · Partial coverage" : ""}</small>
-      </footer>
-    </ha-card>`;
+      </footer>`;
+    const template = document.createElement("template");
+    template.innerHTML = markup;
     // Keep the input, caret and mobile keyboard intact while typing.
     if (searching) {
-      const next = document.createElement("template");
-      next.innerHTML = markup;
       for (const selector of [".chart", "nav", ".list", ".search button"])
-        root.querySelector(selector).replaceWith(next.content.querySelector(selector));
-      this.previousTab = this.tab + this.mode + this.filter + this.query;
-      return;
+        root.querySelector(selector).replaceWith(template.content.querySelector(selector));
+    } else {
+      // Keep the styled HA shell connected throughout the update.
+      this.shell.replaceChildren(template.content);
     }
-    root.innerHTML = markup;
+    for (const [el, top] of positions) {
+      if (el.scrollTop !== top) el.scrollTop = top;
+    }
+    const layers = root.querySelector(".layers");
+    if (layers && layerScroll) layers.scrollTop = layerScroll;
     const list = root.querySelector(".list");
     const section = this.tab + this.mode + this.filter + this.query;
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
+    if (searching || focus?.isConnected) return;
     if (focus?.matches(".search input")) {
       const input = root.querySelector(".search input");
       input.focus({ preventScroll: true });

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.13.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.13.1** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -109,13 +109,17 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 1. Select a live aircraft on the radar or in the list and tap **Follow**. The card clears the search and filters so a change of flight phase won't hide the aircraft.
 2. The radar stays centred on reported positions. **Auto zoom** uses speed, altitude and approach distance. The wheel and zoom buttons switch to manual zoom. Tap **Auto zoom** to resume it.
-3. Read the flight phase and report age below the radar. **Aging report** appears after 90 seconds, which is normal between 210-second polls. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available. These phases are estimates.
-4. The altitude and ground speed graphs use observation times in SAST. They omit uncertain readings and break across missed reports. Hover over a point for its value. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
+3. Read the estimated flight phase, report age and next scheduled poll below the radar. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available. Fullscreen keeps the signal status visible.
+4. Read altitude in feet and ground speed in knots. The first report shows the reading. Arrows show changes between consecutive usable reports. The range below each graph covers its visible readings. Hover over a point for its value and SAST time. Uncertain readings are omitted and lines break across missed reports. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
 5. Tap **Stop**, **Following** or the zoom multiplier to finish. Panning, selecting a different aircraft, filtering or typing a new search also ends Follow. Use **Watch** separately for Home Assistant notifications.
+
+**Tracking** changes to blue **Awaiting refresh** after 90 seconds or one polling interval, whichever is shorter. This is normal on the 210-second free schedule. The countdown uses the radar refresh time, so it can differ from the aircraft’s position age. Amber **Delayed** means the radar is more than 15 seconds overdue or the latest snapshot contains a position more than one interval plus 15 seconds old. **Low confidence** flags an uncertain reading.
 
 **Signal lost** means the radar no longer has a usable report. The card waits for a newer position with the same aircraft ID and refuses a conflicting registration. The deadline is 15 minutes after the last position, or two polling intervals plus 150 seconds if longer. Signal loss cannot confirm a landing. Tracking is limited to the configured radar and its available reports.
 
 The tab keeps up to 120 reports for one followed aircraft per user and airport sensor. Browser session storage lets a reload resume Follow. If storage is blocked, tracking works in memory. Closing the tab ends collection. No background requests, new credentials or settings are required. Expand **Free radar quota** to check the dashboard and integration versions after an update.
+
+If the dashboard and integration versions differ, select **Reload dashboard** after the Home Assistant restart. A missing airport icon or terrain image falls back to an inline radar symbol or the bundled vector map until you reload. If Home Assistant displays a page loading error before the card appears, reload the page and check the Home Assistant logs if it recurs.
 
 ### Optional radar layers
 

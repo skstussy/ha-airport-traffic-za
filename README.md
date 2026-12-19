@@ -20,7 +20,13 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.13.0
+## What’s new in 0.13.1
+
+**Keep your place on the dashboard.** Follow, zoom and radar updates preserve the surrounding page’s scroll position. If the terrain image fails to load, the radar switches to the local vector map. A version mismatch gives you a **Reload dashboard** button.
+
+**Know when to expect another report.** Follow shows a countdown to the next scheduled radar poll. Blue **Awaiting refresh** is normal between polls. Amber **Delayed** indicates an overdue update or a repeated old position. Red **Signal lost** means the card is waiting to regain contact. You can also see the status in fullscreen.
+
+**Read changes at a glance.** The navy and mint dashboard has clearer controls, consistent movement labels and altitude and speed graphs with ranges and changes since the previous observation. The free feed uses the same request budget.
 
 **Smart Aircraft Follow** keeps one aircraft centred and adjusts the zoom as it approaches the airport. Select an aircraft and tap **Follow** to see its flight phase, report age and altitude and ground speed graphs. Use **Auto zoom** to switch back after zooming manually.
 
