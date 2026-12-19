@@ -30,7 +30,7 @@ import { airportPicker, awayBar, chooseAirport, previewMessage, refreshPreview }
 import { toolbar, openLibrary } from "./library.js";
 import { sockLocation, weatherAge, loadWeather, saveWeather, weatherPreset, openWeather, station, stationBadge, weatherDetails, weatherLayers } from "./weather.js";
 import { drawRain, rainControls, tickRain } from "./rain.js";
-import { current as modelFrame, forecastPanel } from "./forecast.js";
+import { current as modelFrame, forecastPanel, windFrame, modelEnabled } from "./forecast.js";
 import { drawField, stopWind } from "./wind.js";
 import { modelAction, syncModel, tickModel, modelLegend, modelMap, refreshModel } from "./model.js";
 const mark = new URL("icon.png", import.meta.url).href;
@@ -124,6 +124,14 @@ class AirportTrafficZA extends HTMLElement {
         this.render();
         return;
       }
+      if (target.matches("[data-wind-level]")) {
+        this.windLevel=target.value;
+        this.options.modelWind=true;
+        if (this.rememberWeather) saveWeather(this);
+        this.render();
+        this.shadowRoot.querySelector("[data-wind-level]")?.focus({preventScroll:true});
+        return;
+      }
       if (target.matches("[data-density]")) {
         this.density=Number(target.value);
         if (this.rememberWeather) saveWeather(this);
@@ -213,6 +221,25 @@ class AirportTrafficZA extends HTMLElement {
         if (action === "weather-info") {
           openWeather(this);
           return;
+        }
+        if (action==="show-layers") {
+          this.layers=true;
+          this.render();
+          const menu=this.shadowRoot.querySelector(".layers");
+          menu?.scrollIntoView({block:"center"});
+          menu?.querySelector("button")?.focus({preventScroll:true});
+          return;
+        }
+        if (action==="forecast-span") {
+          this.horizon=this.horizon===12?6:12;
+          if (this.horizon===6 && this.modelHour>6)
+            modelAction(this,"model-hour",{dataset:{hour:modelFrame(this,6)?6:0}});
+        }
+        if (action==="forecast-pick" && this.online) {
+          if (!modelEnabled(this)) this.options.modelWind=true;
+          this.modelOpen=true;
+          modelAction(this,"model-hour",{dataset:{hour:el.dataset.offset}});
+          this.reveal=".model-hours";
         }
         if (action==="forecast-panel") {
           this.forecastOpen=!this.forecastOpen;
@@ -674,7 +701,10 @@ class AirportTrafficZA extends HTMLElement {
       ? d.acsa
       : null;
     const scroll = root.querySelector(".list")?.scrollTop || 0;
-    const outlookScroll = root.querySelector(".outlook-strip")?.scrollLeft || 0;
+    const previousStrip=root.querySelector(".outlook-strip");
+    const outlookScroll=previousStrip?.scrollLeft || 0;
+    const oldOffset=previousStrip?.querySelector('[aria-pressed=true]')?.dataset.offset;
+    const hudScroll=root.querySelector(".wx-hud")?.scrollTop || 0;
     const layerScroll = root.querySelector(".layers")?.scrollTop || 0;
     const positions = scrollPositions(this);
     const focus = root.activeElement;
@@ -730,6 +760,7 @@ class AirportTrafficZA extends HTMLElement {
       this.mapKey = mapKey;
     }
     const wide = this.matches(":fullscreen") || this.hasAttribute("wide-map");
+    const fieldFrame=windFrame(this,modelFrame(this));
     const outlook=forecastPanel(this);
     const routes = current && !current.historical ? [
         ...(this.timing?.arrivals || []),
@@ -795,7 +826,7 @@ class AirportTrafficZA extends HTMLElement {
     const scope = this.online || frame
       ? `<div class="plot"><svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
        <g class="world">${this.base.svg}
-       ${modelMap(this,scale)}
+       ${modelMap(this,scale,fieldFrame)}
        ${this.options.weather && this.options.rain && !this.browsingWeather ? `<foreignObject x="0" y="0" width="600" height="500" pointer-events="none"><canvas class="rain-canvas" width="600" height="500" style="opacity:${this.opacity/100}"></canvas></foreignObject>` : ""}
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
        ${station(this)}
@@ -831,7 +862,7 @@ class AirportTrafficZA extends HTMLElement {
        ${frame ? "" :
          this.lost ? '<button class="clear" data-action="stop-follow">Stop following</button>' :
          current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="${this.follow ? "Stop following" : "Follow"} ${esc(displayName(current))}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
-       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this)}${wide?outlook:""}</div>`
+       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this,fieldFrame)}${wide?outlook:""}</div>`
       : empty(radarMessage, radarDetail, "warning") +
         (wide ? '<button class="clear" data-action="fullscreen">Exit fullscreen</button>' : "");
     const boardRows = (live ? this.movements : b)?.[this.tab]?.filter(find);
@@ -957,8 +988,18 @@ class AirportTrafficZA extends HTMLElement {
       this.shell.replaceChildren(template.content);
     }
     const strip=root.querySelector(".outlook-strip");
-    if (strip && outlookScroll) strip.scrollLeft=outlookScroll;
-    if (!wide && frame) {
+    if (strip) {
+      strip.scrollLeft=outlookScroll;
+      const selected=strip.querySelector('[aria-pressed=true]');
+      if (selected && (oldOffset!==selected.dataset.offset || this.reveal)) {
+        const box=selected.getBoundingClientRect(), viewport=strip.getBoundingClientRect();
+        if (box.left<viewport.left || box.right>viewport.right)
+          strip.scrollLeft+=box.left-viewport.left+(box.width-viewport.width)/2;
+      }
+    }
+    const panel=root.querySelector(".wx-hud");
+    if (panel && wide) panel.scrollTop=hudScroll;
+    if (!wide && (frame || this.modelOpen)) {
       const hud=root.querySelector(".wx-hud");
       const hudHeight=hud && getComputedStyle(hud).position==="static"?hud.offsetHeight:0;
       const controls=root.querySelector(".chart>.timeline")?.offsetHeight || 0;
@@ -974,9 +1015,17 @@ class AirportTrafficZA extends HTMLElement {
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
     drawRain(this, scale);
-    drawField(this,modelFrame(this),scale);
+    drawField(this,fieldFrame,scale);
     refreshModel(this);
     animateReplay(this, scale);
+    if (wide && this.reveal && panel) {
+      const target=root.querySelector(this.reveal);
+      if (target) {
+        const box=target.getBoundingClientRect(),port=panel.getBoundingClientRect();
+        if (box.top<port.top || this.reveal===".outlook") panel.scrollTop+=box.top-port.top;
+        else if (box.bottom>port.bottom) panel.scrollTop+=box.bottom-port.bottom;
+      }
+    }
     if (this.reveal && !wide && (this.reveal===".outlook" ? this.model?.frames : root.querySelector(this.reveal))) {
       const panel=root.querySelector(this.reveal===".outlook"?".outlook":".wx-hud");
       panel?.scrollIntoView({block:"nearest"});

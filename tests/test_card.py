@@ -389,7 +389,24 @@ def test_favourites_history_and_instruments(browser, width):
     }""")
     assert field.input_value() == "ZSTST"
     assert "NEW123" in page.locator(".record").inner_text()
-    page.locator(".record").click()
+    field.fill("")
+    page.locator(".record").focus()
+    page.evaluate("""()=>{
+        window.firstRow=card.shadowRoot.querySelector(".record");
+        const ws=card._hass.callWS;
+        card._hass.callWS=async m=>{
+          const result=await ws(m);
+          if(result.tracks) result.tracks.unshift({...result.tracks[0],key:'new',name:'OTHER'});
+          return result;
+        };
+        card.shadowRoot.querySelector(".library-dialog").dispatchEvent(new Event("reports"));
+        card._hass.callWS=ws;
+    }""")
+    page.locator('[data-record="new"]').wait_for()
+    assert page.evaluate(
+        "firstRow===card.shadowRoot.activeElement && !firstRow.previousElementSibling"
+    )
+    page.locator(".record").first.click()
     page.locator(".archive-label").wait_for()
     assert page.evaluate("card.session.archived && card.session.id==='gone'")
     assert page.evaluate("card.view") == [3, 0]
@@ -419,14 +436,24 @@ def test_favourites_history_and_instruments(browser, width):
     assert page.locator(".trail").count() == 1
     assert "5.0 km" in page.locator(".progress").inner_text()
     page.get_by_label("Fullscreen radar").click()
-    page.get_by_text("Show instruments").click()
+    page.locator(".compact-follow [data-action=overview]").click()
+    assert page.locator(".flight-path").count() == 1
+    for expanded in (False, True):
+        if expanded:
+            page.get_by_text("Show instruments").click()
+        assert page.evaluate("""()=>{
+          const box=s=>card.shadowRoot.querySelector(s).getBoundingClientRect();
+          const panel=box(".compact-follow"),map=box(".map");
+          return map.height>100 && (map.right<=panel.left+1 || map.bottom<=panel.top+1) &&
+            panel.bottom<=innerHeight && panel.right<=innerWidth;
+        }""")
     assert page.locator(".instrument-body .series").count() == 2
     assert page.locator(".instrument-body .progress").is_visible()
     page.get_by_text("Hide instruments").click()
     page.get_by_label("Exit fullscreen").click()
     page.locator("[data-action=live-follow]").click()
     assert page.evaluate("card.session.id==='ZS-SZF' && !card.replay")
-    assert page.evaluate("requests.length") == 4
+    assert page.evaluate("requests.length") == 5
     page.evaluate("track.points=track.points.slice(0,1)")
     page.locator("[data-action=flight-history]").click()
     page.locator(".record").click()
@@ -814,6 +841,123 @@ def test_forecast_and_particle_layers(browser, width):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.evaluate("card.remove()")
     assert page.evaluate("card.windFrame===null")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_interactive_forecast_and_auto_winds(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 760})
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.grids=0;
+        const hour=Math.floor(Date.now()/3600000)*3600;
+        h.callWS=async m=>{
+          if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+          grids++;
+          return {retry:1800,spacing:24,frames:Array.from({length:13},(_,i)=>({
+            time:hour+i*3600,cells:Array.from({length:25},(_,j)=>[
+              0,42,12,30,{temp:24-i,prob:10*i%100,day:i<5?1:0,gust:35,code:1,vis:4000,
+              z850:1500,dir850:38,speed850:28,z700:3048,dir700:218,speed700:40,
+              elevation:i===4?1700:40}
+            ])
+          })).filter((f,i)=>i!==9)};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator(".outlook-button").click()
+    assert page.locator(".trends svg").count() == 3
+    assert "Sunset between 18:00 and 19:00" in page.locator(".day-change").inner_text()
+    page.locator("[data-action=forecast-span]").click()
+    assert page.locator(".outlook-hour").count() == 13
+    assert page.locator("[data-offset='9']").is_disabled()
+    page.locator("[data-offset='12']").click()
+    assert "02:00 SAST tomorrow" in page.locator(".model-legend").inner_text()
+    assert page.locator("[data-hour='12']").get_attribute("aria-pressed") == "true"
+    page.locator("[data-hour='0']").click()
+    assert page.locator(".outlook-strip").evaluate("s=>s.scrollLeft<2")
+    page.locator("[data-hour='11']").click()
+    assert page.locator(".outlook-strip").evaluate("""s=>{
+      const r=s.querySelector('[aria-pressed=true]').getBoundingClientRect(),p=s.getBoundingClientRect();
+      return r.left>=p.left-1 && r.right<=p.right+1 && s.scrollLeft>0;
+    }""")
+    page.locator("[data-action=forecast-span]").click()
+    assert page.evaluate("card.modelHour===6 && card.horizon===6")
+    page.locator("[data-hour='0']").click()
+    page.locator("[data-action=show-layers]").click()
+    menu = page.locator(".layers")
+    assert 0 <= menu.bounding_box()["y"] < 760
+    select = page.locator("[data-wind-level]")
+    select.select_option("700")
+    assert (
+        page.locator(".flow")
+        .first.evaluate("p=>p.parentNode.getAttribute('transform')")
+        .startswith("rotate(398)")
+    )
+    select.select_option("850")
+    page.locator("[data-layer=modelRisk]").check()
+    assert page.locator(".model-risk").count() > 0
+    assert page.evaluate("""()=> {
+      const map=card.shadowRoot;
+      const boxes=[...map.querySelectorAll('.target .tag rect')].map(t=>t.getBoundingClientRect());
+      return boxes.length>0 && [...map.querySelectorAll('.model-risk rect')].every(r=>{
+        const a=r.getBoundingClientRect();
+        return boxes.every(b=>a.left>=b.right||a.right<=b.left||a.top>=b.bottom||a.bottom<=b.top);
+      });
+    }""")
+    layers = page.get_by_label("Radar layers and colour key")
+    layers.click()
+    page.locator("[data-hour='4']").click()
+    assert not page.locator(".flow").count()
+    assert "unavailable" in page.locator(".wind-altitude").inner_text()
+    page.locator("[data-action=model-cell]").click()
+    assert "850 hPa · unavailable" in page.locator(".model-detail").inner_text()
+    page.locator("[data-hour='0']").click()
+    assert "850 hPa · ~4921 ft MSL" in page.locator(".model-detail").inner_text()
+    page.locator("[data-action=model-cell]").click()
+    page.get_by_label("Fullscreen radar").click()
+    page.locator("[data-hour='6']").click()
+    assert page.locator(".outlook-strip").evaluate("""s=>{
+      const r=s.querySelector('[aria-pressed=true]').getBoundingClientRect(),p=s.getBoundingClientRect();
+      return r.left>=p.left-1 && r.right<=p.right+1 && s.scrollLeft>0;
+    }""")
+    page.locator("[data-offset='0']").click()
+    assert page.evaluate("card.modelHour===0")
+    page.get_by_label("Exit fullscreen").click()
+    layers.click()
+    page.locator("[data-layer=particles]").check()
+    select.select_option("auto")
+    page.locator("[data-remember]").check()
+    layers.click()
+    assert "Auto · Surface" in page.locator(".wind-altitude").inner_text()
+    page.locator("[data-action=model-toggle]").click()
+    page.locator(".outlook-button").click()
+    page.locator("[data-action=follow]").click()
+    assert "Auto · 850 hPa" in page.locator(".wind-altitude").inner_text()
+    assert page.locator(".wind-particles").count() == 1
+    assert "headwind 28 kt" in page.locator(".tracker .model-follow").inner_text()
+    assert "Direct estimate" in page.locator(".airport-progress").inner_text()
+    assert "Projected +60s" in page.locator(".ahead").inner_text()
+    page.clock.fast_forward(20000)
+    assert not page.locator(".ahead").count()
+    page.evaluate("""()=>{
+      const point=card.session.points.at(-1);
+      card.replay={index:0,points:[{...point,alt:10000},{...point,alt:10000,uncertain:true}]};
+      card.render();
+    }""")
+    assert "700 hPa" in page.locator(".wind-altitude").inner_text()
+    assert "tailwind 40 kt" in page.locator(".tracker .model-follow").inner_text()
+    page.get_by_label("Next report").click()
+    assert "Surface" in page.locator(".wind-altitude").inner_text()
+    assert "tailwind" not in page.locator(".tracker .model-follow").inner_text()
+    assert page.evaluate("grids===1")
+    page.evaluate("card.setConfig(card.config)")
+    assert page.evaluate("card.windLevel==='auto' && card.options.particles")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     assert not errors
     page.close()
 

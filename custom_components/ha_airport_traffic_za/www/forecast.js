@@ -1,6 +1,6 @@
 // Forecasts are hourly model samples. Keep them separate from airport observations.
 import {clock,esc,icon} from "./ui.js";
-import {compass} from "./aircraft.js";
+import {compass,trackKnown} from "./aircraft.js";
 export function modelEnabled(card) {
   const o=card.options;
   return o.weather && (o.modelWind || o.modelRain || o.modelCloud || o.modelRisk);
@@ -36,7 +36,7 @@ function condition(code) {
   return ["Clear","Mostly clear","Partly cloudy","Overcast"][code] || "—";
 }
 
-// Use neutral cloud symbols when daylight information is unavailable.
+// Day and night symbols follow the model.
 function glyph(code,day) {
   if (!finite(code)) return "";
   const sun='<circle cx="10" cy="10" r="4" stroke="#ffd186"/><path stroke="#ffd186" d="M10 2v1m0 14v1M2 10h1m14 0h1M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/>';
@@ -45,7 +45,7 @@ function glyph(code,day) {
   const detail=storm(code)?'<path d="M14 14l-3 6h5l-3 5" stroke="#ffc67d"/>':
     code>=51?'<path d="M10 21l-1 2m6-2-1 2m6-2-1 2" stroke="#7ebfff"/>':
     code>=45?'<path d="M5 21h14m-11 3h14" stroke="#acc3d3"/>':"";
-  return `<svg class="condition-mark" viewBox="0 0 28 27" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${code<3?sky:""}${code>0?cloud:""}${detail}</svg>`;
+  return `<svg class="condition-mark" viewBox="0 0 28 27" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${code<3 && finite(day)?sky:""}${code>0?cloud:""}${detail}</svg>`;
 }
 
 // These are visual thresholds, independent of configurable device triggers.
@@ -61,13 +61,46 @@ export function risks(row) {
   return flags;
 }
 
+function trend(rows,label,colour,read,unit,precision=0) {
+  const values=rows.map(row=>row && read(row));
+  const valid=values.filter(finite);
+  if (!valid.length) return "";
+  const lo=Math.min(...valid),hi=Math.max(...valid);
+  let line="", dots="",start=true;
+  values.forEach((v,i)=>{
+    if (!finite(v)) {start=true;return;}
+    const x=5+150*i/(values.length-1),y=hi===lo?15:26-22*(v-lo)/(hi-lo);
+    line+=(start?"M":"L")+x+","+y;
+    dots+=`<circle cx="${x}" cy="${y}" r="2"/>`;
+    start=false;
+  });
+  const range=fmt(lo,"",precision)+(lo===hi?"":"–"+fmt(hi,"",precision))+unit;
+  return `<div style="color:${colour}"><small>${label}</small><b>${range}</b>
+    <svg viewBox="0 0 160 30" aria-hidden="true" fill="currentColor"><path d="${line}" stroke="currentColor" stroke-width="1.8" fill="none"/>${dots}</svg></div>`;
+}
+
+function trends(cells,frames) {
+  const light=[];
+  for (let i=1;i<cells.length;i++) {
+    const prev=cells[i-1]?.[4]?.day, day=cells[i]?.[4]?.day;
+    if (![prev,day].every(finite) || prev===day) continue;
+    light.push((day?"Sunrise":"Sunset")+" between "+clock(frames[i-1].time*1000)+" and "+clock(frames[i].time*1000));
+  }
+  return `<div class="trends">
+    ${trend(cells,"Temp","#ffc77d",r=>r[4]?.temp,"°C",1)}
+    ${trend(cells,"Wind","#61f2d2",r=>r[2]," kt",1)}
+    ${trend(cells,"Precip.","#85c5ff",r=>r[4]?.prob,"%")}
+  </div>${light.length?`<small class="day-change">${light.join(" · ")} SAST</small>`:""}`;
+}
+
 export function forecastPanel(card) {
   if (!card.options.weather || card.replay || !card.data) return "";
-  const open=card.forecastOpen;
+  const open=card.forecastOpen, span=card.horizon || 6;
+  const range="Next "+span+" h"+(open?"":" · Open-Meteo");
   const head=`<button class="outlook-button" data-action="forecast-panel" aria-expanded="${!!open}">
-    ${icon("weather",18)} Airport forecast <small>${open?"Next 6 h":"Next 6 h · Open-Meteo"}</small>${icon("chevron",15)}</button>`;
+    ${icon("weather",18)} Airport forecast <small>${range}</small>${icon("chevron",15)}</button>`;
   if (!open) return `<section class="outlook">${head}</section>`;
-  const frames=Array.from({length:7},(_,i)=>current(card,i));
+  const frames=Array.from({length:span+1},(_,i)=>current(card,i));
   const cells=frames.map(f=>f?.cells[12]);
   const ready=cells.some(Boolean);
   const content=ready?frames.map((frame,i)=>{
@@ -76,7 +109,7 @@ export function forecastPanel(card) {
     const flags=risks(row);
     const time=frame?clock(frame.time*1000):"—";
     const nextDay=frame && new Date(frame.time*1000+7200000).getUTCDate()!==new Date(Date.now()+7200000).getUTCDate();
-    return `<div class="outlook-hour ${i===0?"present":""}">
+    return `<button class="outlook-hour" data-action="forecast-pick" data-offset="${i}" aria-pressed="${i===card.modelHour}" ${row && card.online?"":"disabled"}>
       ${glyph(d.code,d.day)}<b>${time} <small>${i===0?"Now":nextDay?"Tomorrow":"+"+i+"h"}</small></b>
       <strong>${fmt(d.temp,"°C",1)}</strong><span>${condition(d.code)}</span>
       <span>${wind(speed,dir)}</span><span>Gust ${fmt(d.gust," kt")}</span>
@@ -85,48 +118,137 @@ export function forecastPanel(card) {
       <span>${fmt(mm," mm",2)} · 1 h</span><span>RH ${fmt(d.humidity,"%")}</span>
       <span>Vis ${vis(d.vis)}</span>
       ${flags.length?`<em>${flags.join(" · ")}</em>`:""}
-    </div>`;
+    </button>`;
   }).join(""):"";
   return `<section class="outlook">${head}
     <div class="outlook-body">
       <small>${esc(card.icao)} · Hourly estimates · SAST · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></small>
-      ${ready?`<div class="outlook-strip" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
+      ${ready?`<div class="outlook-options">
+        <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
+        <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
+      </div>${trends(cells,frames)}
+      <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
       <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>`:
       `<small role="status">${card.model?.frames?"Forecast unavailable · retries automatically":"Loading forecast…"}</small>`}
     </div></section>`;
 }
 
-export function modelDetails(row) {
+export function modelDetails(row,level) {
   const d=row?.[4];
   if (!d) return "";
   const flags=risks(row);
-  return `<span>Gust ${fmt(d.gust," kt")} · Visibility ${vis(d.vis)} · Low cloud ${fmt(d.low,"%")}</span>
+  const selected=level && level!=="surface";
+  const sample=selected && pressure(row,level);
+  const aloft=sample?`~${feet(sample.z)} ft MSL · ${wind(sample.speed,sample.dir)}`:"unavailable at this cell";
+  return `${selected?`<span class="mint">${level} hPa · ${aloft}</span>`:""}<span>Gust ${fmt(d.gust," kt")} · Visibility ${vis(d.vis)} · Low cloud ${fmt(d.low,"%")}</span>
     <span>Freezing level ${fmt(feet(d.freeze)," ft")} MSL</span>
     ${flags.length?`<b class="amber">Model · ${flags.join(" · ")}</b>`:""}`;
 }
 
-export function followModel(card,fix) {
+// Convert radar offsets to the airport-centred grid, even when HA is the radar centre.
+function relative(card,fix) {
+  const [ax,ay]=card.base.airport;
+  const scale=224*card.zoom/card.data.radius_km;
+  return [fix.x-card.view[0]+(300-ax)/scale,fix.y-card.view[1]+(ay-250)/scale];
+}
+
+function cellAt(card,frame,[east,north]) {
+  const x=Math.round(east/card.model.spacing), y=Math.round(north/card.model.spacing);
+  if (Math.abs(x)>2 || Math.abs(y)>2) return undefined;
+  return frame.cells[12+x+5*y];
+}
+
+function pressure(row,p) {
+  const d=row?.[4];
+  if (!d) return null;
+  const z=d["z"+p],speed=d["speed"+p],dir=d["dir"+p];
+  if (![z,speed,dir,d.elevation].every(finite) || z<=d.elevation || speed<0 || dir<0 || dir>360) return null;
+  return {p,z,speed,dir};
+}
+
+function nearest(row,fix) {
+  if (!fix || fix.ground || fix.uncertain || !finite(fix.alt)) return null;
+  const delta=l=>Math.abs(feet(l.z)-fix.alt);
+  return [850,700].map(p=>pressure(row,p)).filter(l=>l && delta(l)<=2000)
+    .sort((a,b)=>delta(a)-delta(b))[0];
+}
+
+// Keep the same pressure surface across the map. Never replace missing samples
+// with ground wind in the middle of an upper-level field.
+export function windFrame(card,frame) {
+  let level=card.windLevel || "surface";
+  if (level==="auto") {
+    const fix=card.replay?.points[card.replay.index] ?? (!card.lost && card.session?.points.at(-1));
+    const row=frame && fix && card.base && cellAt(card,frame,relative(card,fix));
+    level=nearest(row,fix)?.p || "surface";
+  }
+  card.activeLevel=level;
+  if (!frame || !card.options.modelWind || level==="surface") return frame;
+  return {...frame,cells:frame.cells.map(row=>{
+    if (!row) return null;
+    const l=pressure(row,level);
+    return [row[0],row[1],l?.speed,l?.dir,row[4]];
+  })};
+}
+
+const component=(amount,pos,neg)=>Math.abs(amount)<.05?"0 kt":(amount>0?pos:neg)+" "+fmt(Math.abs(amount)," kt",1);
+
+function trackWind(level,fix) {
+  if (!level || !trackKnown(fix.track) || !(fix.speed>0)) return "";
+  const angle=(level.dir-fix.track)*Math.PI/180;
+  return `<small>Est. ${component(level.speed*Math.cos(angle),"headwind","tailwind")} · ${component(level.speed*Math.sin(angle),"cross from R","cross from L")} along track</small>`;
+}
+
+export function airportProgress(card,fix) {
+  if (!card.base || fix.uncertain || (card.lost && !card.replay)) return "";
+  const [x,y]=relative(card,fix);
+  const distance=Math.hypot(x,y);
+  let eta="";
+  if (fix.approach && !fix.ground && !fix.gap && trackKnown(fix.track) && fix.speed>=30 && fix.speed<=750 && distance>.1) {
+    const angle=fix.track*Math.PI/180;
+    const closing=-(x*Math.sin(angle)+y*Math.cos(angle))/distance;
+    const mins=distance*60/(fix.speed*1.852);
+    if (closing>=.9 && mins<=60 && (card.replay || fix.time+mins*60000>Date.now()))
+      eta=`<small data-eta-until="${fix.time+mins*60000}">Direct estimate ~${clock(fix.time+mins*60000,true)} SAST · ${mins<1?"under 1":Math.round(mins)} min from report</small>`;
+  }
+  return `<div class="airport-progress"><b>${fmt(distance," km",1)} to ${esc(card.icao)}</b> · straight line${eta}</div>`;
+}
+
+// Use only the same short projection horizon as the aircraft vector.
+function ahead(card,frame,fix,seconds,row) {
+  if (card.replay || !seconds || fix.gap || !trackKnown(fix.track)) return "";
+  const expires=fix.time+seconds*1000;
+  if (expires<=Date.now()) return "";
+  const [x,y]=relative(card,fix);
+  const rad=fix.track*Math.PI/180;
+  const km=fix.speed*1.852*seconds/3600;
+  const next=cellAt(card,frame,[x+km*Math.sin(rad),y+km*Math.cos(rad)]);
+  let text="Outside weather grid";
+  if (next===null) text="No estimate";
+  else if (next===row) text="Same model cell";
+  else if (next) {
+    const l=nearest(next,fix);
+    text=[l?l.p+" hPa "+wind(l.speed,l.dir):"Surface "+wind(next[2],next[3]),
+      "Cloud "+fmt(next[1],"%"),fmt(next[0]," mm",2),...risks(next)].join(" · ");
+  }
+  return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}</small>`;
+}
+
+export function followModel(card,fix,seconds) {
   if (!modelEnabled(card) || card.browsingWeather || (card.lost && !card.replay)) return "";
   const frame=current(card);
-  if (!frame || ![fix.x,fix.y].every(finite)) return "";
-  // Use the radar projection, including a user-centred radar. Never send a fix to a provider.
-  const [ax,ay]=card.base.airport;
-  const scale=224*card.zoom/card.data.radius_km, step=card.model.spacing;
-  const x=Math.round((fix.x-card.view[0]+(300-ax)/scale)/step);
-  const y=Math.round((fix.y-card.view[1]+(ay-250)/scale)/step);
-  if (Math.abs(x)>2 || Math.abs(y)>2) return '<small>Position outside weather grid</small>';
-  const row=frame.cells[12+x+5*y];
+  if (!frame || !card.base || ![fix.x,fix.y].every(finite)) return "";
+  const row=cellAt(card,frame,relative(card,fix));
+  if (row===undefined) return '<small>Position outside weather grid</small>';
   if (!row) return '<small>Model unavailable at this position</small>';
-  const [mm,cloud,speed,dir,d={}]=row;
-  const levels=[850,700].map(p=>({p,z:d["z"+p],speed:d["speed"+p],dir:d["dir"+p]}))
-    .filter(l=>[l.z,l.speed,l.dir,d.elevation,fix.alt].every(finite) && l.z>d.elevation &&
-      Math.abs(feet(l.z)-fix.alt)<=2000)
-    .sort((a,b)=>Math.abs(feet(a.z)-fix.alt)-Math.abs(feet(b.z)-fix.alt));
-  const level=!fix.ground && !fix.uncertain && levels[0];
+  const [mm,cloud,speed,dir]=row;
+  const level=nearest(row,fix);
   return `<div class="follow-weather model-follow">
     <b>${card.replay?"Replay":"Track"} grid · ${clock(frame.time*1000)} SAST · Model</b>
     <small>Surface ${wind(speed,dir)} · Cloud ${fmt(cloud,"%")} · ${fmt(mm," mm",2)} (1 h)</small>
     ${level?`<small>${level.p} hPa · ~${feet(level.z)} ft MSL · ${wind(level.speed,level.dir)}</small>`:""}
+    ${trackWind(level,fix)}
     ${risks(row).length?`<small class="amber">${risks(row).join(" · ")}</small>`:""}
+    ${ahead(card,frame,fix,seconds,row)}
   </div>`;
 }

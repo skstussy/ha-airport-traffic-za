@@ -132,7 +132,7 @@ export function grid(range) {
     <text x="300" y="16">N</text><text x="541" y="255">E</text><text x="300" y="495">S</text><text x="59" y="255">W</text></g>`;
 }
 
-function overlaps(boxes, l, t, r, b) {
+export function overlaps(boxes, l, t, r, b) {
   return boxes.some(([x,y,u,v]) => x < r+3 && u > l-3 && y < b+2 && v > t-2);
 }
 
@@ -222,6 +222,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
     const r = p.id === selected ? 24 : 17;
     return [x-r,y-r,x+r,y+r];
   });
+  base.occupied=occupied;
   const [ax,ay] = base.airport;
   const sock=options.sock;
   const zone=sock && [sock[0]-46,sock[1]-46,sock[0]+46,sock[1]+27];

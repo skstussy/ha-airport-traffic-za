@@ -38,7 +38,7 @@ FORECAST_EVENTS = {
 }
 SPACING = 24
 PAST = 4
-FUTURE = 6
+FUTURE = 12
 
 
 def locations(airport):

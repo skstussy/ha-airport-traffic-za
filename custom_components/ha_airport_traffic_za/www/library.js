@@ -82,12 +82,25 @@ export function openLibrary(card, action) {
       }).join("");
     } else {
       if (!tracks || pending) return;
-      list.innerHTML = tracks.filter(t => normal([t.name,t.registration,t.type].join(" ")).includes(term))
-        .map(t => `<button class="record" data-record="${esc(t.key)}">
-          <span><b>${esc(t.name)}</b><small>${esc([t.type,t.registration].filter(Boolean).join(" · "))}</small></span>
+      // Keep the button under the pointer stable when a new radar report arrives.
+      const existing=new Map([...list.children].map(b=>[b.dataset.record,b]));
+      for (const t of tracks) {
+        if (!normal([t.name,t.registration,t.type].join(" ")).includes(term)) continue;
+        let button=existing.get(t.key);
+        if (!button) {
+          button=document.createElement("button");
+          button.className="record";
+          button.dataset.record=t.key;
+          list.append(button);
+        }
+        existing.delete(t.key);
+        button.disabled=!!t.expired;
+        const html=`<span><b>${esc(t.name)}</b><small>${esc([t.type,t.registration].filter(Boolean).join(" · "))}</small></span>
           <span>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
-          <small>${t.count > 1 ? "Replay · " + t.count + " reports" : "View · 1 report"}</small></span>
-        </button>`).join("");
+          <small>${t.expired?"Expired":t.count > 1 ? "Replay · " + t.count + " reports" : "View · 1 report"}</small></span>`;
+        if (html!==button.innerHTML) button.innerHTML=html;
+      }
+      for (const button of existing.values()) button.remove();
     }
     status.textContent = list.children.length ? "" : !search && !tracks.length ?
       "No recorded aircraft yet. History builds with radar updates." : "No matches";
@@ -137,7 +150,14 @@ export function openLibrary(card, action) {
         if (!dialog.isConnected || !dialog.open || token !== sequence || pending) return;
         const scroll = list.scrollTop;
         const active = card.shadowRoot.activeElement?.dataset.record;
-        tracks = result.tracks || [];
+        // Preserve the open list order. The next opening sorts by newest again.
+        const fresh=new Map((result.tracks || []).map(t=>[t.key,t]));
+        tracks=(tracks || []).map(t=>{
+          const updated=fresh.get(t.key);
+          fresh.delete(t.key);
+          return updated || {...t,expired:true};
+        });
+        tracks.push(...fresh.values());
         draw();
         list.scrollTop = scroll;
         if (active) {

@@ -313,7 +313,7 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .report h4{margin:14px 0 5px;color:var(--mint)}
 .report code{color:#bbd3ee;background:#091625;border-radius:8px;padding:10px}
 .wx-dialog{width:min(560px,94vw)}
-.layers select[data-density]{border:1px solid #396577;background:#14293e;color:var(--mint);border-radius:6px;padding:4px}
+.layers select:is([data-density],[data-wind-level]){border:1px solid #396577;background:#14293e;color:var(--mint);border-radius:6px;padding:4px}
 .outlook{min-width:0;background:linear-gradient(120deg,#11293d,#0c1b2e);border-top:1px solid #2c4d60;order:-2}
 .outlook-button{display:flex;gap:8px;align-items:center;width:100%;padding:11px 14px;font-size:13px;color:var(--mint);font-weight:650}
 .outlook-button small{margin-left:auto;font-size:11px}
@@ -321,20 +321,38 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .outlook-body{padding:0 12px 12px}
 .outlook-body a{display:inline;color:var(--sky);text-decoration:underline}
 .outlook-body small{font-size:11px}
-.outlook-strip{display:grid;grid-template-columns:repeat(7,minmax(91px,1fr));gap:5px;overflow-x:auto;padding:9px 0;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
+.outlook-strip{display:grid;grid-template-columns:repeat(var(--columns,7),minmax(91px,1fr));gap:5px;overflow-x:auto;padding:9px 0;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
 .outlook-hour .condition-mark{position:absolute;right:4px;top:6px;width:26px;height:26px}
 .outlook-hour .chance-bar{display:block;border-radius:4px;height:3px;background:linear-gradient(to right,#76caff var(--chance),#27455b var(--chance))}
 .outlook-hour{position:relative;scroll-snap-align:start;border:1px solid #304d65;border-radius:9px;display:flex;flex-direction:column;gap:4px;padding:8px 6px;background:#101f31;font:11px/1.35 system-ui;color:#c7d8ee;font-variant-numeric:tabular-nums}
 .outlook-hour b{color:#e1efff;font-size:13px}
 .outlook-hour b small{display:block;font-size:10px}
 .outlook-hour strong{font-size:16px;color:white;letter-spacing:-.4px}
-.outlook-hour.present{border-color:#45bca6;background:#10333e}
+.outlook-options{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;margin:6px 0;color:#bed8ec}
+.outlook-options button,.model-legend button[data-action=show-layers]{background:#173747;color:var(--mint);border:1px solid #396577;font-weight:600;border-radius:7px;padding:5px 8px;white-space:nowrap}
+.trends{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.trends div{padding:5px 7px;background:#0b1c2f;border-radius:7px;font-size:11px}
+.trends svg{display:block;width:100%;height:31px}
+.trends b{display:block;font-weight:600}
+.day-change{display:block;color:#ffcf86;margin-top:5px}
+.outlook-hour{min-width:0;text-align:left;overflow-wrap:anywhere}
+.outlook-hour:hover,.outlook-hour:focus-visible{border-color:var(--mint)}
+.outlook-hour:disabled{opacity:.64;cursor:default}
+.airport-progress{font-size:12px;margin-top:6px;color:#adc8de}
+.airport-progress b,.wind-altitude{color:var(--mint)}
+.airport-progress small,.model-follow .ahead{display:block;color:#9bcfff}
+.outlook-hour[aria-pressed=true]{border-color:#45bca6;background:#10333e}
 .present b,.present small{color:var(--mint)}
 .outlook-hour .chance{border-top:1px solid #335268;padding-top:5px;color:#a0dafe}
 .outlook-hour em{font-style:normal;font-weight:600;color:var(--amber)}
 .wx-hud>.outlook{width:100%;min-width:0;padding:0}
 .wx-hud .outlook-button{padding:7px;gap:5px;font-size:11px}
 .wx-hud:has(.outlook-body){max-height:calc(100% - 145px);overflow:auto;overscroll-behavior:contain}
+@container(max-width:760px){
+  :host(:is(:fullscreen,[wide-map])) .wx-hud:has(.outlook-body,.model-hours,.model-detail){
+    max-height:max(130px,calc(50dvh - 105px));overflow:auto;pointer-events:auto;scrollbar-width:thin
+  }
+}
 @container(max-width:400px){.outlook-button{padding:10px 7px;font-size:12px;gap:5px}.outlook-button small{font-size:10px}}
 .model-follow{border-left:2px solid var(--sky)}
 .model-follow b{color:var(--sky)}
@@ -532,6 +550,20 @@ main.expanded{display:block}
 }
 @container(min-width:900px){
   .scope-info.compact-follow:has(.instrument-body){left:auto;right:14px;transform:none;bottom:70px;width:min(350px,31%)}
+}
+/* Full path uses a separate strip so the last point stays clear of the controls. */
+:host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path){
+  display:grid;grid-template-rows:minmax(0,1fr) auto;padding:0 0 57px;gap:4px
+}
+:host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path) .compact-follow{
+  position:static;transform:none;justify-self:center;max-height:35dvh;max-width:96%;width:min(590px,96%)
+}
+:host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path) .map{min-height:0;min-width:0}
+@media(min-aspect-ratio:3/2) and (min-width:760px){
+  :host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path){
+    grid-template-columns:minmax(0,1fr) min(32%,360px);grid-template-rows:100%;padding:0 10px 0 0
+  }
+  :host(:is(:fullscreen,[wide-map])) .plot:has(.flight-path) .compact-follow{align-self:center;max-height:calc(100dvh - 130px);width:100%}
 }
 @container(max-width:334px){
   .watch-list{width:29px;height:32px}

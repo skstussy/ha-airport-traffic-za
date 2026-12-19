@@ -41,12 +41,12 @@ def test_grid_mapping():
     assert frames[2]["cells"][12] == [0, 85, 4, 220]
     rows = sample()
     for row in rows:
-        row["hourly"]["time"] = [HOUR - 5 * 3600, HOUR, HOUR + 7 * 3600]
+        row["hourly"]["time"] = [HOUR - 5 * 3600, HOUR, HOUR + 13 * 3600]
     assert len(grid.parse_grid(rows, HOUR)["frames"]) == 1
     for row in rows:
-        row["hourly"]["time"] = [HOUR + i * 3600 for i in range(-4, 7)]
-        row["hourly"]["precipitation"] = [0] * 11
-    assert grid.parse_grid(rows, HOUR)["frames"][-1]["time"] == HOUR + 6 * 3600
+        row["hourly"]["time"] = [HOUR + i * 3600 for i in range(-4, 13)]
+        row["hourly"]["precipitation"] = [0] * 17
+    assert grid.parse_grid(rows, HOUR)["frames"][-1]["time"] == HOUR + 12 * 3600
     for rows in [None, [], sample()[::-1], sample()[:-1], [{}] * 25]:
         with pytest.raises(FeedError):
             grid.parse_grid(rows, HOUR)
@@ -63,7 +63,7 @@ async def test_shared_grid():
         assert a == b and a["retry"] == 3300
         assert len(fetch.call_args.kwargs["latitude"].split(",")) == 25
         assert await grids.read(None, "FAOR") == {"retry": 5}
-        assert fetch.call_args.kwargs["forecast_hours"] == 7
+        assert fetch.call_args.kwargs["forecast_hours"] == 13
         fetch.assert_awaited_once()
         clock.now.return_value = NOW.replace(hour=13)
         fetch.side_effect = FeedError("offline")

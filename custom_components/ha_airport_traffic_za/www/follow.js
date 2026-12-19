@@ -3,7 +3,7 @@
 import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
 import { phase, refreshStatus, readingWarning } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
-import { followModel } from "./forecast.js";
+import { followModel, airportProgress } from "./forecast.js";
 import { followWeather } from "./weather.js";
 
 const limit = 120;
@@ -391,6 +391,13 @@ export function tickFollow(card) {
       label.textContent = status;
     }
   }
+  if (card.replay) return;
+  for (const eta of card.shadowRoot.querySelectorAll("[data-eta-until]")) {
+    if (Date.now()>=Number(eta.dataset.etaUntil)) eta.remove();
+  }
+  for (const item of card.shadowRoot.querySelectorAll("[data-ahead]")) {
+    if (Date.now()>=Number(item.dataset.ahead)) item.remove();
+  }
   const edge = card.shadowRoot.querySelector("[data-edge]");
   if (edge && Date.now() >= Number(edge.dataset.edge)) edge.remove();
   const refresh = card.shadowRoot.querySelector("[data-refresh]");
@@ -459,7 +466,7 @@ export function compactFollow(card, p) {
     <small>${esc(phaseText(card,p))} · ${num(fix.alt," ft")} · ${num(fix.speed," kt")} · ${course(fix)}</small>
     ${timeline(card,true)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
-    ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${followWeather(card,fix)}${followModel(card,fix)}${progress(points)}${graphs(points)}</div>` : ""}
+    ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${airportProgress(card,fix)}${followWeather(card,fix)}${followModel(card,fix,projectionSeconds(points))}${progress(points)}${graphs(points)}</div>` : ""}
   </div>`;
 }
 
@@ -497,7 +504,7 @@ export function followPanel(card, p, home) {
       ${metric("Vertical speed",num(last.vertical," ft/min"))}
     </div>
     ${bearing ? `<small>From home · ${esc(bearing)}</small>` : ""}
-    ${followWeather(card,last)}${followModel(card,last)}
+    ${airportProgress(card,last)}${followWeather(card,last)}${followModel(card,last,projectionSeconds(points))}
     <div class="track-meta timing">
       <small>${r ? "Recorded" : "Position"} · ${r ? clock(last.time,true) + " SAST" : `<span data-age="${last.time}">${ageLabel(last.time)}</span>`}</small>
       ${r ? `<small>${card.online ? "List shows live data" : "Radar offline"}</small>` : `<small data-refresh>${signal(card)[2].replace("Next in","Radar in")}</small>`}

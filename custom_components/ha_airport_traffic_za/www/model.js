@@ -3,6 +3,7 @@ import {compass} from "./aircraft.js";
 import {clock,esc} from "./ui.js";
 
 import {HOUR,wantsModel,current,hours,offsetLabel,modelEnabled,modelDetails,risks} from "./forecast.js";
+import {overlaps} from "./scope.js";
 import {rainColour} from "./wind.js";
 
 export async function refreshModel(card) {
@@ -53,10 +54,12 @@ export function modelAction(card, action, el) {
   }
 }
 
+const timelineHours=card=>card.horizon===12?[...hours,7,8,9,10,11,12]:hours;
+
 export function tickModel(card) {
   if (!card.modelPlaying || card.offscreen || document.hidden || card.drag || card.scrubbing ||
       card.layers || card.shadowRoot.querySelector("dialog[open]") || Date.now()<card.modelNext) return;
-  const next=hours.find(n=>n>card.modelHour && current(card,n));
+  const next=timelineHours(card).find(n=>n>card.modelHour && current(card,n));
   card.modelNext=Date.now()+1500;
   if (next==null) card.modelPlaying=false;
   else card.modelHour=next;
@@ -86,10 +89,10 @@ function cellDetails(card,frame) {
   return `<div class="model-detail"><b>${label} · Model estimate</b>
     <span>Surface wind ${from}${value(speed," kt")}</span>
     <span>Total cloud ${value(cloud,"%")} · Precip. ${value(mm," mm")} (1 h)</span>
-    ${modelDetails(frame?.cells[i])}</div>`;
+    ${modelDetails(frame?.cells[i],card.options.modelWind && card.activeLevel)}</div>`;
 }
 
-export function modelLegend(card) {
+export function modelLegend(card,field) {
   if (!modelEnabled(card)) return "";
   const frame=current(card);
   const offset=card.modelHour;
@@ -97,6 +100,9 @@ export function modelLegend(card) {
   const text=frame ? clock(frame.time*1000)+" SAST" : !card.model?.frames ? "Loading…" : "Unavailable";
   const available=!!card.model?.frames?.length;
   const control=!card.replay && available;
+  const shown=timelineHours(card);
+  const altitude=card.activeLevel==="surface"?"Surface wind":card.activeLevel+" hPa wind";
+  const missing=frame && !field?.cells.some(r=>Number.isFinite(r?.[2]));
   const days=ms=>Math.floor((ms+2*HOUR)/(24*HOUR));
   const day=frame && days(frame.time*1000)-days(Date.now());
   return `<div class="rain-bar model-legend">
@@ -104,23 +110,32 @@ export function modelLegend(card) {
     <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
     ${control ? `<button data-action="model-toggle" aria-expanded="${!!card.modelOpen}">${card.modelOpen?"Close timeline":"Timeline"}</button>` : ""}
     ${frame || card.modelCell!=null ? `<button data-action="model-cell">${card.modelCell==null?"Inspect grid":"Close details"}</button>` : ""}
+    ${card.modelOpen || card.modelCell!=null ? '<button data-action="show-layers">Layers</button>' : ""}
     ${control && card.modelOpen ? `<div class="model-hours" role="group" aria-label="Weather timeline">
-      ${hours.map(n=>`<button data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`).join("")}
+      ${shown.map(n=>`<button data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`).join("")}
     </div><button data-action="model-play">${card.modelPlaying?"Pause weather":card.modelPaused?"▶ Resume":"▶ Play weather"}</button>
     <span>Hourly estimates · Aircraft live</span>` : ""}
     ${card.options.blend && (card.options.modelCloud || card.options.modelRain)?"<span>Blended · 24 km grid</span>":""}
     ${card.options.modelRisk?"<span>Model risks · Tap cells for details</span>":""}
+    ${card.options.modelWind?`<span class="wind-altitude">${card.windLevel==="auto"?"Auto · ":""}${altitude}${missing?" unavailable":""}</span>`:""}
     ${cellDetails(card,frame)}
   </div>`;
 }
 
-export function modelMap(card,scale) {
+export function modelMap(card,scale,field) {
   const frame=current(card);
   if (!frame || !modelEnabled(card)) return "";
   const {modelWind,modelRain,modelCloud,modelRisk,blend}=card.options;
   const particles=modelWind && card.options.particles && !card.motion.matches;
   const smooth=blend && (modelRain || modelCloud);
   const annotations=[];
+  const occupied=[...card.base.occupied];
+  function reserve(x,y,w,h) {
+    const box=[x-w,y-h,x+w,y+h];
+    if (box[0]<3 || box[2]>597 || box[1]<3 || box[3]>497 || overlaps(occupied,...box)) return false;
+    occupied.push(box);
+    return true;
+  }
   const canvas=(cls,width,height)=>`<foreignObject x="0" y="0" width="600" height="500"><canvas class="${cls}" width="${width}" height="${height}" style="width:600px;height:500px;display:block"></canvas></foreignObject>`;
   const [cx,cy]=card.base.airport;
   const step=card.model.spacing*scale;
@@ -128,7 +143,7 @@ export function modelMap(card,scale) {
     if (!row) return "";
     const x=cx+(i%5-2)*step, y=cy-(Math.floor(i/5)-2)*step;
     if (x+step/2<0 || x-step/2>600 || y+step/2<0 || y-step/2>500) return "";
-    const [mm,cloud,speed,bearing]=row;
+    const [mm,cloud,speed,bearing]=field.cells[i];
     const precip=modelRain && Number.isFinite(mm) && mm>0;
     const clouds=modelCloud && Number.isFinite(cloud);
     const wind=modelWind && [speed,bearing].every(Number.isFinite);
@@ -139,17 +154,21 @@ export function modelMap(card,scale) {
     const compact=precip ? mm+" mm" : clouds ? cloud+"%" : wind ? Math.round(speed)+" kt" : "";
     const text=step>=215 ? label : compact;
     const length=text.length*3+6;
-    const show=text && step>=100 && x>length && x<600-length && y>4 && y<429 &&
-      !card.planes.some(p=>Math.abs(300+(p.east_km-card.view[0])*scale-x)<length+48 &&
-        Math.abs(250-(p.north_km-card.view[1])*scale-y-42)<24);
+    const show=text && step>=100 && y>4 && y<429 && reserve(x,y+38,length+3,8);
     if (show) annotations.push(`<text x="${x}" y="${y+42}" text-anchor="middle" fill="#ebf7ff" stroke="#061423" stroke-width="4" paint-order="stroke" font-size="10">${text}</text>`);
     if (flags.length && step>=50) {
       const colour=flags.includes("Storm risk")?"#ff957d":"#ffd186";
-      const label=step>=126 ? flags[0]+(flags.length>1?" +"+(flags.length-1):"") : "!";
-      const width=label.length*6+14;
-      annotations.push(`<g transform="translate(${x},${y-step*.28})">
+      const label=flags[0]+(flags.length>1?" +"+(flags.length-1):"");
+      for (const badge of step>=126?[label,"!"]:["!"]) {
+        const width=badge.length*6.5+14;
+        const position=[-.28,-.12,.12,.28,0].map(d=>y+step*d)
+          .find(v=>reserve(x,v,width/2+2,11));
+        if (position===undefined) continue;
+        annotations.push(`<g class="model-risk" transform="translate(${x},${position})"><title>${flags.join(" · ")}</title>
         <rect x="${-width/2}" y="-9" width="${width}" height="18" rx="6" fill="#122335" stroke="${colour}"/>
-        <text text-anchor="middle" y="3.5" font-size="10" font-weight="700" fill="${colour}">${label}</text></g>`);
+        <text text-anchor="middle" y="3.5" font-size="10" font-weight="700" fill="${colour}">${badge}</text></g>`);
+        break;
+      }
     }
     return `<g transform="translate(${x},${y})">
       ${card.modelCell===i?`<rect x="${-step/2}" y="${-step/2}" width="${step}" height="${step}" stroke="#70ffe1" stroke-width="3" stroke-dasharray="6 3" fill="#70ffe1" fill-opacity=".12"/>`:""}

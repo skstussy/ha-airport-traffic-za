@@ -20,7 +20,23 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.19.0
+## What’s new in 0.20.0
+
+**Tap an hour to see the forecast on the radar.** Open **Airport forecast**, compare temperature, wind and precipitation trends and choose **Show 12 h** to look further ahead. The timeline highlights the same hour and scrolls the forecast into view. Daylight changes appear as estimated sunrise or sunset windows.
+
+![Interactive Cape Town forecast with the 19:00 hour selected](docs/forecast20.png)
+
+**Compare wind at different heights.** In **Radar layers and colour key → Wind altitude**, choose Surface, 850 hPa, 700 hPa or Auto. Arrows and animated particles use the selected level. Auto follows aircraft altitude during Follow and replay when a suitable level is available. The windsock always shows the airport observation.
+
+**Follow an approach.** Check the direct distance to the airport, a time estimate for inbound approaches and modelled headwind or tailwind near the aircraft. When the short projected track reaches another grid cell, Follow shows the weather estimate there.
+
+*Illustrative data.* [Follow instruments](docs/track20.png) · [Weather map](docs/map20.png) · [Weather guide](docs/guide.md#weather-layers)
+
+**Easier replay and navigation.** Fullscreen **Full path** keeps controls clear of the route. Weather labels yield to aircraft callsigns. Flight history holds its order while open, and **Layers** is available beside the expanded timeline.
+
+The optional model uses the same shared hourly request and no additional aircraft quota. Free personal, non-commercial use remains subject to [Open-Meteo’s limits](https://open-meteo.com/en/pricing).
+
+### Earlier improvements in 0.19.0
 
 **Check the next six hours.** Open **Airport forecast** below the radar for seven hourly readings in SAST. Swipe across the panel on a phone. Each column includes temperature, conditions, wind and gusts, precipitation chance and amount, humidity and visibility.
 
