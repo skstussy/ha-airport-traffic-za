@@ -50,6 +50,17 @@ async def test_airport_preview(hass, hass_ws_client):
         assert hass.states.get("sensor.cpt_airborne").attributes["radar_requests"] == 2
         assert hass.states.get("sensor.dur_airborne") is None
         assert hass.states.get("sensor.cpt_airborne").attributes["airport_icao"] == "FACT"
+        grid = {**command, "type": f"{DOMAIN}/weather_grid"}
+        with patch(
+            f"{package}.weather_grid.WeatherGrids.read", return_value={"retry": 42}
+        ) as lookup:
+            with patch(f"{package}.watch_api.readable", return_value=False):
+                await client.send_json({**grid, "id": 4})
+                assert not (await client.receive_json())["success"]
+                lookup.assert_not_called()
+            await client.send_json({**grid, "id": 5})
+            assert (await client.receive_json())["result"] == {"retry": 42}
+            lookup.assert_awaited_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -334,7 +345,14 @@ async def test_visual_flight_triggers(hass):
             hass, DeviceAutomationType.TRIGGER, [device.id]
         )
         triggers = {t["type"]: t for t in offered[device.id] if t["domain"] == DOMAIN}
-        assert set(triggers) == {"flight_number", "airline", "registration", "early", "late"}
+        assert set(triggers) == {
+            "flight_number",
+            "airline",
+            "registration",
+            "early",
+            "late",
+            "weather",
+        }
         assert await device_trigger.async_get_triggers(hass, "missing") == []
         calls = []
         removes = []
@@ -383,7 +401,7 @@ async def test_visual_flight_triggers(hass):
         }
         await radar.async_refresh()
         await hass.async_block_till_done()
-        assert {c["id"] for c in calls} == set(triggers) - {"early", "late"}
+        assert {c["id"] for c in calls} == set(triggers) - {"early", "late", "weather"}
         assert all(
             c["device_id"] == device.id and c["flight"] == "SAA327" and c["calculated_eta"]
             for c in calls
@@ -394,6 +412,42 @@ async def test_visual_flight_triggers(hass):
         await radar.async_refresh()
         await hass.async_block_till_done()
         assert len(calls) == 3
+        weather = entry.runtime_data["weather"]
+        caps = await device_trigger.async_get_trigger_capabilities(hass, triggers["weather"])
+        assert "Thunderstorm" in str(
+            to_field_list(caps["extra_fields"], custom_serializer=custom_serializer)
+        )
+        weather_calls = []
+
+        async def on_weather(variables, context):
+            weather_calls.append(variables["trigger"]["condition"])
+
+        for kind in device_trigger.WEATHER_EVENTS:
+            cfg = await device_platform.async_validate_trigger_config(
+                hass, {**triggers["weather"], "condition": kind}
+            )
+            removes.append(
+                await device_platform.async_attach_trigger(
+                    hass, cfg, on_weather, {"trigger_data": {"id": kind, "idx": "1"}}
+                )
+            )
+        for i, active in enumerate((True, False, True, True)):
+            weather.async_set_updated_data(
+                {
+                    "conditions": {
+                        "observed": f"2026-12-19T10:0{i}:00+00:00",
+                        "category": "IFR" if active else "VFR",
+                        "visibility_km": 2 if active else 10,
+                        "speed_kt": 21 if active else 9,
+                        "gust_kt": 33 if active else None,
+                        "phenomena": ["rain", "storm", "hail", "fog"] if active else [],
+                    }
+                }
+            )
+            await hass.async_block_till_done()
+            if i < 2:
+                assert not weather_calls
+        assert sorted(weather_calls) == sorted(device_trigger.WEATHER_EVENTS)
         for remove in removes:
             remove()
         free.return_value["ac"][0]["hex"] = "ac2"

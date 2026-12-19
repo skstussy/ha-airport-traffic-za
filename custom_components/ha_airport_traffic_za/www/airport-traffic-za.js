@@ -3,7 +3,7 @@ import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets } from "./scope.js";
 import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
 import {
-  animateReplay, compactFollow, followPanel, followTrail, predictionNote, projectionSeconds, replayAction,
+  animateReplay, compactFollow, followPanel, followTrail, pathOverview, predictionNote, projectionSeconds, replayAction,
   replayFrame, sampleLabel, setZoom, startFollow, stopFollow, tickFollow, tickReplay, timeline, updateFollow,
 } from "./follow.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
@@ -28,6 +28,9 @@ import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
 import { airportPicker, awayBar, chooseAirport, previewMessage, refreshPreview } from "./airports.js";
 import { toolbar, openLibrary } from "./library.js";
+import { openWeather, station, stationBadge, weatherDetails, weatherLayers } from "./weather.js";
+import { drawRain, rainControls, tickRain } from "./rain.js";
+import { modelLegend, modelMap, refreshModel } from "./model.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 
@@ -44,6 +47,8 @@ class AirportTrafficZA extends HTMLElement {
     super();
     this.rate = 1;
     this.smooth = false;
+    this.opacity = 60;
+    this.modelOpacity = 85;
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
     this.shell = this.shadowRoot.querySelector("ha-card");
@@ -65,7 +70,7 @@ class AirportTrafficZA extends HTMLElement {
     // Keep the native range input attached while the pointer is down. A drag
     // back to its starting value need not generate a change event.
     this.shadowRoot.addEventListener("pointerdown", ({target}) => {
-      if (target.matches("[data-timeline]")) this.scrubbing = true;
+      if (target.matches("[data-timeline],[data-opacity]")) this.scrubbing = true;
     });
     for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
       this.shadowRoot.addEventListener(event, () => {
@@ -94,6 +99,7 @@ class AirportTrafficZA extends HTMLElement {
         resetView(this);
       } else if (target.matches("[data-layer]")) {
         this.options[target.dataset.layer] = target.checked;
+        if (!this.options.rain) this.rainLoop = false;
         if (!this.options.history && this.category === "history") this.category = "all";
       } else return;
       this.render();
@@ -101,6 +107,19 @@ class AirportTrafficZA extends HTMLElement {
         `[data-layer="${target.dataset.layer}"]`)?.focus({preventScroll:true});
     });
     this.shadowRoot.addEventListener("input", (e) => {
+      if (e.target.matches("[data-opacity]")) {
+        if(e.target.dataset.opacity==="model") {
+          this.modelOpacity=e.target.valueAsNumber;
+          e.target.nextElementSibling.textContent=this.modelOpacity+"%";
+          this.shadowRoot.querySelector(".model-grid")?.setAttribute("opacity",this.modelOpacity/100);
+          return;
+        }
+        this.opacity = e.target.valueAsNumber;
+        e.target.nextElementSibling.textContent = this.opacity+"%";
+        const rain = this.shadowRoot.querySelector(".rain-canvas");
+        if (rain) rain.style.opacity = this.opacity/100;
+        return;
+      }
       if (e.target.matches("[data-timeline]")) {
         const points = this.replay?.points || this.session.points;
         const label = sampleLabel(points[e.target.valueAsNumber]);
@@ -115,7 +134,7 @@ class AirportTrafficZA extends HTMLElement {
       this.render(!cancel);
     });
     this.shadowRoot.addEventListener("keydown", (e) => {
-      if (["Enter", " "].includes(e.key) && e.target.matches(".target")) {
+      if (["Enter", " "].includes(e.key) && e.target.matches(".target,.windsock")) {
         e.preventDefault();
         e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       }
@@ -137,6 +156,11 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action;
+        if (action === "weather-info") {
+          openWeather(this);
+          return;
+        }
+        if (action === "rain-loop") this.rainLoop = !this.rainLoop;
         if (action === "find-airport" || action === "flight-history") {
           openLibrary(this,action);
           return;
@@ -161,7 +185,7 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) resetView(this);
           else startFollow(this, el.dataset.plane);
-        } else if (["play-follow","live-follow","previous","next","rate","smooth","instruments"].includes(action)) {
+        } else if (["play-follow","live-follow","previous","next","rate","smooth","instruments","overview"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
@@ -235,10 +259,12 @@ class AirportTrafficZA extends HTMLElement {
   }
   connectedCallback() {
     this.visibility.observe(this);
+    if (this.data && this.options?.rain) this.render();
     this.tick();
     this.timer = setInterval(() => this.tick(), 1000);
   }
   disconnectedCallback() {
+    this.rainView = null;
     clearTimeout(this.playTimer);
     this.visibility.disconnect();
     clearInterval(this.timer);
@@ -247,6 +273,8 @@ class AirportTrafficZA extends HTMLElement {
   }
   tick() {
     refreshPreview(this);
+    tickRain(this);
+    refreshModel(this);
     const now = Date.now();
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
     tickReplay(this, now);
@@ -279,6 +307,9 @@ class AirportTrafficZA extends HTMLElement {
     if (this._hass) this.hass = this._hass;
   }
   resetAirport() {
+    this.rainLoop = false;
+    this.lastRain = this.rainView = null;
+    this.model = null;
     this.instruments = false;
     this.entity = this.config.entity;
     this.preview = this.away = null;
@@ -374,6 +405,7 @@ class AirportTrafficZA extends HTMLElement {
     if (userChanged) this.budget = null;
     this.observeQuota(radar?.attributes);
     if (userChanged) {
+      this.model = null;
       this.session = null;
       this.restored = false;
       resetView(this);
@@ -410,7 +442,9 @@ class AirportTrafficZA extends HTMLElement {
       }
       if (this.data?.updated !== attrs.updated)
         this.previous = new Map((this.data?.aircraft || []).map((p) => [p.id, p]));
+      const refreshed = this.data?.updated !== attrs.updated;
       this.data = attrs;
+      if (refreshed) this.shadowRoot.querySelector(".library-dialog[open]")?.dispatchEvent(new Event("reports"));
     } else {
       this.previous.clear();
       this.trails.clear();
@@ -654,10 +688,15 @@ class AirportTrafficZA extends HTMLElement {
     const scope = this.online || frame
       ? `<svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
        <g class="world">${this.base.svg}
+       ${modelMap(this,scale)}
+       ${this.options.weather && this.options.rain ? `<foreignObject x="0" y="0" width="600" height="500" pointer-events="none"><canvas class="rain-canvas" width="600" height="500" style="opacity:${this.opacity/100}"></canvas></foreignObject>` : ""}
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
+       ${station(this)}
+       ${pathOverview(this,scale)}
        ${markers}</g></svg>
+       <div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this)}</div>
        ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : ""}
-       ${frame ? `<span class="forecast replay-mark">Replay · ${clock(frame.observed,true)} SAST</span>` :
+       ${frame ? `<span class="forecast replay-mark">${this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${+range.toFixed(1)} km</div>
@@ -668,6 +707,8 @@ class AirportTrafficZA extends HTMLElement {
          <button data-action="expanded" aria-label="${this.expanded ? "Restore layout" : "Expand radar"}" title="${this.expanded ? "Restore layout" : "Expand radar"}">${icon(this.expanded ? "split" : "widen")}</button>
        </div>
        ${this.layers ? `<div class="layers">
+         ${weatherLayers(this)}
+         <b class="wx-title">Radar</b>
          ${Object.entries({ runways:"Runways", extensions:"10 km lines", home:"HA home", history:"Last seen", altitudes:"Altitude", headings:"Track lines", vectors:"Predictions" })
            .map(([key, label]) => `<label><input type="checkbox" data-layer="${key}" ${this.options[key] ? "checked" : ""}
            ${key === "extensions" && !this.options.runways ? "disabled" : ""}>${label}</label>`).join("")}
@@ -796,7 +837,7 @@ class AirportTrafficZA extends HTMLElement {
         <span>${icon("weather", 22)}<b>${num(w.temperature_c, " °C")}</b> ${w.category || w.sky ? `<em>${esc(w.category || w.sky)}</em>` : ""}</span>
         <span>${icon("wind", 20)} ${wind} <b>${num(w.speed_kt, " kt")}</b></span>
         <span><span class="wide">METAR</span> ${clock(w.observed)} ${icon("chevron", 15)}</span>
-      </button>${this.metar ? `<div class="report"><small>Airport weather · ${clock(w.observed)} SAST</small><code>${esc(w.report || "Raw report unavailable")}</code></div>` : ""}`
+      </button>${this.metar ? weatherDetails(this.icao,w) : ""}`
             : `<div class="weather">${icon("weather")} METAR unavailable</div>`
       }
       <footer>
@@ -822,6 +863,8 @@ class AirportTrafficZA extends HTMLElement {
     const section = this.tab + this.mode + this.filter + this.query;
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
+    drawRain(this, scale);
+    refreshModel(this);
     animateReplay(this, scale);
     if (searching || focus?.isConnected) return;
     if (focus?.matches(".name select")) {

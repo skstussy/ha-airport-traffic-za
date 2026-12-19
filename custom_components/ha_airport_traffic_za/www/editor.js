@@ -20,6 +20,13 @@ const radarOptions = {
   home: ["HA home marker and distance", false],
   history: ["Last seen positions", true],
   rings: ["Range rings", true],
+  windsock: ["Animated airport windsock", true],
+  hazards: ["Airport weather alerts", true],
+  sky: ["Clouds and visibility", false],
+  rain: ["Rain radar · external RainViewer tiles", false],
+  modelRain: ["Model precipitation · Open-Meteo", false],
+  modelCloud: ["Model clouds · Open-Meteo", false],
+  modelWind: ["Model wind · Open-Meteo", false],
 };
 const sections = {
   stats: ["Traffic counts", true],

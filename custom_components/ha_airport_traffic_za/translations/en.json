@@ -134,6 +134,7 @@
   },
   "device_automation": {
     "trigger_type": {
+      "weather": "Airport weather changes",
       "flight_number": "Track a flight number",
       "airline": "Track an airline",
       "registration": "Track an aircraft registration",
@@ -141,6 +142,7 @@
       "early": "Flight is early"
     },
     "extra_fields": {
+      "condition": "Weather condition",
       "flight_number": "Flight number or callsign",
       "airline": "Airline",
       "registration": "Aircraft registration",
@@ -148,6 +150,7 @@
       "minutes": "Minimum difference (minutes)"
     },
     "extra_fields_descriptions": {
+      "condition": "Fires when a new airport observation enters this condition. The first observation sets the baseline.",
       "flight_number": "Enter the full flight number or radio callsign, for example SA327 or SAA327. Use the callsign shown on the radar if it differs.",
       "airline": "Choose an airline or enter its three-letter ICAO code, for example MAU.",
       "registration": "Enter the full registration, for example ZS-ABC. Spaces, hyphens and letter case are ignored.",

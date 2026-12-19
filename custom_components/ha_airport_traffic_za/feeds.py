@@ -1,6 +1,7 @@
 """Provider clients and normalisation, independent of Home Assistant."""
 
 import math
+import re
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
@@ -232,6 +233,73 @@ async def radar(
     }
 
 
+def metar_details(report):
+    """Keep station observations separate from trend forecasts and remarks."""
+    body = re.split(r"\s(?:RMK|BECMG|TEMPO|NOSIG|PROB\d\d|FM\d+)\b", report["rawOb"])[0]
+    groups = body.rstrip("=").split()
+    codes = (label(report.get("wxString")) or "").split() or groups
+    weather_codes = [
+        code
+        for code in codes
+        if re.fullmatch(
+            r"[-+]?(?:VC)?(?:MI|PR|BC|DR|BL|SH|TS|FZ)?(?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|SQ|FC|SS|DS)+|VC(?:SH|TS)|TS",
+            code,
+        )
+    ]
+    phenomena = {
+        name: True
+        for code, name in (
+            ("TS", "storm"),
+            ("RA", "rain"),
+            ("GR", "hail"),
+            ("FG", "fog"),
+            ("DZ", "drizzle"),
+            ("BR", "mist"),
+            ("GS", "pellets"),
+            ("SN", "snow"),
+        )
+        if any(code in item and not item.startswith("VC") for item in weather_codes)
+    }
+    if any(item.startswith("VC") for item in weather_codes):
+        phenomena["vicinity"] = True
+    layers = []
+    clouds = report.get("clouds")
+    for item in clouds[:6] if isinstance(clouds, list) else []:
+        if isinstance(item, dict) and (cover := label(item.get("cover"))):
+            base = number(item.get("base"))
+            layers.append(
+                {
+                    "cover": cover,
+                    "base_ft": base if base is not None and base >= 0 else None,
+                    "type": label(item.get("type")),
+                }
+            )
+    # International METARs give metres after the wind. AWC's visib is in statute miles.
+    metric = re.search(
+        r"\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)(?: \d{3}V\d{3})? (\d{4})\b", body
+    )
+    miles = str(report.get("visib", ""))
+    visibility = number(miles.rstrip("+"))
+    minimum = "CAVOK" in groups or bool(metric and metric[1] == "9999")
+    if minimum:
+        visibility = 10
+    elif metric:
+        visibility = int(metric[1]) / 1000
+    elif visibility is not None:
+        visibility = round(visibility * 1.609344, 2)
+        minimum = miles.endswith("+")
+    return {
+        "dewpoint_c": number(report.get("dewp")),
+        "pressure_hpa": number(report.get("altim")),
+        "gust_kt": number(report.get("wgst")),
+        "visibility_km": visibility,
+        "visibility_minimum": minimum,
+        "clouds": layers,
+        "weather_codes": weather_codes[:6],
+        "phenomena": list(phenomena),
+    }
+
+
 async def weather(session, icao):
     result = await fetch(
         session, "https://aviationweather.gov/api/data/metar", ids=icao, format="json"
@@ -239,7 +307,7 @@ async def weather(session, icao):
     if not isinstance(result, list):
         raise FeedError("No METAR available")
     report = next((r for r in result if isinstance(r, dict) and r.get("icaoId") == icao), None)
-    if not report or not report.get("rawOb"):
+    if not report or not isinstance(report.get("rawOb"), str) or not report["rawOb"]:
         raise FeedError("No METAR for this airport")
     observed = number(report.get("obsTime"))
     if not observed or not -600 <= datetime.now(UTC).timestamp() - observed < 10800:
@@ -252,10 +320,11 @@ async def weather(session, icao):
         "pressure": number(report.get("altim")),
         "category": label(report.get("fltCat")),
         "conditions": {
+            **metar_details(report),
             "report": report["rawOb"],
             "observed": datetime.fromtimestamp(observed, UTC).isoformat(),
             "sky": label(report.get("cover")),
-            "wind": report.get("wdir"),
+            "wind": "VRB" if report.get("wdir") == "VRB" else number(report.get("wdir")),
             "speed_kt": number(report.get("wspd")),
             "temperature_c": number(report.get("temp")),
             "category": label(report.get("fltCat")),

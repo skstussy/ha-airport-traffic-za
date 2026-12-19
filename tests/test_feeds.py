@@ -109,6 +109,34 @@ async def test_metar():
             await feeds.weather(client(rows), "FACT")
 
 
+def test_local_weather_groups():
+    data = feeds.metar_details(
+        {
+            "rawOb": "METAR FACT 191200Z 18013G25KT 130V210 1500 +TSRAGR BKN010CB 17/15 Q1010 TEMPO FG",
+            "visib": 0.93,
+            "altim": 1010,
+            "dewp": 15,
+            "wgst": 25,
+            "clouds": [{"cover": "BKN", "base": 1000, "type": "CB"}, None],
+        }
+    )
+    assert data["visibility_km"] == 1.5 and not data["visibility_minimum"]
+    assert set(data["phenomena"]) == {"storm", "rain", "hail"}
+    assert data["clouds"] == [{"cover": "BKN", "base_ft": 1000, "type": "CB"}]
+    assert (data["gust_kt"], data["pressure_hpa"], data["dewpoint_c"]) == (25, 1010, 15)
+    for text in ("CAVOK", "9999"):
+        clear = feeds.metar_details(
+            {"rawOb": f"METAR FAOR 191200Z 00000KT {text} BECMG TSRA", "visib": "6+"}
+        )
+        assert clear["visibility_km"] == 10 and clear["visibility_minimum"]
+        assert not clear["phenomena"]
+    nearby = feeds.metar_details(
+        {"rawOb": "METAR FAOR", "wxString": "VCTS -SHGS BR", "clouds": None}
+    )
+    assert set(nearby["phenomena"]) == {"vicinity", "pellets", "mist"}
+    assert nearby["visibility_km"] is None
+
+
 async def test_board():
     a = {
         "scheduled_in": "2026-12-01T10:15:00Z",

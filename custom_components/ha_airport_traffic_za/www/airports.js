@@ -80,7 +80,7 @@ export function airportPicker(card, data) {
 
 export function awayBar(card) {
   if (!card.away) return "";
-  return `<div class="away"><span>${card.preview ? "Quick view · Free radar" : "Configured airport"}</span>
+  return `<div class="away"><span>${esc(airports[card.icao]?.[0])} · ${card.preview ? "Quick view · Free radar" : "Configured airport"}</span>
     <button data-action="default-airport">Back to ${esc(card.away)}</button></div>`;
 }
 

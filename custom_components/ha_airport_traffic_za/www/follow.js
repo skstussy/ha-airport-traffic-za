@@ -57,6 +57,7 @@ export function startFollow(card, id) {
 }
 
 export function setZoom(card, zoom, auto = false) {
+  if (card.replay?.overview) card.replay.overview = false;
   card.zoom = zoom;
   if (card.session) {
     card.session.auto = auto;
@@ -79,10 +80,37 @@ function autoZoom(card, p) {
   return [8, 4, 2, 1].find(z => radius / z >= needed) || 1;
 }
 
+function replayCentre(card,fix) {
+  const r=card.replay;
+  if (!r.overview) return [fix.x,fix.y];
+  const mid = values => (Math.min(...values)+Math.max(...values))/2;
+  const x=mid(r.points.map(p=>p.x)), y=mid(r.points.map(p=>p.y));
+  const radius=Math.max(1,...r.points.map(p=>Math.hypot(p.x-x,p.y-y)));
+  // The original radar circle always contains all fixes if the bounding box does not.
+  const fit=[8,4,2,1].find(z=>card.data.radius_km/z>=radius*1.12);
+  card.zoom=fit || 1;
+  return fit ? [x,y] : [0,0];
+}
+
+export function pathOverview(card,scale) {
+  if (!card.replay?.overview) return "";
+  const points=card.replay.points;
+  const path=points.map((p,i)=>{
+    const x=300+(p.x-card.view[0])*scale, y=250-(p.y-card.view[1])*scale;
+    const start=!i || p.gap || p.uncertain || points[i-1].uncertain;
+    const name=i===0?"Start":i===points.length-1?"End":"";
+    const dy=i===0?-21:30;
+    const dot=`<circle cx="${x}" cy="${y}" r="${name?5:3}" stroke="#071322" fill="${p.uncertain?"#ffc67d":"#8acaff"}"><title>${sampleLabel(p)}</title></circle>`;
+    const label=name?`<text x="${x}" y="${y+dy}" fill="#fff" stroke="#071322" stroke-width="3" paint-order="stroke" text-anchor="middle" font-size="11">${name} · ${clock(p.time)}</text>`:"";
+    return {cmd:(start?"M":"L")+x+" "+y,mark:dot+label};
+  });
+  return `<g class="flight-path" pointer-events="none"><path d="${path.map(p=>p.cmd).join("")}" stroke="#a9d6ff" stroke-dasharray="4 4" stroke-width="2.4" fill="none"/>${path.map(p=>p.mark).join("")}</g>`;
+}
+
 export function updateFollow(card) {
   if (card.session?.archived) {
     const fix = card.replay.points[card.replay.index];
-    card.view = [fix.x, fix.y];
+    card.view = replayCentre(card,fix);
     return;
   }
   if (card.online && !card.restored) {
@@ -130,7 +158,7 @@ export function updateFollow(card) {
   card.follow = card.lost ? null : s.id;
   card.selected = s.id;
   const fix = card.replay?.points[card.replay.index];
-  card.view = fix ? [fix.x, fix.y] : card.lost ? [last.x, last.y] : [p.east_km, p.north_km];
+  card.view = fix ? replayCentre(card,fix) : card.lost ? [last.x, last.y] : [p.east_km, p.north_km];
   card.followDeadline = card.lost ? last.time + timeout(card) : overdue;
 }
 
@@ -178,6 +206,11 @@ export function replayAction(card, action, index) {
   if (action === "smooth") card.smooth = !card.smooth;
   if (["smooth","rate"].includes(action) && !card.replay) return;
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
+  if (action === "overview") {
+    if (!r.overview) r.previousZoom = card.zoom;
+    else card.zoom = r.previousZoom;
+    r.overview = !r.overview;
+  }
   if (["previous","next"].includes(action)) {
     index = r.index + (action === "previous" ? -1 : 1);
     action = "scrub";
@@ -228,10 +261,11 @@ export function animateReplay(card, scale) {
   if (!b || b.gap || a.uncertain || b.uncertain) return;
   const x = (b.x-a.x)*scale, y = (a.y-b.y)*scale;
   const marker = card.shadowRoot.querySelector(".map .target");
-  if (!marker || Math.hypot(x,y) > 220 || Math.hypot(x,y) < 1) return;
+  const ox=300+(a.x-card.view[0])*scale, oy=250-(a.y-card.view[1])*scale;
+  if (!marker || Math.hypot(ox+x-300,oy+y-250)>224 || Math.hypot(x,y) < 1) return;
   const label = card.shadowRoot.querySelector(".replay-mark");
   if (label) label.textContent += " · Estimated motion";
-  marker.animate([{transform:"translate(300px,250px)"},{transform:`translate(${300+x}px,${250+y}px)`}],{duration,fill:"forwards"});
+  marker.animate([{transform:`translate(${ox}px,${oy}px)`},{transform:`translate(${ox+x}px,${oy+y}px)`}],{duration,fill:"forwards"});
 }
 
 export function sampleLabel(fix) {
@@ -256,6 +290,7 @@ export function timeline(card, compact = false) {
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
       <button data-action="rate" title="Playback speed · 1× plays one report per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
       <button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
+      <button data-action="overview" aria-pressed="${!!r?.overview}" title="Fit all recorded positions">Full path</button>
     </div>
     <small data-sample>${compact ? "" : r ? sampleLabel(points[index]) : clock(points[0].time,true) + " – " + clock(points.at(-1).time,true) + " SAST"}</small>
     ${!compact && (card.options.trails || r) ? '<small class="trail-key">Trail <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>' : ""}
@@ -418,7 +453,7 @@ export function compactFollow(card, p) {
   const age = `<span data-age="${fix.time}">${ageLabel(fix.time)}</span>`;
   return `<div class="scope-info compact-follow">
     <b>${esc(fix.name || card.session.name)}</b>
-    ${r ? `<strong class="amber">Replay · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + " · " + age}
+    ${r ? `<strong class="amber">${r.points.length===1?"Recorded position":"Replay"} · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + " · " + age}
     <small>${esc(phaseText(card,p))} · ${num(fix.alt," ft")} · ${num(fix.speed," kt")} · ${course(fix)}</small>
     ${timeline(card,true)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
@@ -446,7 +481,7 @@ export function followPanel(card, p, home) {
   const metric = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`;
   return `<section class="tracker" aria-label="Aircraft tracking">
     <div class="track-row">
-      <b>${esc(last.name || s.name)} ${r ? `<span class="amber">Replay · ${r.index+1}/${r.points.length}</span>` : signalLabel(card)}</b>
+      <b>${esc(last.name || s.name)} ${r ? `<span class="amber">${r.points.length===1 ? "Recorded position" : `Replay · ${r.index+1}/${r.points.length}`}</span>` : signalLabel(card)}</b>
       ${s.archived ? "" : `<button data-action="auto" aria-pressed="${s.auto === true}" ${card.lost || r ? "disabled" : ""}>Auto zoom</button>`}
       ${s.archived ? '<span class="archive-label">History</span>' : '<button data-action="stop-follow">Stop</button>'}
     </div>

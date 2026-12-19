@@ -19,9 +19,11 @@ from .history import FlightHistory
 from .preview import AirportViews
 from .watch import EVENTS, THRESHOLDS
 from .watch_store import Watches, eligible_phones
+from .weather_grid import WeatherGrids
 
 WATCHES = f"{DOMAIN}.watches"
 VIEWS = f"{DOMAIN}.views"
+GRIDS = f"{DOMAIN}.weather_grids"
 HISTORY_TIMER = f"{DOMAIN}.history_timer"
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,6 +77,25 @@ def handle(hass, connection, msg):
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_watch", str(err))
         return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/weather_grid",
+        vol.Required("source"): vol.In(AIRPORTS),
+        vol.Required("icao"): vol.In(AIRPORTS),
+    }
+)
+@websocket_api.async_response
+async def weather_grid(hass, connection, msg):
+    source = msg["source"]
+    if not any(
+        e.data["airport"] == source for e in hass.config_entries.async_loaded_entries(DOMAIN)
+    ) or not readable(hass, connection.user, source, "airborne"):
+        connection.send_error(msg["id"], "unavailable", "Airport unavailable.")
+        return
+    result = await hass.data[GRIDS].read(async_get_clientsession(hass), msg["icao"])
     connection.send_result(msg["id"], result)
 
 
@@ -154,6 +175,8 @@ def start_history(hass, entry):
 
 
 async def setup(hass):
+    websocket_api.async_register_command(hass, weather_grid)
+    hass.data[GRIDS] = WeatherGrids()
     websocket_api.async_register_command(hass, history)
     hass.data[VIEWS] = AirportViews(hass.data[DOMAIN])
     websocket_api.async_register_command(hass, preview)

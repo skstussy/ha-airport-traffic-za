@@ -1,5 +1,6 @@
 """Render the actual card against a small synthetic Home Assistant state."""
 
+import base64
 import json
 import math
 from pathlib import Path
@@ -175,6 +176,9 @@ def open_dashboard(browser, width, *, requests=None):
             "airport-traffic-za.js",
             "airports.js",
             "library.js",
+            "weather.js",
+            "rain.js",
+            "model.js",
             "alerts.js",
             "map.js",
             "ui.js",
@@ -375,9 +379,25 @@ def test_favourites_history_and_instruments(browser, width):
     field.fill("nothing")
     assert not page.locator(".record").count()
     field.fill("ZSTST")
+    page.evaluate("""()=>{
+        const radar=h.states["sensor.cpt_airborne"];
+        h.states["sensor.cpt_airborne"]={...radar,attributes:{...radar.attributes,updated:new Date().toISOString()}};
+        track.name="NEW123";
+        card.hass={...h};
+    }""")
+    assert field.input_value() == "ZSTST"
+    assert "NEW123" in page.locator(".record").inner_text()
     page.locator(".record").click()
     page.locator(".archive-label").wait_for()
     assert page.evaluate("card.session.archived && card.session.id==='gone'")
+    assert page.evaluate("card.view") == [3, 0]
+    assert not page.locator(".windsock").count()
+    assert page.locator(".timeline").bounding_box()["y"] < page.viewport_size["height"]
+    page.locator("[data-action=overview]").click()
+    assert page.evaluate("card.view") == [5, 2]
+    assert page.locator(".flight-path path").get_attribute("d").count("M") == 2
+    assert page.locator(".flight-path circle").count() == 3
+    page.locator("[data-action=overview]").click()
     assert page.evaluate("card.view") == [3, 0]
     assert page.locator(".target").count() == 1
     assert page.locator(".target").get_attribute("data-id") == "gone"
@@ -404,11 +424,12 @@ def test_favourites_history_and_instruments(browser, width):
     page.get_by_label("Exit fullscreen").click()
     page.locator("[data-action=live-follow]").click()
     assert page.evaluate("card.session.id==='ZS-SZF' && !card.replay")
-    assert page.evaluate("requests.length") == 3
+    assert page.evaluate("requests.length") == 4
     page.evaluate("track.points=track.points.slice(0,1)")
     page.locator("[data-action=flight-history]").click()
     page.locator(".record").click()
     page.get_by_text("Single recorded position").wait_for()
+    assert "Replay" not in page.locator(".replay-mark").inner_text()
     assert not page.locator("[data-action=play-follow]").count()
     page.locator("[data-action=live-follow]").click()
     assert page.evaluate("card.session.id==='ZS-SZF' && !card.replay")
@@ -418,6 +439,193 @@ def test_favourites_history_and_instruments(browser, width):
     assert page.locator(".name select").input_value() == "FAOR"
 
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1180])
+def test_weather_layers(browser, width):
+    page, errors = open_dashboard(browser, width)
+    data = snapshot()
+    data["states"]["sensor.cpt_temperature"]["attributes"].update(
+        wind=180,
+        gust_kt=25,
+        dewpoint_c=12,
+        pressure_hpa=1011,
+        visibility_km=3,
+        clouds=[dict(cover="BKN", base_ft=1200, type="CB")],
+        weather_codes=["+TSRAGR"],
+        phenomena=["rain", "storm", "hail"],
+    )
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        window.h=h;
+        card.setConfig({entity:"sensor.cpt_airborne",sky:true});
+        card.hass=h;
+    }""",
+        data,
+    )
+    sock = page.locator(".windsock")
+    assert "180° 13G25 kt" in sock.text_content()
+    assert sock.locator("g").first.get_attribute("transform") == "rotate(270)"
+    assert "Hail" in page.locator(".wx-station").text_content()
+    sock.locator("text").click()
+    body = page.locator(".wx-dialog .report").inner_text()
+    assert "RWY 19" in body and "Head 12.6 kt" in body
+    assert "Broken 1 200 ft CB" in body.replace("\xa0", " ")
+    assert "Pressure" in body and "Visibility" in body
+    page.keyboard.press("Escape")
+    page.get_by_label("Radar layers and colour key").click()
+    page.locator("[data-layer=windsock]").uncheck()
+    assert not sock.count()
+    page.locator("[data-layer=windsock]").check()
+    page.get_by_label("Radar layers and colour key").click()
+    page.evaluate("card.weather.wind='VRB';card.render()")
+    assert "VRB" in sock.text_content() and not sock.locator(".flutter").count()
+    page.evaluate("card.weather.speed_kt=0;card.render()")
+    assert "Calm" in sock.text_content()
+    page.evaluate("card.weather=null;card.render()")
+    assert not sock.count() and not page.locator(".wx-station").count()
+    assert "unavailable" in page.locator(".weather").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert not errors
+    page.close()
+
+
+def test_rain_tiles(browser):
+    page, errors = open_dashboard(browser, 1024)
+    now = page.evaluate("Math.floor(Date.now()/1000)")
+    tiles = []
+    headers = {"Access-Control-Allow-Origin": "*"}
+
+    def png(color):
+        encoded = page.evaluate(
+            """color=>{
+            let c=document.createElement('canvas');c.width=c.height=512;
+            let g=c.getContext("2d");g.fillStyle=color;g.fillRect(0,0,512,512);
+            return c.toDataURL().split(",")[1]
+        }""",
+            color,
+        )
+        return base64.b64decode(encoded)
+
+    clear, blue, green = map(png, ("transparent", "blue", "green"))
+
+    def serve(route):
+        url = route.request.url
+        tiles.append(url)
+        if "weather-maps.json" in url:
+            route.fulfill(
+                headers=headers,
+                json={
+                    "host": "https://untrusted.invalid",
+                    "radar": {
+                        "past": [
+                            {"time": now - 600, "path": "/v2/radar/abc123"},
+                            {"time": now, "path": "/v2/radar/abc456"},
+                        ]
+                    },
+                },
+            )
+        else:
+            route.fulfill(
+                content_type="image/png",
+                headers=headers,
+                body=clear if "coverage" in url else green if "abc456" in url else blue,
+            )
+
+    page.route("https://*.rainviewer.com/**", serve)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    assert not tiles
+    page.get_by_label("Radar layers and colour key").click()
+    page.locator("[data-layer=rain]").check()
+    pixel = (
+        "card.shadowRoot.querySelector('canvas').getContext('2d').getImageData(300,250,1,1).data"
+    )
+    page.wait_for_function(pixel + "[1]===128")
+    assert any("/512/7/70/76/" in t for t in tiles)
+    assert not any("33.97" in t or "18.60" in t for t in tiles)
+    page.get_by_label("Rain opacity").fill("35")
+    assert page.locator(".rain-canvas").evaluate("e=>e.style.opacity") == "0.35"
+    page.get_by_label("Radar layers and colour key").click()
+    page.locator("[data-action=rain-loop]").click()
+    page.wait_for_function(pixel + "[2]===255")
+    page.clock.fast_forward(1300)
+    page.wait_for_function(pixel + "[1]===128")
+    assert page.locator(".target").count() == 7
+    # The CPT map crosses two tile rows. One catalogue, two masks and two frames.
+    assert len(tiles) == len(set(tiles)) == 7
+    page.locator("[data-action=rain-loop]").click()
+    page.get_by_label("Fullscreen radar").click()
+    page.wait_for_function(pixel + "[1]===128")
+    page.get_by_label("Exit fullscreen").click()
+    page.evaluate("card.options.rain=false;card.render()")
+    assert not page.locator(".rain-canvas").count()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("outage", [True, False])
+def test_no_radar_coverage_and_model(browser, outage):
+    page, errors = open_dashboard(browser, 380)
+    calls = []
+    mask = page.evaluate("""()=>{
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+        canvas.getContext("2d").fillRect(0,0,512,512);
+        return canvas.toDataURL().split(",")[1]
+    }""")
+    now = page.evaluate("Math.floor(Date.now()/1000)")
+
+    def serve(route):
+        calls.append(route.request.url)
+        headers = {"Access-Control-Allow-Origin": "*"}
+        if outage:
+            route.fulfill(status=503, headers=headers)
+        elif "weather-maps" in calls[-1]:
+            route.fulfill(
+                headers=headers,
+                json={"radar": {"past": [{"time": now, "path": "/v2/radar/abc123"}]}},
+            )
+        else:
+            route.fulfill(content_type="image/png", headers=headers, body=base64.b64decode(mask))
+
+    page.route("https://*.rainviewer.com/**", serve)
+    page.evaluate(
+        """([h,offline])=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.grids=[];
+        h.callWS=async m=>{
+          if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+          grids.push(m);
+          if(offline)throw Error();
+          return {retry:1800,spacing:24,frames:[{time:Math.floor(Date.now()/1000),cells:Array(25).fill([2,80,16,270])}]};
+        };
+        card.setConfig({entity:'sensor.cpt_airborne',rain:true,modelWind:true,modelCloud:true,modelRain:true});
+        card.hass=h;
+    }""",
+        [snapshot(), outage],
+    )
+    page.get_by_text("Rain unavailable" if outage else "No radar coverage", exact=True).wait_for()
+    assert not any("/v2/radar/" in c for c in calls)
+    assert page.evaluate("grids") == [
+        dict(type="ha_airport_traffic_za/weather_grid", source="FACT", icao="FACT")
+    ]
+    if outage:
+        assert "Unavailable" in page.locator(".model-legend").inner_text()
+    else:
+        assert page.locator(".model-grid .flow").count() >= 9
+        assert page.locator(".model-grid rect").count() >= 18
+    assert page.locator(".windsock").count() and page.locator(".target").count() == 7
+    page.get_by_label("Radar layers and colour key").click()
+    page.locator("[data-layer=modelWind]").uncheck()
+    assert not page.locator(".flow").count()
     assert not errors
     page.close()
 
@@ -437,6 +645,9 @@ def test_upgrade_uses_versioned_modules(browser):
             "ui",
             "airports",
             "library",
+            "weather",
+            "rain",
+            "model",
             "scope",
             "runways",
             "navigation",

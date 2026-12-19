@@ -223,6 +223,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
     return [x-r,y-r,x+r,y+r];
   });
   const [ax,ay] = base.airport;
+  if(options.weather && options.windsock) occupied.push([ax-14,ay-57,ax+57,ay+6]);
   occupied.push(
     ...(!base.ends.length ? [[ax-20,ay+10,ax+20,ay+32]] : []),
     [0, 0, 102, 68],

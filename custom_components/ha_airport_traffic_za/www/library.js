@@ -54,7 +54,7 @@ export function openLibrary(card, action) {
     else if (selected?.points && card.data) showHistory(card,selected);
     else card.render();
     card.shadowRoot.querySelector(`[data-action="${action}"]`)?.focus({preventScroll:true});
-    if (selected?.points) card.shadowRoot.querySelector(".scope")?.scrollIntoView({block:"nearest"});
+    if (selected?.points) card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"end"});
   });
   const command = {type:"ha_airport_traffic_za/history", icao:card.icao,
     source:card.preview?.source || card.icao};
@@ -122,10 +122,26 @@ export function openLibrary(card, action) {
       status.textContent = "Waiting for radar data. Reopen history after the first report.";
       return;
     }
-    card._hass.callWS(command).then(result => {
-      if (!dialog.open) return;
-      tracks = result.tracks || [];
-      draw();
-    }).catch(() => { status.textContent = "History unavailable. Check your connection and reload."; });
+    let sequence = 0;
+    async function refresh() {
+      const token = ++sequence;
+      try {
+        const result = await card._hass.callWS(command);
+        if (!dialog.isConnected || !dialog.open || token !== sequence || pending) return;
+        const scroll = list.scrollTop;
+        const active = card.shadowRoot.activeElement?.dataset.record;
+        tracks = result.tracks || [];
+        draw();
+        list.scrollTop = scroll;
+        if (active) {
+          const row = [...list.children].find(el=>el.dataset.record===active);
+          (row || field).focus({preventScroll:true});
+        }
+      } catch {
+        if (token===sequence) status.textContent = "History unavailable. Check your connection and reopen.";
+      }
+    }
+    dialog.addEventListener("reports", refresh);
+    refresh();
   }
 }

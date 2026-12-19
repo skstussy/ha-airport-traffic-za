@@ -21,9 +21,27 @@ except ImportError:  # Home Assistant before the Probatio migration
     import voluptuous as vol
 
 
+WEATHER_EVENTS = {
+    "rain": "Rain reported",
+    "storm": "Thunderstorm reported",
+    "hail": "Hail reported",
+    "fog": "Fog reported",
+    "wind": "Surface wind at least 20 kt",
+    "gust": "Gust at least 30 kt",
+    "visibility": "Visibility below 5 km",
+    "ifr": "Flight category becomes IFR or LIFR",
+}
+
+
 def _validate(config):
     """Require exactly the identifier shown by the selected device trigger."""
     kind = config["type"]
+    if kind == "weather":
+        if "condition" not in config or "minutes" in config or set(FILTERS).intersection(config):
+            raise vol.Invalid("Choose an airport weather condition")
+        return config
+    if "condition" in config:
+        raise vol.Invalid("Conditions apply only to weather")
     if kind in ALERTS:
         if config["movement"] not in STAGES or "minutes" not in config:
             raise vol.Invalid("Choose a timing event and a threshold")
@@ -43,7 +61,8 @@ def _validate(config):
 TRIGGER_SCHEMA = vol.All(
     DEVICE_TRIGGER_BASE_SCHEMA.extend(
         {
-            vol.Required("type"): vol.In((*FILTERS, *ALERTS)),
+            vol.Required("type"): vol.In((*FILTERS, *ALERTS, "weather")),
+            vol.Optional("condition"): vol.In(WEATHER_EVENTS),
             vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=180)),
             vol.Required("movement", default="detected"): vol.In(MOVEMENTS),
             **{vol.Optional(key): str for key in FILTERS},
@@ -68,7 +87,7 @@ async def async_get_triggers(hass, device_id):
         return []
     return [
         {"platform": "device", "domain": DOMAIN, "device_id": device_id, "type": kind}
-        for kind in (*FILTERS, *ALERTS)
+        for kind in (*FILTERS, *ALERTS, "weather")
     ]
 
 
@@ -91,6 +110,12 @@ def _field(kind):
 async def async_get_trigger_capabilities(hass, config):
     """Render native selectors with no templates or YAML."""
     kind = config["type"]
+    if kind == "weather":
+        return {
+            "extra_fields": vol.Schema(
+                {vol.Required("condition", default="storm"): vol.In(WEATHER_EVENTS)}
+            )
+        }
     if kind in ALERTS:
         return {
             "extra_fields": vol.Schema(
@@ -144,6 +169,34 @@ def async_watch_radar(hass, entry):
 
     updated()
     entry.async_on_unload(radar.async_add_listener(updated))
+    weather = entry.runtime_data["weather"]
+    previous = {}
+    last = None
+
+    @callback
+    def weather_changed():
+        nonlocal last
+        w = (weather.data or {}).get("conditions") if weather.last_update_success else None
+        if not w or not w.get("observed") or (last and w["observed"] <= last):
+            return
+        last = w["observed"]
+        flags = {k: k in w.get("phenomena", []) for k in ("rain", "storm", "hail", "fog")}
+        if w.get("category"):
+            flags["ifr"] = w["category"] in ("IFR", "LIFR")
+        if w.get("speed_kt") is not None:
+            flags["wind"] = w["speed_kt"] >= 20
+            flags["gust"] = (w.get("gust_kt") or 0) >= 30
+        if w.get("visibility_km") is not None and not w.get("visibility_minimum"):
+            flags["visibility"] = w["visibility_km"] < 5
+        elif (w.get("visibility_km") or 0) >= 5:
+            flags["visibility"] = False
+        for key, active in flags.items():
+            if active and previous.get(key) is False:
+                async_dispatcher_send(hass, f"{DOMAIN}:{icao}:weather:{key}", w)
+        previous.update(flags)
+
+    weather_changed()
+    entry.async_on_unload(weather.async_add_listener(weather_changed))
 
 
 async def async_attach_trigger(hass, config, action, trigger_info):
@@ -154,6 +207,26 @@ async def async_attach_trigger(hass, config, action, trigger_info):
     movement = config["movement"]
     kind = config["type"]
     job = HassJob(action, f"{DOMAIN} {kind} {movement}")
+
+    if kind == "weather":
+        condition = config["condition"]
+
+        @callback
+        def on_weather(report):
+            payload = {
+                **trigger_info["trigger_data"],
+                "platform": "device",
+                "domain": DOMAIN,
+                "device_id": config["device_id"],
+                "airport_icao": icao,
+                "type": kind,
+                "condition": condition,
+                "weather": report,
+                "description": f"{AIRPORTS[icao].iata} · {WEATHER_EVENTS[condition]}",
+            }
+            hass.async_run_hass_job(job, {"trigger": payload}, Context())
+
+        return async_dispatcher_connect(hass, f"{DOMAIN}:{icao}:weather:{condition}", on_weather)
 
     @callback
     def matched(row):
