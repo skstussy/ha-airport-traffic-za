@@ -1,3 +1,4 @@
+import { ageLabel, compass, countries, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
 import { aircraftIcon, approachLabel } from "./tracking.js";
 
 const esc = (value) =>
@@ -55,7 +56,11 @@ const shapes = {
 export function icon(key, size = 18) {
   return `<svg class="icon" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${shapes[key]}"/></svg>`;
 }
-export function jet(angle = 45, size = 20, type) {
+export const neutral = "M0-10A10 10 0 1 0 0 10A10 10 0 1 0 0-10 M0-6A6 6 0 1 1 0 6A6 6 0 1 1 0-6 M0-2A2 2 0 1 0 0 2A2 2 0 1 0 0-2";
+
+export function jet(angle, size = 20, type) {
+  if (!trackKnown(angle))
+    return `<svg class="icon" role="img" aria-label="Track unknown" viewBox="-17 -17 34 34" width="${size}" height="${size}"><path d="${neutral}" fill-rule="evenodd" fill="currentColor"/></svg>`;
   const plane = aircraftIcon(type)[2];
   return `<svg class="icon" aria-hidden="true" viewBox="-17 -17 34 34" width="${size}" height="${size}"><path d="${plane}" fill="currentColor" transform="rotate(${Number(angle) || 0})"/></svg>`;
 }
@@ -63,35 +68,77 @@ export const flag = `<svg class="flag" aria-label="South Africa" role="img" view
 export function empty(title, note = "", key = "radar") {
   return `<div class="empty"><span>${icon(key, 26)}</span><b>${esc(title)}</b>${note ? `<small>${esc(note)}</small>` : ""}</div>`;
 }
-export function details(p, open) {
+export const waiting = (iso) => Date.parse(iso) <= Date.now();
+const estimate = (iso) => waiting(iso) ? "Awaiting update" : clock(iso);
+const positionAge = (p) => {
+  const when = Date.parse(p.observed);
+  return `<span data-age="${when}">${ageLabel(when)}</span>`;
+};
+
+function trend(value, unit) {
+  if (!Number.isFinite(value)) return "";
+  const change = (value > 0 ? "+" : "") + value + " " + unit;
+  return `<span class="trend" title="Change since previous report" aria-label="${change} since previous report">${value > 0 ? "↑" : value < 0 ? "↓" : "→"} ${Math.abs(value)} ${unit}</span>`;
+}
+
+function profile(p, home, places) {
+  const code = p.operator;
+  const country = Object.hasOwn(countries, code) && countries[code];
+  const carrier = country ? `<img class="carrier" alt="" src="${routeIcon(code + ".png")}">
+    <img class="nation" alt="${country}" src="${routeIcon("flag-" + country + ".svg")}">` : "";
+  const kind = aircraftIcon(p.aircraft_type)[0];
+  const name = modelName(p.aircraft_type);
+  const route = p.origin && p.destination ? `<div class="profile-route">
+    ${endpoint(p.origin, places)} → ${endpoint(p.destination, places)}</div>` : "";
+  const bearing = fromHome(p, home);
+  const metrics = [
+    ["Registration", esc(p.registration)],
+    ["Track", trackKnown(p.track) ? Math.round(p.track) % 360 + "° " + compass(p.track) : "Unknown"],
+    ["Vertical speed", num(p.vertical_fpm, " ft/min")],
+    ["Radar distance", esc(p.distance_km.toFixed(1)) + " km"],
+    ["Movement", esc(approachLabel[p.approach] || p.movement || (p.ground ? "On ground" : "Airborne"))],
+    ["Position time", clock(p.observed, true) + " · " + positionAge(p)],
+  ];
+  if (bearing) metrics.push(["From home", bearing]);
+  if (p.eta) metrics.push(["Provider ETA", clock(p.eta)]);
+  if (p.trend?.altitude != null) metrics.push(["Altitude change", trend(p.trend.altitude, "ft")]);
+  if (p.trend?.speed != null) metrics.push(["Speed change", trend(p.trend.speed, "kt")]);
+  return `<div class="extra">
+    <div class="profile"><b>${esc(name || p.aircraft_type || "Unknown type")}</b>
+      <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
+      ${p.airline ? `<div class="operator">${carrier}${esc(p.airline)} ${esc(p.booking_code || p.flight_number || "")}</div>` : ""}
+      ${route}
+    </div>
+    ${metrics.map(([name, value]) => `<div><small>${name}</small><b>${value}</b></div>`).join("")}
+  </div>`;
+}
+
+export function details(p, open, home, places) {
   if (!p) return "";
   if (p.historical) return lastPosition(p, false);
-  const angle = Number.isFinite(p.track) ? Math.round(p.track) % 360 : null;
-  const route =
-    p.origin && p.destination
-      ? `${esc(p.origin)} → ${esc(p.destination)}`
-      : esc(p.registration);
-  const metric = (label, value) =>
-    `<div><small>${label}</small><b>${value}</b></div>`;
-  const values = [
-    ["Registration", esc(p.registration)],
-    ["Track", angle == null ? "—" : angle + "°"],
-    ["Vertical speed", num(p.vertical_fpm, " ft/min")],
-    ["Distance", esc(p.distance_km.toFixed(1)) + " km"],
-    ["Movement", esc(approachLabel[p.approach] || p.movement || (p.ground ? "On ground" : "Airborne"))],
-    ["Position time", clock(p.observed, true)],
-  ];
-  if (p.eta) values.push(["Provider ETA", clock(p.eta)]);
+  const route = p.origin && p.destination
+    ? `${esc(p.origin)} → ${esc(p.destination)}` : esc(p.registration);
+  const metric = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`;
   return `<section class="details">
-   <button data-action="detail" aria-expanded="${open}" aria-label="Flight details for ${esc(p.callsign)}">
-    <span class="mark">${jet(angle ?? 45, 25, p.aircraft_type)}</span>
-    <span class="identity"><strong>${esc(p.callsign)}</strong><small>${esc(p.aircraft_type)} · ${route}</small></span>
+   <button data-action="detail" aria-expanded="${open}" aria-label="Flight details for ${esc(displayName(p))}">
+    <span class="mark">${jet(p.track, 25, p.aircraft_type)}</span>
+    <span class="identity"><strong>${esc(displayName(p))}</strong><small>${esc(p.aircraft_type)} · ${route}</small></span>
     ${metric("Altitude", p.ground ? "Ground" : num(p.altitude_ft, " ft"))}
     ${metric("Speed", num(p.speed_kt, " kt"))}
-    ${p.calculated_eta ? metric("Calc. ETA", `<span class="mint">${clock(p.calculated_eta)}</span>`) : metric("Distance", esc(p.distance_km.toFixed(1)) + " km")}
+    ${p.calculated_eta ? metric("Calc. ETA", `<span class="mint eta-value">${estimate(p.calculated_eta)}</span>`) : metric("Distance", esc(p.distance_km.toFixed(1)) + " km")}
     ${icon("chevron", 16)}
-   </button>${open ? `<div class="extra">${values.map((args) => metric(...args)).join("")}</div>` : ""}
+   </button>${open ? profile(p, home, places) : ""}
   </section>`;
+}
+
+export function scopeInfo(p) {
+  if (!p) return "";
+  const name = modelName(p.aircraft_type) || p.aircraft_type || "Unknown type";
+  const route = p.origin && p.destination ? " · " + p.origin + " → " + p.destination : "";
+  const status = p.historical ? "Last seen" : p.uncertain ? "Uncertain" : p.ground ? "Ground" :
+    [num(p.altitude_ft, " ft"), num(p.speed_kt, " kt"), trackKnown(p.track) ? compass(p.track) : "Track unknown"].join(" · ");
+  return `<div class="scope-info"><b>${esc(displayName(p))}</b> ${esc(name + route)}
+    <small>${status} · ${positionAge(p)}</small></div>`;
 }
 
 export function lastPosition(p, selectable = true) {
@@ -99,8 +146,8 @@ export function lastPosition(p, selectable = true) {
   const tag = selectable ? "button" : "div";
   const number = p.flight_number || p.booking_code;
   return `<${tag} class="history" ${selectable ? `data-id="${esc(p.id)}"` : ""}>
-    ${jet(p.track ?? 45, 22, p.aircraft_type)}
-    <span><b>${esc(p.callsign)}${number && number !== p.callsign ? " · " + esc(number) : ""}</b>
+    ${jet(p.track, 22, p.aircraft_type)}
+    <span><b>${esc(displayName(p))}${number && number !== p.callsign ? " · " + esc(number) : ""}</b>
     <small>${inbound ? approachLabel[p.approach] + " · Landing unconfirmed" : "Last known position"}</small></span>
     <span>Last seen<small>${clock(p.observed)} SAST</small></span>
   </${tag}>`;
@@ -110,8 +157,8 @@ export function trafficRow(p, current) {
   const climb = Number(p.vertical_fpm) || 0;
   const status = p.ground ? "Ground" : num(p.altitude_ft, " ft");
   return `<button class="row traffic ${p === current ? "chosen" : ""}" data-id="${esc(p.id)}" aria-pressed="${p === current}">
-    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track ?? 45, 21, p.aircraft_type)}</span>
-    <div><b>${esc(p.callsign)}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small></div>
+    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track, 21, p.aircraft_type)}</span>
+    <div><b>${esc(displayName(p))}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small></div>
     <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
     <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(approachLabel[p.approach] || p.movement || (p.ground ? "On ground" : climb > 125 ? "Climbing" : climb < -125 ? "Descending" : "Airborne"))}</small></div>
   </button>`;
@@ -146,9 +193,9 @@ export function liveBoard(rows, tab, planes) {
         : "";
       return `<${tag} class="row movement" ${action}>
       <span class="badge ${eta ? "mint" : ""}">${icon(eta ? "ground" : tab === "arrivals" ? "check" : "flight", 20)}</span>
-      <div><b>${esc(r.flight)}</b><small>${esc(r.aircraft_type || r.registration)}</small></div>
+      <div><b>${esc(displayName(r))}</b><small>${esc(r.aircraft_type || r.registration)}</small></div>
       <div class="${eta ? "mint" : ""}">${esc(approachLabel[r.approach] || r.status)}<small>${eta ? num(r.airport_distance_km, " km") : esc(r.registration)}</small></div>
-      <div><b>${clock(r.time)}</b><small>${eta ? "Calc. ETA" : "Observed"}</small></div></${tag}>`;
+      <div><b>${eta ? estimate(r.time) : clock(r.time)}</b><small>${eta ? "Calc. ETA" : "Observed"}</small></div></${tag}>`;
     })
     .join("");
 }
@@ -254,13 +301,14 @@ export function timetable(board, tab, planes, expanded) {
                 !r.registration ||
                 p.registration === r.registration),
           );
-        const status = matched
+        const overdue = matched && r.movement === "approaching" && waiting(r.time);
+        const status = overdue ? "Awaiting update" : matched
           ? delta === 0
             ? "On time"
             : Math.abs(delta) + " min " + (delta > 0 ? "late" : "early")
           : r.reported_status ||
             (r.cancelled ? "Cancelled / diverted" : "Awaiting radar");
-        const tone = r.cancelled
+        const tone = overdue ? "" : r.cancelled
           ? "cancel"
           : delta > 0 || (!matched && /delay/i.test(status))
             ? "late"
@@ -287,7 +335,7 @@ export function timetable(board, tab, planes, expanded) {
           <span class="journey-times">
             <span><small>${day}Scheduled</small><b>${clock(r.scheduled)}</b></span>
             ${length ? `<span><small>${r.duration_source === "scheduled" ? "Duration" : "Est. duration"}</small><b>${length}</b></span>` : ""}
-            <span class="journey-status ${tone}">${matched ? `<small>${esc(labels[r.movement])} ${clock(r.time)}</small>` : ""}<b>${esc(status)}</b></span>
+            <span class="journey-status ${tone}">${matched && !overdue ? `<small>${esc(labels[r.movement])} ${clock(r.time)}</small>` : ""}<b>${esc(status)}</b></span>
           </span>
         </button>
         ${open && !r.cancelled && !["landed", "departed"].includes(r.movement) ? `<button class="watch" data-watch="${esc(key)}">${icon("bell", 16)} Watch ${esc(r.flight)}</button>` : ""}

@@ -3,7 +3,7 @@
 from typing import NamedTuple
 
 DOMAIN = "ha_airport_traffic_za"
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 # Relative imports ignore a query string on their parent module. Put the whole
 # module graph and its assets under a new path on every upgrade.
 CARD_PATH = f"/{DOMAIN}/{VERSION}"

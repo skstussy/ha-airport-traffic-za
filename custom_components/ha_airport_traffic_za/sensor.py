@@ -153,6 +153,7 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
             attrs.update(data.get("traffic", {}))
             attrs.update(
                 board_enabled=self.board_enabled,
+                uncertain_count=data.get("uncertain"),
                 ground_count=data.get("on_ground"),
                 overhead_count=data.get("overhead"),
             )

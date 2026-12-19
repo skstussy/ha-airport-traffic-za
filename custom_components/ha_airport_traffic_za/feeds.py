@@ -212,6 +212,7 @@ async def radar(
     return {
         **movements,
         "airborne": len(flying),
+        "uncertain": sum(bool(p.get("uncertain")) for p in planes),
         "on_ground": sum(p["ground"] for p in planes),
         "overhead": sum(p["distance_km"] <= overhead for p in flying),
         "nearest": flying[0] if flying else None,

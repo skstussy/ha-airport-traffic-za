@@ -1,7 +1,8 @@
 // Geometry is in a 600 x 500 north-up plane. All assets resolve relative to this module.
 import runways from "./runways.js";
 import geography from "./map.js";
-import { esc } from "./ui.js";
+import { displayName, trackKnown } from "./aircraft.js";
+import { esc, neutral } from "./ui.js";
 import { aircraftIcon } from "./tracking.js";
 
 function contrast(hex) {
@@ -14,7 +15,7 @@ const coords = (p, scale, [east, north]) => [
   300 + (p.east_km - east) * scale,
   250 - (p.north_km - north) * scale,
 ];
-const track = (p) => (Number.isFinite(p.track) ? p.track : 0);
+
 const bounds = Object.fromEntries(
   ["roads", "rivers", "lakes", "land"].map((type) => [
     type,
@@ -31,8 +32,7 @@ const bounds = Object.fromEntries(
     }),
   ]),
 );
-function runwayLayer(rows, project, scale, extensions) {
-  const labels = [];
+function runwayLayer(rows, project, scale, extensions, labels) {
   const strips = rows.map(([a, lon, lat, b, lon2, lat2, width]) => {
     const [x, y] = project([lon, lat]), [u, v] = project([lon2, lat2]);
     const length = Math.hypot(u - x, v - y);
@@ -40,8 +40,7 @@ function runwayLayer(rows, project, scale, extensions) {
     const extent = 10 * scale;
     const w = Math.max(3.5, width * scale / 1000);
     if (scale >= 12) {
-      for (const [id, cx, cy] of [[a, x - 17 * dx, y - 17 * dy], [b, u + 17 * dx, v + 17 * dy]])
-        labels.push(`<text x="${cx}" y="${cy + 5}">${esc(id)}</text>`);
+      labels.push([a,x,y,-dx,-dy], [b,u,v,dx,dy]);
     }
     return `<g class="runway"><title>Runway ${esc(a)} / ${esc(b)}</title>
       ${extensions ? `<path class="extension" d="M${point(x, y)}l${point(-dx * extent, -dy * extent)}M${point(u, v)}l${point(dx * extent, dy * extent)}" stroke="#8de2dc" opacity=".72" stroke-width="1.6" stroke-dasharray="6 5"/>` : ""}
@@ -49,7 +48,7 @@ function runwayLayer(rows, project, scale, extensions) {
       <path d="M${point(x,y)}L${point(u,v)}" stroke="#243f56" stroke-width="${w}"/>
     </g>`;
   });
-  return strips.join("") + `<g class="runway-ends" fill="#e1f3ff" font-size="13" font-weight="700" stroke="#091726" stroke-width="4" paint-order="stroke" text-anchor="middle">${labels.join("")}</g>`;
+  return strips.join("");
 }
 
 export function basemap(data, scale, options, [east, north], home) {
@@ -77,23 +76,16 @@ export function basemap(data, scale, options, [east, north], home) {
       ? `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}"/>`
       : "";
   };
-  const labels = [];
-  const towns = geography.places
-    .map((p) => {
-      const [x, y] = project(p);
-      if (
-        x < 45 ||
-        x > 555 ||
-        y < 48 ||
-        y > 450 ||
-        Math.hypot(x - 300, y - 250) < 36 ||
-        labels.some(([u, v]) => Math.abs(u - x) < 95 && Math.abs(v - y) < 25)
-      )
-        return "";
-      labels.push([x, y]);
-      return `<text x="${x}" y="${y}" fill="#9ab6c8" text-anchor="middle" font-size="13" font-weight="500" stroke="#102333" stroke-width="3" paint-order="stroke">${esc(p[2])}</text>`;
-    })
-    .join("");
+  const towns = [], ends = [];
+  for (const p of geography.places) {
+    const [x, y] = project(p);
+    if (
+      x < 45 || x > 555 || y < 48 || y > 450 ||
+      Math.hypot(x - 300, y - 250) < 36 ||
+      towns.some(([u, v]) => Math.abs(u - x) < 95 && Math.abs(v - y) < 25)
+    ) continue;
+    towns.push([x, y, p[2]]);
+  }
   const [x, y] = project([...data.airport_position].reverse());
   const [hx, hy] = home ? project(home) : [];
   const size = 128 * scale;
@@ -105,7 +97,7 @@ export function basemap(data, scale, options, [east, north], home) {
     terrain &&
     url &&
     size / 2 >= Math.max(Math.abs(x - 300) + 300, Math.abs(y - 250) + 250);
-  return `<rect width="600" height="500" fill="#061326"/>
+  const svg = `<rect width="600" height="500" fill="#061326"/>
     ${relief ? `<image href="${esc(url)}" x="${x - size / 2}" y="${y - size / 2}" width="${size}" height="${size}"/>` : layer("land", "#172e40", "#457084", 1.2)}
     <g opacity=".62">${layer("roads", "none", "#405c70", 0.95)}
     ${layer("rivers", "none", "#316181", 1.1)}
@@ -113,8 +105,7 @@ export function basemap(data, scale, options, [east, north], home) {
     <defs><radialGradient id="vignette"><stop offset="53%" stop-color="#04101e" stop-opacity="0"/><stop offset="100%" stop-color="#04101e" stop-opacity=".5"/></radialGradient>
     <pattern id="lattice" width="40" height="40" patternUnits="userSpaceOnUse" x="20" y="10"><path d="M0 40V0H40" stroke="#83ddff" stroke-opacity=".14" fill="none"/></pattern></defs>
     <rect width="600" height="500" fill="url(#lattice)"/><rect width="600" height="500" fill="url(#vignette)"/>
-    ${towns}
-    ${strips ? runwayLayer(strips, project, scale, extensions) : ""}
+    ${strips ? runwayLayer(strips, project, scale, extensions, ends) : ""}
     ${home ? `<g class="home" transform="translate(${point(hx,hy)})"><title>Home</title><path d="M-11 0L0-10 11 0H8V9H2V2H-2V9H-8V0Z" fill="#61f2d2" stroke="#071421" stroke-width="2"/></g>` : ""}
     ${strips && scale >= 12 ? "" : `<g transform="translate(${point(x, y)})" fill="#c5d8ff">
       <circle r="6" fill="#0d233c" stroke="#a7bcff" stroke-width="2"/>
@@ -122,6 +113,7 @@ export function basemap(data, scale, options, [east, north], home) {
       <text y="27" stroke="#0b1b30" paint-order="stroke" stroke-width="4" text-anchor="middle" font-size="13" font-weight="750">${esc(data.iata)}</text>
     </g>`}
     ${east || north ? `<circle cx="${300 - east * scale}" cy="${250 + north * scale}" r="${data.radius_km * scale}" stroke="#61f2d2" stroke-opacity=".5" stroke-dasharray="2 6" fill="none"/>` : ""}`;
+  return { svg, towns, ends, airport: [x,y] };
 }
 
 export function grid(range) {
@@ -140,9 +132,59 @@ export function grid(range) {
     <text x="300" y="16">N</text><text x="541" y="255">E</text><text x="300" y="495">S</text><text x="59" y="255">W</text></g>`;
 }
 
+function overlaps(boxes, l, t, r, b) {
+  return boxes.some(([x,y,u,v]) => x < r+3 && u > l-3 && y < b+2 && v > t-2);
+}
+
+// Preserve actual positions. Move runway text aside with a leader and suppress
+// place names hidden under markers before assigning aircraft labels.
+function mapLabels(base, occupied) {
+  const labels = [];
+  for (const [id,x,y,dx,dy] of base.ends) {
+    const w = id.length * 5 + 3;
+    for (const [along,side] of [[18,0],[18,25],[18,-25],[38,0],[38,28],[38,-28],
+      [12,50],[12,-50],[60,0],[60,36],[60,-36],[82,0],[82,50],[82,-50]]) {
+      const cx = x + along*dx - side*dy, cy = y + along*dy + side*dx;
+      const box = [cx-w,cy-10,cx+w,cy+10];
+      if (overlaps(occupied, ...box)) continue;
+      occupied.push(box);
+      if (side || along > 18)
+        labels.push(`<path d="M${point(x,y)}L${point(cx,cy)}" stroke="#b3cddd" stroke-width="1"/>`);
+      labels.push(`<text x="${cx}" y="${cy+5}">${esc(id)}</text>`);
+      break;
+    }
+  }
+  const towns = [];
+  for (const [x,y,name] of base.towns) {
+    const w = name.length * 4.3;
+    const box = [x-w,y-13,x+w,y+4];
+    if (overlaps(occupied, ...box)) continue;
+    occupied.push(box);
+    towns.push(`<text x="${x}" y="${y}">${esc(name)}</text>`);
+  }
+  return `<g text-anchor="middle" font-size="13" stroke="#091726" stroke-width="4" paint-order="stroke">
+    <g class="towns" fill="#9ab6c8" font-weight="500">${towns.join("")}</g>
+    <g class="runway-ends" fill="#e1f3ff" font-weight="700">${labels.join("")}</g></g>`;
+}
+
+// Anchor to the actual fix, never a displaced icon. The hollow dot estimates
+// travel since that report. Both expire after one minute.
+function vector(p, origin, scale, color) {
+  const time = Date.parse(p.observed), elapsed = Date.now() - time;
+  if (p.ground || p.uncertain || p.historical || !trackKnown(p.track) ||
+      !Number.isFinite(time) || elapsed < 0 || elapsed >= 60000 ||
+      !Number.isFinite(p.speed_kt) || p.speed_kt < 1 || p.speed_kt > 750) return "";
+  const distance = p.speed_kt * 1.852 * scale / 60;
+  return `<g class="vector" transform="translate(${point(...origin)}) rotate(${p.track})" stroke="${color}" fill="none">
+    <path d="M0 0V-${distance}" stroke-dasharray="4 4" stroke-width="1.6"/>
+    <circle data-start="${time}" data-length="${distance}" cy="${-distance*elapsed/60000}" r="4" stroke-width="2"/>
+  </g>`;
+}
+
 // Prioritise the selected callsign, keep labels clear of all marker centres,
 // and omit lower-priority labels where a cluster leaves too little room.
-export function targets(planes, selected, trails, scale, labelsOn, view, colours) {
+export function targets(planes, selected, trails, scale, labelsOn, view, options, base) {
+  const { colours, altitudes, vectors, headings } = options;
   const [east, north] = view;
   const visible = planes
     .map((p) => ({ p, xy: coords(p, scale, view) }))
@@ -153,6 +195,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, colours
   const pins = [], leaders = [];
   for (const item of visible) {
     const [x, y] = item.xy;
+    item.origin = item.xy;
     for (let i = 0; i < 256; i++) {
       const angle = i * 2.399963, r = 24 * Math.sqrt(i);
       const u = x + r * Math.cos(angle), v = y + r * Math.sin(angle);
@@ -166,26 +209,44 @@ export function targets(planes, selected, trails, scale, labelsOn, view, colours
     }
     pins.push(item.xy);
   }
-  const occupied = visible.map(({ xy: [x, y] }) => [
-    x - 17,
-    y - 17,
-    x + 17,
-    y + 17,
-  ]);
+  const occupied = visible.map(({ p, xy: [x,y] }) => {
+    const r = p.id === selected ? 24 : 17;
+    return [x-r,y-r,x+r,y+r];
+  });
+  const [ax,ay] = base.airport;
   occupied.push(
-    [280, 260, 320, 282],
+    ...(!base.ends.length ? [[ax-20,ay+10,ax+20,ay+32]] : []),
     [0, 0, 102, 68],
-    [495, 0, 600, 73],
+    [455, 0, 600, 73],
     [0, 420, 145, 500],
     [524, 420, 600, 500],
   );
+  const geographyLabels = mapLabels(base, occupied);
+  if (vectors || headings) {
+    for (const {p, origin: [x,y]} of visible) {
+      if (p.ground || p.historical || p.uncertain || !trackKnown(p.track)) continue;
+      const rad = p.track * Math.PI / 180;
+      const length = Math.max(headings ? 38 : 0, vectors && p.speed_kt > 0 &&
+        Date.now() - Date.parse(p.observed) < 60000 ? Math.min(120,p.speed_kt * scale * 1.852 / 60) : 0);
+      for (let r=20; r<length+6; r+=10) {
+        const u=x+Math.sin(rad)*r, v=y-Math.cos(rad)*r;
+        occupied.push([u-5,v-5,u+5,v+5]);
+      }
+    }
+  }
   let labels = 0;
   const tails = [];
   const markers = visible
-    .map(({ p, xy: [x, y] }) => {
+    .map(({ p, xy: [x, y], origin }) => {
       const active = p.id === selected;
       const [kind, , plane] = aircraftIcon(p.aircraft_type);
       const color = p.historical ? colours.history : active ? colours.selected : p.colour;
+      if (vectors) tails.push(vector(p, origin, scale, color));
+      const oriented = trackKnown(p.track);
+      if (headings && oriented && !p.ground && !p.historical && !p.uncertain)
+        tails.push(`<path class="heading" transform="translate(${point(...origin)}) rotate(${p.track})"
+          d="M0 -16V-38 M-3 -34L0 -38L3 -34" stroke="${color}" stroke-width="1.6" fill="none"/>`);
+      const name = esc(displayName(p));
       const trail = trails.get(p.id) || [];
       for (let j = 1; j < trail.length; j++) {
         const [a, b] = trail[j - 1],
@@ -196,43 +257,40 @@ export function targets(planes, selected, trails, scale, labelsOn, view, colours
       }
       let tag = "";
       if (active || (labelsOn && labels < 14)) {
-        const text = String(p.callsign || p.id).slice(0, 10);
-        const width = text.length * 9 + 15;
+        const text = String(displayName(p)).slice(0, 10);
+        const altitude = altitudes && !p.historical && !p.ground && Number.isFinite(p.altitude_ft)
+          ? Math.round(p.altitude_ft) + " ft" : "";
+        const width = Math.max(text.length * 9.2, altitude.length * 8) + 15;
+        const h = altitude ? 39 : 24;
         const side = x < 350 ? 1 : -1;
-        for (const dy of [0, -26, 26, -48, 48]) {
+        for (const dy of [0, -28, 28, -50, 50, -74, 74, -98, 98]) {
           for (const dir of [side, -side]) {
-            const l = x + (dir === 1 ? 25 : -25 - width),
-              t = y - 12 + dy,
+            const l = x + (dir === 1 ? 28 : -28 - width),
+              t = y - h/2 + dy,
               r = l + width,
-              b = t + 24;
+              b = t + h;
             if (l < 6 || t < 8 || r > 594 || b > 492) continue;
-            if (
-              occupied.some(
-                ([a, h, c, k]) =>
-                  a < r + 3 && c > l - 3 && h < b + 2 && k > t - 2,
-              )
-            )
-              continue;
+            if (overlaps(occupied,l,t,r,b)) continue;
             occupied.push([l, t, r, b]);
             labels++;
-            tag = `<g transform="translate(${point(l - x, t - y)})">
-            <path d="M${dir === 1 ? 0 : width} 12 L${dir === 1 ? -11 : width + 11} ${12 - dy}" stroke="${color}" opacity=".7"/>
-            <rect width="${width}" height="24" rx="5" fill="${active ? color : "#071522"}" fill-opacity="${active ? 1 : 0.86}" stroke="${color}" stroke-opacity="${active ? 1 : 0.22}"/>
-            <text x="${width / 2}" y="17" text-anchor="middle" fill="${active ? contrast(color) : color}" font-size="14" font-weight="700">${esc(text)}</text>
+            tag = `<g class="tag" transform="translate(${point(l - x, t - y)})">
+            <path d="M${dir === 1 ? 0 : width} ${h/2} L${dir === 1 ? -14 : width + 14} ${h/2 - dy}" stroke="${color}" opacity=".7"/>
+            <rect width="${width}" height="${h}" rx="5" fill="${active ? color : "#071522"}" fill-opacity="${active ? 1 : 0.86}" stroke="${color}" stroke-opacity="${active ? 1 : 0.22}"/>
+            <text x="${width / 2}" y="17" text-anchor="middle" fill="${active ? contrast(color) : color}" font-size="14" font-weight="700">${esc(text)}${altitude ? `<tspan class="alt" x="${width/2}" dy="15" font-size="12" font-weight="500">${altitude}</tspan>` : ""}</text>
           </g>`;
             break;
           }
           if (tag) break;
         }
       }
-      return `<g class="target ${p.historical ? "historical" : ""} ${active ? "locked" : ""}" tabindex="0" data-id="${esc(p.id)}" role="button" aria-pressed="${active}" aria-label="${p.historical ? "Last seen " : ""}${esc(p.callsign)}" transform="translate(${point(x, y)})">
-       <title>${p.historical ? "Last seen · " : ""}${esc(p.callsign)} · ${kind} · ${esc(p.aircraft_type)} · ${esc(p.registration)}</title>
+      return `<g class="target ${p.historical ? "historical" : ""} ${active ? "locked" : ""}" tabindex="0" data-id="${esc(p.id)}" role="button" aria-pressed="${active}" aria-label="${p.historical ? "Last seen " : ""}${name}" transform="translate(${point(x, y)})">
+       <title>${p.historical ? "Last seen · " : ""}${name} · ${kind} · ${esc(p.aircraft_type)} · ${esc(p.registration)}${oriented ? "" : " · Track unknown"}</title>
        <circle r="21" fill="transparent"/>
        ${p.historical ? '<circle r="22" stroke="#bfd0de" stroke-width="2" stroke-dasharray="5 4" fill="#081421" fill-opacity=".7"/>' : active ? `<circle r="21" stroke="${color}" stroke-width="1.3" fill="#4dffdb" fill-opacity=".12"/><circle r="25" stroke="${color}" fill="none" stroke-opacity=".5" stroke-dasharray="8 31.27" stroke-width="2"/>` : ""}
-       <path class="jet" d="${plane}" transform="rotate(${track(p)}) scale(${active ? 1.14 : 1})" fill="${color}" stroke="#03101d" stroke-width=".9"/>
+       <path class="jet${oriented ? "" : " unknown-track"}" d="${oriented ? plane : neutral}" fill-rule="${oriented ? "nonzero" : "evenodd"}" transform="${oriented ? "rotate(" + p.track + ")" : ""} scale(${active ? 1.14 : 1})" fill="${color}" stroke="#03101d" stroke-width=".9"/>
        ${tag}
     </g>`;
     })
     .reverse();
-  return `<defs><clipPath id="scope"><circle cx="300" cy="250" r="224"/></clipPath></defs><g clip-path="url(#scope)">${tails.join("")}</g><g class="leaders">${leaders.join("")}</g>${markers.join("")}`;
+  return `<defs><clipPath id="scope"><circle cx="300" cy="250" r="224"/></clipPath></defs><g clip-path="url(#scope)">${tails.join("")}</g><g class="leaders">${leaders.join("")}</g>${geographyLabels}${markers.join("")}`;
 }

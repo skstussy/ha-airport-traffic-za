@@ -170,6 +170,7 @@ class MovementTracker:
             # Use the local airline table even when there is no timetable.
             code, operator = flight_code(p["callsign"])
             if operator in AIRLINES and p["callsign"] not in (p["registration"], p["id"]):
+                p["operator"] = operator
                 prefix, p["airline"] = AIRLINES[operator]
                 if code[3:].isdigit():
                     p["booking_code"] = prefix + code[3:]

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.11.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.12.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -44,7 +44,7 @@ Open **Edit dashboard** and tap the pencil on an Airport Traffic ZA card. Change
 | Opening tab | Start on **Traffic**, **Arrivals** or **Departures**. |
 | Starting zoom | Choose 1×, 2×, 4× or 8×. The monitored area stays the same. |
 | Layout | **Automatic** puts the list beside the radar when space allows. **Radar above flight list** always stacks them. |
-| Radar | Toggle aircraft labels, flight trails, shaded terrain and range rings independently. Choose whether to display runways, extended centrelines, the HA home marker and last seen positions. |
+| Radar | Toggle aircraft labels, flight trails, shaded terrain and range rings independently. Choose runway overlays, altitude labels, track direction lines, short predictions, the HA home marker and last seen positions. The new radar layers are off by default. |
 | Aircraft colours | Expand the section to choose eight colours. Reset display settings restores the original palette. |
 | Card sections | Show or hide traffic counts, airport weather and airport links. Turn on **Open flight details** to start with the flight strip expanded. |
 | Reset display settings | Restore the default view and clear the custom title. The airport, dashboard layout and visibility rules are preserved. |
@@ -71,24 +71,30 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 
 The header shows how long ago Home Assistant refreshed radar and when the next poll is expected. This countdown runs in your browser. **Overdue** means the expected refresh is more than 15 seconds late. Each aircraft can have an older position time. Open the flight strip to check it.
 
-**Search** filters the current flight list and radar. Try a flight number, callsign, registration, airline, aircraft type, airport code or city. Spaces, hyphens and capitalisation do not matter. Airline and route matches depend on available data. The search stays active across tabs. Tap **×** to clear it. Summary counts still describe the whole area.
+**Search** filters the current flight list and radar. Try a flight number, callsign, registration, airline, aircraft type or model name, airport code or city. For example, `Dreamliner` finds recognised 787 variants. Spaces, hyphens and capitalisation do not matter. Airline and route matches depend on available data. The search stays active across tabs. Tap **×** to clear it. Summary counts still describe the whole area.
 
-The radar uses distinct icons for recognised helicopter, light aircraft, business jet, wide-body, freighter and military types. Other aircraft use the original aircraft symbol. These are type-based hints. They cannot establish what an aircraft is carrying or who operates it.
+### Identify an aircraft
+
+Select a marker or traffic row and open the flight strip. The card looks up model names locally, for example `B789` becomes **Boeing 787-9 Dreamliner**. A code can refer to a family of aircraft. An unfamiliar code remains visible. An incomplete callsign such as `N` falls back to the registration when available. Flight alerts keep the original identifiers.
+
+The expanded panel shows the recognised airline, its home-country flag and logo, plus the route when the provider supplies one or the timetable has a unique matching flight. The arrow on the map points along the reported **ground track**, which can differ from the direction the nose points. A ring with a dot means the track is unknown. Zero degrees is a valid northbound track.
+
+**Position time** is the time of the aircraft report. The age beside it updates every second. Altitude and speed changes compare two recent reports of the same aircraft while this card remains open. A down arrow with 350 ft means 350 ft lower since the previous report. Vertical speed is shown separately in feet per minute. Changes disappear after contact loss, a long gap or an uncertain report. They work with trails disabled.
 
 **Last seen** shows the latest reported position of a missing airborne aircraft. Select its row for a grey marker with a dashed ring. A returning report replaces it automatically. Up to 25 missing tracks from the map area are kept in memory for 15 minutes from observation, prioritising approaches. They clear on integration reload or restart. They never add to live counts, trigger alerts, generate ETAs or confirm landings. Arrivals and its timetable can also show these recent approaches separately from the scheduled services. Flight watches require a current aircraft or eligible timetable entry.
 
 | Control | Action |
 | --- | --- |
 | **Airborne**, **On ground**, **Overhead** | Filter the map and the traffic list. Counts refer to the configured circles, independent of zoom. |
-| **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the earliest qualifying approach. The selected flight can have a different ETA. |
+| **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the next qualifying approach. Once a calculated ETA passes, **Awaiting update** replaces the expired time until another observation arrives. The selected flight can have a different ETA. |
 | **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. The mouse wheel zooms around the pointer. Drag the map to pan. Tap the multiplier to reset zoom and position and end Follow. |
 | **Follow** | Keep the selected live aircraft in the centre on each radar update. Drag to stop following. If contact is lost, the card stops following automatically. |
-| Layers | Show or hide runways, 10 km centreline extensions, HA home and last seen rows. Changes here last for the current view. Use the card editor to save defaults. |
-| Fullscreen | Enlarge the radar. Tap the same button to exit. Some embedded browsers can only expand within the dashboard. |
-| **All traffic** | Select commercial, private / light, helicopters, approaching, departing, watched or last seen. Search works inside the selection. **Last seen** plots all matching historical positions and turns history back on. |
+| Layers | Toggle runway overlays, HA home, last seen rows, altitude labels, track lines and predictions. Changes here last for the current view. Use the card editor to save defaults. |
+| Fullscreen | Enlarge the radar. The selected aircraft’s model, available route, position age and basic flight data stay on screen. Tap the same button to exit. Some embedded browsers can only expand within the dashboard. |
+| **All traffic** | Select commercial, private / light, helicopters, approaching, departing, watched, uncertain or last seen. Tap the **Uncertain** count beside the selector to isolate those reports. Search works inside the selection. **Last seen** plots all matching historical positions and turns history back on. |
 | Tag symbol | Hide or show callsigns. The selected aircraft keeps priority when labels overlap. |
 | Corner brackets | Put the radar above the flight list. Tap again to restore the default layout. |
-| Flight strip | Show registration, track in degrees, vertical speed, distance, movement and position time. A dash means a field was missing. |
+| Flight strip | Show the aircraft profile, track in degrees and compass points, changes since the previous report and position time. A dash means a field was missing. |
 | Weather strip | Show or hide the original METAR airport weather report. |
 | **Traffic**, **Arrivals**, **Departures** | Switch lists. Select an active movement to locate its aircraft. The Traffic tab clears map filters. |
 
@@ -98,6 +104,17 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
   <img src="mobile.png" width="300" alt="Phone radar and traffic list">
   <img src="details.png" width="300" alt="Expanded aircraft details and METAR on a phone">
 </p>
+
+### Optional radar layers
+
+| Layer | What it shows |
+| --- | --- |
+| **Altitude** | Reported feet below each visible live aircraft label when available. Turn labels on to see other aircraft. |
+| **Track lines** | A short arrow pointing along the last reported ground track. Its length is fixed. |
+| **Predictions** | A dashed one-minute projection from the reported fix at constant speed and track. A hollow dot shows estimated progress. It disappears 60 seconds after the position report, even if the next radar update is further away. |
+| **HA home** | A marker and the selected aircraft’s approximate distance and compass direction from the configured HA location, calculated locally in your browser when coordinates are available. |
+
+The aircraft icon remains at its reported fix or connects to it by a fine line in a cluster. Predictions skip ground, uncertain and historical tracks, missing speeds or directions, and older reports. They never change counts, ETAs, alerts or the radar request interval. These estimates are for general interest only.
 
 ### Reading the radar
 

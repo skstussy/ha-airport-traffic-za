@@ -12,9 +12,12 @@ const radarOptions = {
   labels: ["Aircraft labels", true],
   trails: ["Flight trails", true],
   terrain: ["Shaded terrain", true],
+  altitudes: ["Altitude labels", false],
+  headings: ["Track direction lines", false],
+  vectors: ["Predicted tracks", false],
   runways: ["Runway outlines", true],
   extensions: ["Extended centrelines", true],
-  home: ["Show HA home location", false],
+  home: ["HA home marker and distance", false],
   history: ["Last seen positions", true],
   rings: ["Range rings", true],
 };

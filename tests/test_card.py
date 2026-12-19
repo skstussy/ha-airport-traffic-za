@@ -50,7 +50,14 @@ def snapshot():
         }
 
     eta = "2026-12-16T12:39:00Z"
-    traffic[0].update(calculated_eta=eta, movement="Approaching", approach="likely")
+    traffic[0].update(
+        calculated_eta=eta,
+        movement="Approaching",
+        approach="likely",
+        operator="SAA",
+        airline="South African Airways",
+        booking_code="SA327",
+    )
     traffic[4].update(
         calculated_eta="2026-12-16T12:44:00Z", movement="Approaching", approach="likely"
     )
@@ -172,6 +179,7 @@ def open_dashboard(browser, width, *, requests=None):
             "runways.js",
             "navigation.js",
             "tracking.js",
+            "aircraft.js",
             "styles.js",
             "editor.js",
         }:
@@ -220,6 +228,7 @@ def test_upgrade_uses_versioned_modules(browser):
             "runways",
             "navigation",
             "tracking",
+            "aircraft",
             "map",
             "styles",
             "alerts",
@@ -473,7 +482,10 @@ def test_card(browser, width):
     attr["aircraft"][0]["callsign"] = "<img src=x onerror=alert(1)>"
     attr["updated"] = "2026-12-16T12:37:00Z"
     page.evaluate("h=>card.hass=h", state)
-    assert page.locator("img").count() == 1
+    assert page.locator("header img").count() == 1
+    assert (
+        page.locator("img:not(header img):not(.operator img):not(.profile-route img)").count() == 0
+    )
     assert page.locator("img[src=x]").count() == 0
     assert "<img src=x" in page.locator(".list").inner_text()
     assert page.evaluate("card.trails.get('ZS-SZF').length") == 2
@@ -752,6 +764,10 @@ def test_visual_editor(browser, width):
     assert page.locator(".map image,.stats,.weather,.links").count() == 0
     assert page.locator(".target text").count() == 1
     assert page.locator(".extra").count() == 1
+    for key in ("altitudes", "headings", "vectors"):
+        editor.locator(f"[name={key}]").check()
+        assert page.evaluate(f"changed.at(-1).{key}")
+    assert page.locator(".heading").count() > 0
     assert page.evaluate("card.trails.size") == 0
     assert page.locator(".rings circle").count() == 0
     assert page.locator(".extension").count() == 2
@@ -779,6 +795,7 @@ def test_visual_editor(browser, width):
     editor.get_by_text("Reset display settings").click()
     assert page.evaluate("JSON.stringify(changed.at(-1))===JSON.stringify(original)")
     assert page.locator(".weather").count() == 1
+    assert not page.locator(".heading,.vector,.alt").count()
     assert page.locator(".target").count() == 7
     page.evaluate("editor.hass={states:{}}")
     assert select.is_disabled()
@@ -970,6 +987,168 @@ def test_categories(browser):
     page.locator("[data-layer=history]").uncheck()
     assert select.input_value() == "all"
     assert not page.locator(".history").count()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [300, 1100])
+def test_aircraft_profile(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    state["config"] = dict(latitude=-34, longitude=18.60)
+    radar = state["states"]["sensor.cpt_airborne"]["attributes"]
+    planes = radar["aircraft"]
+    planes[0].update(
+        aircraft_type="B789",
+        airline="British Airways",
+        operator="BAW",
+        callsign="BAW45",
+        booking_code="BA45",
+        origin="LHR",
+        destination="CPT",
+        latitude=-33.9,
+        longitude=18.60,
+        track=360,
+    )
+    planes[1].update(callsign="N", aircraft_type="PA22", track=None, speed_kt=None)
+    planes[2].update(uncertain=True, movement="Uncertain", altitude_ft=0, speed_kt=1)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',details:true,trails:false});
+        card.hass=h;
+    }""",
+        state,
+    )
+    profile = page.locator(".extra")
+    for value in (
+        "Boeing 787-9 Dreamliner",
+        "Wide-body",
+        "British Airways",
+        "BA45",
+        "LHR",
+        "CPT",
+        "0° N",
+        "ago",
+    ):
+        assert value in profile.inner_text()
+    assert "From home" not in profile.inner_text()
+    assert profile.locator(".operator img").evaluate_all(
+        "async els=>{await Promise.all(els.map(el=>el.decode()));return els.map(el=>el.src.split('/').pop())}"
+    ) == ["BAW.png", "flag-GB.svg"]
+    assert not page.locator(".trend,.vector,.heading,.alt,.home").count()
+    assert page.locator(".target[data-id='ZS-FGB'] .unknown-track").count() == 1
+    assert "ZS-FGB" in page.locator(".traffic").nth(1).inner_text()
+    assert page.locator(".uncertain-count").inner_text().endswith("1")
+    page.locator(".uncertain-count").click()
+    assert page.locator(".category").input_value() == "uncertain"
+    assert page.locator(".target").count() == 1
+    page.locator("[data-action=all]").click()
+    page.get_by_role("searchbox").fill("Piper")
+    assert "Track" in profile.inner_text() and "Unknown" in profile.inner_text()
+    assert "Piper PA-22" in profile.inner_text()
+    assert page.locator(".chart .watch").get_attribute("data-watch") == "traffic|ZS-FGB|N"
+    page.get_by_role("searchbox").fill("Dreamliner")
+    assert page.locator(".target").count() == 1
+    # Select the search result before clearing to keep the explicit selection.
+    page.locator(".traffic").click()
+    page.get_by_label("Clear search").click()
+    page.locator("[data-action=layers]").click()
+    for option in ("home", "headings", "vectors", "altitudes"):
+        page.locator(f"[data-layer={option}]").check()
+    page.locator("[data-action=layers]").click()
+    assert "11.1 km N" in profile.inner_text()
+    assert page.locator(".vector,.heading").count() == 8
+    assert page.locator(".alt").count() > 0
+    before = page.locator(".locked").get_attribute("transform")
+    dot = page.locator(".vector circle").first
+    start = float(dot.get_attribute("cy"))
+    page.clock.fast_forward(3000)
+    assert float(dot.get_attribute("cy")) < start
+    page.clock.fast_forward(61000)
+    assert not page.locator(".vector,.forecast").count()
+    assert page.locator(".locked").get_attribute("transform") == before
+    assert page.locator(".heading").count() == 4
+    radar["updated"] = "2026-12-16T12:37:45Z"
+    planes[0].update(observed="2026-12-16T12:37:42Z", altitude_ft=2850, speed_kt=170)
+    page.evaluate("h=>card.hass=h", state)
+    assert "↓ 350 ft" in profile.inner_text() and "↑ 3 kt" in profile.inner_text()
+    assert not page.evaluate("card.trails.size")
+    assert profile.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.get_by_label("Fullscreen radar").click()
+    assert "BAW45" in page.locator(".scope-info").inner_text()
+    assert "Dreamliner" in page.locator(".scope-info").inner_text()
+    page.get_by_label("Exit fullscreen").click()
+    radar["updated"] = "2026-12-16T12:58:42Z"
+    planes[0]["observed"] = radar["updated"]
+    page.evaluate("h=>card.hass=h", state)
+    assert not page.locator(".trend").count()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [300, 960])
+def test_expired_eta_and_labels(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    attrs["aircraft"][0].update(east_km=-0.5, north_km=2.1)
+    state["states"]["sensor.cpt_matched_flights"] = dict(
+        entity_id="sensor.cpt_matched_flights",
+        state="1",
+        attributes=dict(
+            airport_icao="FACT",
+            za_sensor="matched_flights",
+            source="Test",
+            updated=attrs["updated"],
+            arrivals=[
+                dict(
+                    flight="SA327",
+                    airport="JNB",
+                    scheduled="2026-12-16T12:30:00Z",
+                    movement="approaching",
+                    time="2026-12-16T12:39:00Z",
+                    delay_min=9,
+                )
+            ],
+            departures=[],
+        ),
+    )
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',zoom:4,altitudes:true});
+        card.hass=h;
+    }""",
+        state,
+    )
+    assert page.locator(".runway-ends text").count() == 4
+    assert page.locator(".runway-ends path").count() >= 1
+    collision = """()=> {
+      const boxes=sel=>[...card.shadowRoot.querySelectorAll(sel)].map(e=>e.getBoundingClientRect());
+      const text=boxes('.runway-ends text,.towns text,.tag rect');
+      const others=boxes('.target .jet');
+      return text.some((a,i)=>[...text.slice(i+1),...others].some(b=>
+        a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top));
+    }"""
+    assert not page.evaluate(collision)
+    page.get_by_label("Reset zoom").click()
+    assert not page.evaluate(collision)
+    page.clock.fast_forward(150000)
+    assert "Awaiting update" in page.locator(".details").inner_text()
+    assert "14:44" in page.locator(".stats").inner_text()
+    page.locator("[data-tab=arrivals]").click()
+    assert "Awaiting update" in page.locator(".movement").first.inner_text()
+    assert "14:39" not in page.locator(".list").inner_text()
+    assert "14:31" in page.locator(".list").inner_text()
+    page.locator("[data-mode=timing]").click()
+    assert "Awaiting update" in page.locator(".journey-status").inner_text()
+    page.locator("[data-mode=live]").click()
+    page.clock.fast_forward(310000)
+    assert "Awaiting update" in page.locator(".stats").inner_text()
+    assert page.evaluate(
+        """()=>[...card.shadowRoot.querySelectorAll('.stats,.details,.movement')].every(e=>e.scrollWidth<=e.clientWidth+1)"""
+    )
     assert not errors
     page.close()
 

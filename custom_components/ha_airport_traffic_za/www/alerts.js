@@ -1,3 +1,4 @@
+import { displayName } from "./aircraft.js";
 // Personal watches live in HA. The browser never sends a service name or notification text.
 import { clock, esc, icon } from "./ui.js";
 
@@ -20,8 +21,9 @@ const date = (iso) =>
 export function openWatches(card, key) {
   const [direction, , scheduled] = key.split("|");
   const airborne = direction === "traffic";
+  const selected = airborne && card.planes.find((p) => `traffic|${p.id}|${p.callsign}` === key);
   const flight = airborne
-    ? key.split("|").slice(2).join("|")
+    ? selected ? displayName(selected) : key.split("|").slice(2).join("|")
     : key.split("|")[1];
   const icao = card.icao;
   const root = card.shadowRoot;

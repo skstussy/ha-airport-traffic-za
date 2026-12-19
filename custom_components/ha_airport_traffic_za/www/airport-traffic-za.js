@@ -1,4 +1,5 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
+import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets } from "./scope.js";
 import { fullscreen, navigation, resetView } from "./navigation.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
@@ -11,6 +12,8 @@ import {
   flag,
   empty,
   details,
+  scopeInfo,
+  waiting,
   lastPosition,
   trafficRow,
   liveBoard,
@@ -75,6 +78,9 @@ class AirportTrafficZA extends HTMLElement {
         else if (action === "fullscreen") {
           fullscreen(this);
           return;
+        } else if (action === "uncertain") {
+          this.category = "uncertain";
+          resetView(this);
         } else if (action === "follow") {
           this.follow = this.follow ? null : el.dataset.plane;
           if (this.follow) this.selected = this.follow;
@@ -154,7 +160,17 @@ class AirportTrafficZA extends HTMLElement {
   }
   tick() {
     if (!this.online) return;
-    if (this.expiry <= Date.now()) this.render();
+    const now = Date.now();
+    if (this.expiry <= now) this.render();
+    for (const label of this.shadowRoot.querySelectorAll("[data-age]"))
+      label.textContent = ageLabel(Number(label.dataset.age), now);
+    for (const dot of this.shadowRoot.querySelectorAll(".vector circle")) {
+      const elapsed = now - Number(dot.dataset.start);
+      if (elapsed >= 60000 || elapsed < 0) dot.parentNode.remove();
+      else dot.setAttribute("cy", -Number(dot.dataset.length) * elapsed / 60000);
+    }
+    const forecast = this.shadowRoot.querySelector(".forecast");
+    if (forecast && !this.shadowRoot.querySelector(".vector")) forecast.remove();
     const age = this.shadowRoot.querySelector(".freshness");
     if (age) age.textContent = radarAge(this.data.updated, this.data.radar_interval_seconds);
   }
@@ -186,6 +202,7 @@ class AirportTrafficZA extends HTMLElement {
     this.tab = this.options.default_tab;
     this.mode = "live";
     this.trails = new Map();
+    this.previous = new Map();
     this.selected = null;
     this.last = [];
     this.siblings = {};
@@ -231,6 +248,7 @@ class AirportTrafficZA extends HTMLElement {
       departures = hass.states[this.siblings.live_departures];
     const timing = hass.states[this.siblings.matched_flights];
     const current = [radar, weather, board, arrivals, departures, timing];
+    if (this.options.home) current.push(hass.config?.latitude, hass.config?.longitude);
     if (userChanged) {
       this.watches.clear();
       this.watchToken = null;
@@ -261,8 +279,13 @@ class AirportTrafficZA extends HTMLElement {
         }
         this.trails = next;
       }
+      if (this.data?.updated !== attrs.updated)
+        this.previous = new Map((this.data?.aircraft || []).map((p) => [p.id, p]));
       this.data = attrs;
-    } else this.trails.clear();
+    } else {
+      this.previous.clear();
+      this.trails.clear();
+    }
     this.planes = this.online ? attrs.aircraft : [];
     this.history = this.online ? (attrs.last_seen || []) : [];
     this.movements = {
@@ -358,9 +381,9 @@ class AirportTrafficZA extends HTMLElement {
       : "Waiting for a new position report.";
     const traffic = this.tab === "traffic",
       live = this.mode === "live";
-    const next = this.movements.arrivals?.find(
-      (r) => r.time_source === "calculated",
-    );
+    const estimates = (this.movements.arrivals || []).filter((r) => r.time_source === "calculated");
+    const next = estimates.find((r) => !waiting(r.time));
+    const awaiting = !next && estimates.length > 0;
     const acsa = d.acsa?.startsWith("https://www.airports.co.za/airports/")
       ? d.acsa
       : null;
@@ -384,7 +407,12 @@ class AirportTrafficZA extends HTMLElement {
     const recent = this.history
       .map((p) => ({ ...p, historical: true, expires: Date.parse(p.observed) + 900000 }))
       .filter((p) => p.expires > now);
-    this.expiry = Math.min(Infinity, ...recent.map((p) => p.expires));
+    const etaTimes = [
+      ...estimates.map((r) => r.time),
+      ...this.planes.map((p) => p.calculated_eta),
+      ...(this.timing?.arrivals || []).filter((r) => r.movement === "approaching").map((r) => r.time),
+    ].map(Date.parse).filter((time) => time > now);
+    this.expiry = Math.min(Infinity, ...recent.map((p) => p.expires), ...etaTimes);
     const history = this.filter === "all" && this.options.history &&
       ["history", "all"].includes(this.category) ? recent.filter(find) : [];
     const current =
@@ -407,19 +435,28 @@ class AirportTrafficZA extends HTMLElement {
       this.mapKey = mapKey;
     }
     const wide = this.matches(":fullscreen") || this.hasAttribute("wide-map");
-    const route =
-      current &&
-      [
+    const routes = current && !current.historical ? [
         ...(this.timing?.arrivals || []),
         ...(this.timing?.departures || []),
-      ].find(
+      ].filter(
         (r) =>
-          r.id &&
+          !r.cancelled && r.id &&
           r.id === current.id &&
           r.callsign === current.callsign &&
           r.origin &&
           r.destination,
-      );
+      ) : [];
+    const route = routes.length === 1 ? routes[0] : null;
+    const selected = current && !current.historical ? {
+      ...current,
+      origin: route ? route.origin : current.origin,
+      destination: route ? route.destination : current.destination,
+      operator: current.operator || route?.operator,
+      airline: current.airline || route?.airline,
+      booking_code: current.booking_code || route?.flight,
+      trend: changes(current, this.previous.get(current.id), d.radar_interval_seconds),
+    } : current;
+    const uncertain = d.uncertain_count ?? this.planes.filter((p) => p.uncertain).length;
     const fr24 =
       this.icao === "FACT"
         ? "723/cape-town-international-airport"
@@ -439,7 +476,7 @@ class AirportTrafficZA extends HTMLElement {
         icon("radar", 22),
       ],
       live
-        ? ["eta", "Calc. ETA", next ? clock(next.time) : "—", icon("clock", 21)]
+        ? ["eta", "Calc. ETA", next ? clock(next.time) : awaiting ? "Awaiting update" : "—", icon("clock", 21)]
         : [
             "delay",
             timing ? "Est. avg delay" : "Avg delay",
@@ -452,11 +489,15 @@ class AirportTrafficZA extends HTMLElement {
       ground: "On ground",
       overhead: "Overhead",
     }[this.filter];
+    const markers = this.online ? targets(plotted, current?.id, this.trails, scale,
+      this.labels, this.view, this.options, this.base) : "";
     const scope = this.online
       ? `<svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
-       <g class="world">${this.base}
+       <g class="world">${this.base.svg}
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
-       ${targets(plotted, current?.id, this.trails, scale, this.labels, this.view, colours)}</g></svg>
+       ${markers}</g></svg>
+       ${wide ? scopeInfo(selected) : ""}
+       ${markers.includes('class="vector"') ? '<span class="forecast">○ Predicted · 60s</span>' : ""}
        <div class="range">${icon("radar", 15)} ${+range.toFixed(1)} km</div>
        <div class="maptools">
          <button data-action="layers" aria-label="Radar layers and colour key" title="Radar layers and colour key" aria-expanded="${this.layers}">${icon("layers")}</button>
@@ -465,9 +506,11 @@ class AirportTrafficZA extends HTMLElement {
          <button data-action="expanded" aria-label="${this.expanded ? "Restore layout" : "Expand radar"}" title="${this.expanded ? "Restore layout" : "Expand radar"}">${icon(this.expanded ? "shrink" : "fit")}</button>
        </div>
        ${this.layers ? `<div class="layers">
-         ${Object.entries({ runways:"Runways", extensions:"10 km lines", home:"HA home", history:"Last seen" })
+         ${Object.entries({ runways:"Runways", extensions:"10 km lines", home:"HA home", history:"Last seen", altitudes:"Altitude", headings:"Track lines", vectors:"Predictions" })
            .map(([key, label]) => `<label><input type="checkbox" data-layer="${key}" ${this.options[key] ? "checked" : ""}
            ${key === "extensions" && !this.options.runways ? "disabled" : ""}>${label}</label>`).join("")}
+         ${this.options.vectors ? "<small>Dashed track · hollow dot estimates position for 60 seconds from the report.</small>" : ""}
+         <small>◎ Track unknown</small>
          ${Object.entries(palette).map(([k,[name]]) => `<span><i style="background:${colours[k]}"></i>${name}</span>`).join("")}
          ${this.options.home && !home ? "<small>Home coordinates unavailable</small>" : ""}
        </div>` : ""}
@@ -476,7 +519,7 @@ class AirportTrafficZA extends HTMLElement {
          <button aria-label="Reset zoom" data-action="reset" title="Reset zoom">${this.zoom}×</button>
          <button aria-label="Zoom in" data-zoom="2" ${this.zoom === 8 ? "disabled" : ""}>${icon("plus")}</button>
        </div>
-       ${current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="Follow ${esc(current.callsign)}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
+       ${current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="Follow ${esc(displayName(current))}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
        `
       : empty(radarMessage, radarDetail, "warning") +
         (wide ? '<button class="clear" data-action="fullscreen">Exit fullscreen</button>' : "");
@@ -530,7 +573,7 @@ class AirportTrafficZA extends HTMLElement {
           .map(([key, label, value, mark]) => {
             const filter = !!match[key];
             const enabled = key === "delay" || this.online;
-            return `<button data-action="${key}" class="${key}" ${key === "delay" || !enabled ? "disabled" : ""} ${filter ? `aria-pressed="${this.filter === key}"` : ""} title="${filter ? "Filter by " + label.toLowerCase() : live ? "View arrivals" : "Average delay"}">
+            return `<button data-action="${key}" class="${key}${key === "eta" && awaiting ? " pending" : ""}" ${key === "delay" || !enabled ? "disabled" : ""} ${filter ? `aria-pressed="${this.filter === key}"` : ""} title="${filter ? "Filter by " + label.toLowerCase() : live ? "View arrivals" : "Average delay"}">
             <span>${mark}</span><div><small>${label}</small><strong>${enabled ? esc(value) : "—"}</strong></div>
           </button>`;
           })
@@ -540,8 +583,8 @@ class AirportTrafficZA extends HTMLElement {
       }
       <main class="${this.expanded ? "expanded" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
-          ${details(route ? { ...current, origin: route.origin, destination: route.destination } : current, this.detail)}
-          ${current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(current.callsign)}</button>` : ""}
+          ${details(selected, this.detail, home, this.timing?.places)}
+          ${current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
         </div>
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>
@@ -559,7 +602,8 @@ class AirportTrafficZA extends HTMLElement {
               ${Object.entries(categories).map(([key,name]) =>
                 `<option value="${key}" ${key === this.category ? "selected" : ""}>${name}</option>`).join("")}
             </select>
-            ${filterLabel || this.category !== "all" ? `<button data-action="all">${filterLabel || "Clear filter"} ×</button>` : ""}
+            ${filterLabel || this.category !== "all" ? `<button data-action="all">${filterLabel || "Clear filter"} ×</button>` :
+              this.online ? `<button class="uncertain-count" data-action="uncertain" title="Low, slow or incomplete reports">Uncertain · ${uncertain}</button>` : ""}
           </div>` : ""}
           <div class="search">
             <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg>

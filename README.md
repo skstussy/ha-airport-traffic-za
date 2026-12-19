@@ -20,6 +20,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.12.0
+
+**Identify the aircraft above you.** Select a flight and expand its details for the model, category, airline logo and flag, route when available, compass direction, position age and altitude and speed changes. Enable **HA home** for distance and direction from home. Open fullscreen to keep the selected aircraft’s details on the radar.
+
+**Read the radar at a glance.** Switch on optional altitude labels, track arrows and short predictions. The dashed projection and hollow dot expire after 60 seconds. The aircraft marker stays tied to the reported position. Runway numbers move aside for aircraft, and labels avoid town names.
+
+**Spot incomplete reports.** A ring with a dot indicates unknown track. A short callsign falls back to registration. Use the **Uncertain** counter to find ambiguous reports. Expired calculated ETAs show **Awaiting update**.
+
+Update in HACS, restart Home Assistant and reload the dashboard. Existing settings and the free polling interval are unchanged. All identification and prediction work runs locally. [Aircraft details](docs/guide.md#identify-an-aircraft) · [Layer guide](docs/guide.md#optional-radar-layers)
+
 ## What’s new in 0.11.0
 
 **Explore the radar.** Drag to pan, zoom with the mouse wheel or buttons, and open fullscreen. Tap **Follow** to centre the map on a live aircraft as reports arrive. Tap the zoom multiplier to return to the original view.
@@ -147,6 +157,8 @@ If the integration has been useful, you can support development here.
 [Buy me a coffee on Ko-fi](https://ko-fi.com/skstussy43571) · [Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU)
 
 ## Credits
+
+The card uses an offline list of common aircraft models and families, following [ICAO aircraft type designators](https://www.icao.int/operational-safety/Designators-and-indicators). References include [Airways New Zealand’s designator list](https://ifis.airways.co.nz/script/planning/designators.asp) and [Boeing’s Dreamliner family](https://www.boeing.com/Commercial/787).
 
 Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway data from [OurAirports](https://ourairports.com/data/).
 

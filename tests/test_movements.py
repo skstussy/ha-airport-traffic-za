@@ -91,6 +91,7 @@ async def test_last_seen_separate_from_real_observations():
 
     live = await read(sample)
     assert live["traffic"]["aircraft"][0]["booking_code"] == "SA303"
+    assert live["traffic"]["aircraft"][0]["operator"] == "SAA"
     lost = await read()
     assert not lost["traffic"]["aircraft"] and lost["airborne"] == 0
     assert not lost["movements"]["arrivals"] and not lost["calculated_eta"]
@@ -202,6 +203,7 @@ async def test_uncertain_report_does_not_fire_overhead_or_become_ground():
 
     result = await read(slow)
     p = result["traffic"]["aircraft"][0]
+    assert result["uncertain"] == 1
     assert p["uncertain"] and p["movement"] == "Uncertain"
     assert result["nearest"] is None
     assert result["airborne"] == result["on_ground"] == result["overhead"] == 0
