@@ -67,7 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     token = options.get("fr24_token")
     key = options.get("aeroapi_key")
     tracker = MovementTracker(icao)
-    history = start_history(hass, entry)
+    history = await start_history(hass, entry, centre)
     quota = hass.data[DOMAIN]
 
     def radar_seconds():
@@ -96,7 +96,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 tracker,
                 seconds,
             )
-            history.record(data["traffic"]["aircraft"], seconds)
+            history.record(
+                data["traffic"]["aircraft"], seconds, missing=data["traffic"].get("last_seen", [])
+            )
             return data
         except FeedError as err:
             if not token and isinstance(err, RateLimited):
@@ -188,12 +190,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Stop polling when the airport is unloaded."""
-    return await hass.config_entries.async_unload_platforms(entry, ["sensor"])
+    unloaded = await hass.config_entries.async_unload_platforms(entry, ["sensor"])
+    if unloaded and (archive := hass.data[HISTORY].get(entry.data["airport"])) and archive.flush:
+        await archive.flush()
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget private flight watches when an airport is permanently removed."""
-    from .watch_api import WATCHES
+    from .watch_api import WATCHES, history_store
+
+    await history_store(hass, entry).async_remove()
 
     if watches := hass.data.get(WATCHES):
         watches.remove_airport(entry.data["airport"])

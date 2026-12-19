@@ -663,3 +663,55 @@ async def test_local_calendar(hass):
         assert state.attributes["departures"][0]["flight"] == "SA303"
         assert "private" not in str(state) and "personal" not in str(state)
         assert await entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_saved_history_reload_and_activity(hass, hass_ws_client):
+    """Reload a configured entry with empty radar and read its previous observations."""
+    package = f"custom_components.{DOMAIN}"
+    sample = {
+        "ac": [{"hex": "abc", "flight": "TST22", "lat": -33.97, "lon": 18.60, "alt_baro": 1200}]
+    }
+    with (
+        patch(f"{package}.feeds.fetch", return_value=sample) as free,
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        entry = result["result"]
+        await hass.async_block_till_done()
+        free.return_value = {"ac": []}
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        client = await hass_ws_client(hass)
+        command = {"type": f"{DOMAIN}/history", "source": "FACT", "icao": "FACT"}
+        await client.send_json({**command, "id": 1})
+        response = (await client.receive_json())["result"]
+        assert response["hours"] == 24 and response["tracks"][0]["name"] == "TST22"
+        from datetime import datetime, timedelta, timezone
+
+        day = (
+            datetime.fromtimestamp(
+                response["tracks"][0]["start"] / 1000, timezone(timedelta(hours=2))
+            )
+            .date()
+            .isoformat()
+        )
+        await client.send_json({**command, "id": 2, "day": day})
+        assert (await client.receive_json())["result"]["activity"]["aircraft"] == 1
+        await client.send_json(
+            {**command, "id": 3, "day": day, "from_minute": 0, "until_minute": 1440}
+        )
+        assert (await client.receive_json())["result"]["frames"][0]["planes"][0]["name"] == "TST22"
+        await client.send_json(
+            {**command, "id": 4, "day": day, "from_minute": 99, "until_minute": 90}
+        )
+        assert not (await client.receive_json())["success"]
+        with patch(f"{package}.watch_api.readable", return_value=False):
+            await client.send_json({**command, "id": 5, "day": day})
+            assert not (await client.receive_json())["success"]
+        from custom_components.ha_airport_traffic_za.watch_api import history_store
+
+        await hass.config_entries.async_remove(entry.entry_id)
+        assert await history_store(hass, entry).async_load() is None

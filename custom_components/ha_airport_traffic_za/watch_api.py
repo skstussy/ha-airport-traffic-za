@@ -1,7 +1,8 @@
 """User-scoped card commands and background Companion App delivery."""
 
+import hashlib
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
@@ -129,6 +130,9 @@ async def preview(hass, connection, msg):
         vol.Required("source"): vol.In(AIRPORTS),
         vol.Required("icao"): vol.In(AIRPORTS),
         vol.Optional("track"): str,
+        vol.Optional("day"): str,
+        vol.Optional("from_minute"): vol.All(int, vol.Range(min=0, max=1439)),
+        vol.Optional("until_minute"): vol.All(int, vol.Range(min=1, max=1440)),
     }
 )
 @callback
@@ -142,15 +146,74 @@ def history(hass, connection, msg):
     # A different source can only request public, airport-centred Quick view data.
     store = hass.data[HISTORY] if code == source else hass.data[VIEWS].history
     archive = store.get(code)
-    connection.send_result(msg["id"], archive.read(msg.get("track")) if archive else {"tracks": []})
+    if not archive:
+        connection.send_result(msg["id"], {"tracks": []})
+        return
+    day = msg.get("day")
+    minutes = None
+    try:
+        if day is not None and date.fromisoformat(day).isoformat() != day:
+            raise ValueError
+        if "from_minute" in msg or "until_minute" in msg:
+            if not day or msg.get("from_minute", 1440) >= msg.get("until_minute", 0):
+                raise ValueError
+            minutes = (msg["from_minute"], msg["until_minute"])
+    except (ValueError, OverflowError):
+        connection.send_error(
+            msg["id"], "invalid_range", "Select a date and increasing times in SAST."
+        )
+        return
+    result = archive.read(msg.get("track"), day=day, minutes=minutes, interval=archive.interval)
+    if "tracks" in result or "activity" in result:
+        result["hours"] = archive.window // 3600000
+    connection.send_result(msg["id"], result)
 
 
-@callback
-def start_history(hass, entry):
+def history_store(hass, entry):
+    return Store(hass, 1, f"{HISTORY}.{entry.entry_id}", private=True)
+
+
+async def start_history(hass, entry, centre):
     """Keep one expiry timer while at least one airport is loaded."""
     code = entry.data["airport"]
     archives = hass.data[HISTORY]
     views = hass.data[VIEWS]
+    days = int(entry.options.get("history_days", "1"))
+    store = history_store(hass, entry)
+    # Avoid reusing offsets against a different centre or coverage radius.
+    scope = hashlib.sha256(
+        repr((code, centre, entry.options.get("radius", 40))).encode()
+    ).hexdigest()
+
+    pending = False
+
+    @callback
+    def snapshot():
+        nonlocal pending
+        pending = False
+        return {"scope": scope, "tracks": archive.snapshot()}
+
+    @callback
+    def changed():
+        nonlocal pending
+        if not pending:
+            pending = True
+            store.async_delay_save(snapshot, 60)
+
+    archive = FlightHistory(days, changed if days else None)
+    if days:
+        try:
+            saved = await store.async_load()
+        except HomeAssistantError:
+            _LOGGER.warning("Could not read %s history. Starting with empty tracks", code)
+            saved = None
+        if isinstance(saved, dict):
+            if saved.get("scope") == scope:
+                archive.restore(saved.get("tracks"))
+            if archive.snapshot() != saved.get("tracks"):
+                changed()
+    else:
+        await store.async_remove()
 
     @callback
     def expire_history(now):
@@ -169,7 +232,13 @@ def start_history(hass, entry):
         hass.data[HISTORY_TIMER] = async_track_time_interval(
             hass, expire_history, timedelta(minutes=5)
         )
-    archives[code] = FlightHistory()
+    archives[code] = archive
+    if days:
+
+        async def flush():
+            await store.async_save(snapshot())
+
+        archive.flush = flush
     entry.async_on_unload(stop_history)
     return archives[code]
 

@@ -24,6 +24,7 @@
           "radius": "Radar radius (km)",
           "overhead": "Overhead radius (km)",
           "free_radar_interval": "Free radar refresh (seconds)",
+          "history_days": "Flight history retention",
           "weather_interval": "Weather refresh (minutes)",
           "timetable_interval": "Cape Town timetable refresh (minutes)",
           "calendar_interval": "Calendar refresh (minutes)",
@@ -39,6 +40,7 @@
         "data_description": {
           "home": "Sends your home coordinates rounded to three decimals to the radar provider. Home must be within 100 km of the airport.",
           "free_radar_interval": "adsb.lol allows 500 requests per public IP per day. One airport at 210 seconds uses about 412. The minimum increases by 210 seconds for each additional free airport. Allow extra time if other apps share your connection.",
+          "history_days": "Keep recorded aircraft locally across restarts. Memory only clears the saved archive. Changing the radar centre or radius resets history.",
           "weather_interval": "NOAA airport reports refresh independently of radar.",
           "timetable_interval": "Only used for the public Cape Town timetable. Each refresh reads several pages.",
           "calendar_interval": "Only used when a Home Assistant calendar is selected.",

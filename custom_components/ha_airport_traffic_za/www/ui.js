@@ -150,7 +150,7 @@ export function lastPosition(p, selectable = true) {
   return `<${tag} class="history" ${selectable ? `data-id="${esc(p.id)}"` : ""}>
     ${jet(p.track, 22, p.aircraft_type)}
     <span><b>${esc(displayName(p))}${number && number !== p.callsign ? " · " + esc(number) : ""}</b>
-    <small>${inbound ? approachLabel[p.approach] + " · Landing unconfirmed" : "Last known position"}</small></span>
+    <small>${p.outcome ? esc(p.outcome)+(p.outcome==="Possible landing"?" · Unconfirmed":"") : inbound ? approachLabel[p.approach] + " · Landing unconfirmed" : "Last known position"}</small></span>
     <span>Last seen<small>${clock(p.observed)} SAST</small></span>
   </${tag}>`;
 }

@@ -71,3 +71,49 @@ def test_partial_callsign_uses_registration():
         h.record([sample(i, callsign=name)], 210, NOW + timedelta(seconds=i))
         assert h.read(now=NOW)["tracks"][0]["name"] == ("ZS-ABC" if i < 2 else "TEST1")
     assert len(h.tracks) == 1
+
+
+def test_saved_history_limits_restore_and_retention():
+    changes = []
+    archive = FlightHistory(7, lambda: changes.append(True))
+    archive.record([sample(booking_code="SA321", flight_number="SA321")], 210, NOW)
+    saved = json.loads(json.dumps(archive.snapshot()))
+    archive.record([sample(210)], 210, NOW + timedelta(seconds=210))
+    assert len(saved[0]["points"]) == 1
+    assert len(changes) == 2
+    restarted = FlightHistory(7)
+    restarted.restore([{}, None, *saved], NOW)
+    restarted.record([sample(210)], 210, NOW + timedelta(seconds=210))
+    key = saved[0]["key"]
+    assert restarted.read(key, NOW)["track"]["points"][-1]["gap"]
+    assert restarted.read(now=NOW + timedelta(days=6))["tracks"][0]["booking"] == "SA321"
+    assert not restarted.read(now=NOW + timedelta(days=8))["tracks"]
+    shorter = FlightHistory(1)
+    shorter.restore(saved, NOW + timedelta(days=1))
+    assert not shorter.tracks
+    assert all(k not in json.dumps(saved) for k in ["private", "latitude", "longitude"])
+
+
+def test_activity_by_sast_date_and_snapshot_replay():
+    h = FlightHistory(1)
+    second = sample(
+        id="other", callsign="OTHER", airline="Test", altitude_ft=7000, airport_event="departure"
+    )
+    h.record(
+        [sample(airline="Test"), second, sample(id="bad", uncertain=True, speed_kt=999)], 210, NOW
+    )
+    h.record([sample(210, airport_event="arrival", ground=True)], 210, NOW + timedelta(seconds=210))
+    h.record([sample(1300)], 210, NOW + timedelta(seconds=1300))
+    h.record([sample(36000)], 210, NOW + timedelta(hours=10))
+    query = dict(now=NOW + timedelta(hours=10), day="2026-12-19")
+    a = h.read(**query)["activity"]
+    assert a["aircraft"] == a["hourly"][14] == 2
+    assert a["airlines"] == [("Test", 2)] and a["types"] == [("C172", 2)]
+    assert a["peaks"]["alt"]["value"] == 7000 and a["peaks"]["speed"]["value"] == 90
+    assert a["arrivals"] == a["departures"] == 1
+    assert h.read(now=query["now"], day="2026-12-20")["activity"]["hourly"][0] == 1
+    frames = h.read(**query, minutes=(840, 900))["frames"]
+    assert [len(f["planes"]) for f in frames] == [3, 1, 1]
+    assert [f["gap"] for f in frames] == [False, False, True]
+    assert len(h.read(**query, minutes=(840, 841))["frames"]) == 1
+    assert not h.read(**query, minutes=(900, 1000))["frames"]

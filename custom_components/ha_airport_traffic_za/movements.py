@@ -123,8 +123,13 @@ class MovementTracker:
         current = {}
         for p in planes:
             ident = p["id"]
+            if p["distance_km"] > radius and not p.get("uncertain") and not p["ground"]:
+                previous = missing.get(ident)
+                if previous and previous["observed"] < p["observed"]:
+                    missing[ident] = {**previous, "outcome": "Departed coverage"}
+                continue
             missing.pop(ident, None)
-            if p["ground"] or p.get("uncertain") or p["distance_km"] > radius:
+            if p["ground"] or p.get("uncertain"):
                 continue
             current[ident] = {
                 key: p.get(key)
@@ -144,6 +149,26 @@ class MovementTracker:
                     "approach",
                 )
             }
+            # A low aligned final can support a hint only after the signal goes
+            # missing. Never create an arrival, automation or confirmed event.
+            if (
+                p.get("approach") == "final"
+                and p["airport_distance_km"] <= 3
+                and -300 <= p["altitude_ft"] - self.elevation <= 500
+                and (p.get("vertical_fpm") or 0) <= -130
+                and 35 <= p["speed_kt"] <= 210
+            ):
+                current[ident]["outcome"] = "Possible landing"
+            elif (
+                p["distance_km"] >= radius * 0.85
+                and (p.get("speed_kt") or 0) >= 60
+                and p.get("track") is not None
+                and 0 <= p["track"] <= 360
+            ):
+                heading = math.radians(p["track"])
+                outward = p["east_km"] * math.sin(heading) + p["north_km"] * math.cos(heading)
+                if outward >= 0.75 * p["distance_km"]:
+                    current[ident]["outcome"] = "Likely left coverage"
         cutoff = now - LAST_SEEN
         recent = sorted(
             (p for p in missing.values() if datetime.fromisoformat(p["observed"]) > cutoff),
@@ -214,6 +239,9 @@ class MovementTracker:
             prev = self.previous.get(ident)
             if prev and when < prev.time:
                 continue
+            if prev and p["registration"] and prev.identity[1] not in (None, p["registration"]):
+                prev = None
+                self.last_approach.pop(ident, None)
             # A ground message can lose the callsign just as a flight touches down.
             if prev and prev.approaching and p["ground"] and distance <= 4:
                 callsign, registration, number = prev.identity
@@ -231,8 +259,13 @@ class MovementTracker:
                     and when > prev.time
                 ):
                     self.landings[ident] = _row(p, distance, "Landed", when)
+                    p.update(airport_event="arrival", flight_phase="Confirmed on ground")
                 if distance <= 4:
-                    p["movement"] = "Taxiing" if (p["speed_kt"] or 0) > 3 else "On ground"
+                    p["movement"] = "Taxiing" if 3 < (p["speed_kt"] or 0) <= 40 else "On ground"
+                    p.setdefault(
+                        "flight_phase",
+                        "Taxiing" if p["movement"] == "Taxiing" else "Confirmed on ground",
+                    )
                 self.previous[ident] = Observation(
                     when, distance, None, distance <= 4, False, identity
                 )
@@ -313,6 +346,7 @@ class MovementTracker:
                 elif inbound:
                     final = distance <= 12 and aligned and miss <= 1.8 and height <= 3000
                     p["approach"] = "final" if final else "likely"
+                    p["flight_phase"] = "Final approach" if final else "Likely approach"
                     self.last_approach[ident] = when
                     eta = _eta(now, when, distance, closing, height, vertical)
                     p.update(movement="Approaching", calculated_eta=eta.isoformat())
@@ -322,7 +356,11 @@ class MovementTracker:
                     approaching_now = True
                 elif outbound or (initial_climb and ident not in self.landings):
                     p["movement"] = "Climbing"
-                    self.departures.setdefault(ident, _row(p, distance, "Departed", when))
+                    if ident not in self.departures:
+                        p["airport_event"] = "departure"
+                        self.departures[ident] = _row(p, distance, "Departed", when)
+                    if distance <= 6 and height <= 1800 and vertical >= 250 and aligned:
+                        p["flight_phase"] = "Taking off"
                 elif ident in self.departures and vertical > 0:
                     p["movement"] = "Climbing"
 

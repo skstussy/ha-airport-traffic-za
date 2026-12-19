@@ -83,7 +83,11 @@ class AirportViews:
 
         if code not in self.history:
             self.history[code] = FlightHistory()
-        self.history[code].record(data["traffic"]["aircraft"], FREE_RADAR_SECONDS)
+        self.history[code].record(
+            data["traffic"]["aircraft"],
+            FREE_RADAR_SECONDS,
+            missing=data["traffic"].get("last_seen", []),
+        )
         expires, conditions = self.conditions.get(code, (0, None))
         if stamp >= expires:
             delay = 600

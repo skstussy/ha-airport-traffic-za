@@ -136,6 +136,10 @@ export function forecastPanel(card) {
   const frames=Array.from({length:span+1},(_,i)=>current(card,i));
   const cells=frames.map(f=>f?.cells[12]);
   const ready=cells.some(Boolean);
+  const values=key=>cells.map(c=>c?.[4]?.[key]).filter(finite);
+  const visibility=values("vis"), gusts=values("gust");
+  const extremes=[visibility.length?"Min visibility "+vis(Math.min(...visibility)):"",
+    gusts.length?"Peak gust "+fmt(Math.max(...gusts)," kt",1):""].filter(Boolean);
   const content=ready?frames.map((frame,i)=>{
     const row=cells[i];
     const [mm,,speed,dir,d={}]=row||[];
@@ -159,7 +163,7 @@ export function forecastPanel(card) {
       ${ready?`<div class="outlook-options">
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
-      </div>${outlookBands(card,cells,frames)}
+      </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}
       <button class="trend-toggle" data-action="toggle-trends" aria-expanded="${!hideTrends}">${hideTrends?"Show":"Hide"} trends ${icon("chevron",13)}</button>
       ${hideTrends?"":trends(cells,frames)}
       <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
@@ -203,15 +207,17 @@ function pressure(row,p) {
 // Station observations stay separate. All three model rows refer to
 // the same grid cell and hour, even when the map shows a manual level.
 function windProfile(row,level,mapLevel) {
-  const line=(key,name,reading)=>`<div class="wind-line${level?.p===key || String(mapLevel)===String(key)?" nearest":""}">
-    <span>${name}</span><strong>${reading}</strong></div>`;
+  const arrow=(dir,speed)=>finite(dir) && speed>0 ?
+    `<svg viewBox="-10 -10 20 20" width="18" height="18" style="transform:rotate(${dir+180}deg)" role="img" aria-label="Wind from ${fmt(dir,"°")}"><path d="M0 8V-7M-5-2L0-8L5-2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`:"";
+  const line=(key,name,reading,dir,speed)=>`<div class="wind-line${level?.p===key || String(mapLevel)===String(key)?" nearest":""}">
+    <span>${name}</span><strong>${arrow(dir,speed)}${reading}</strong></div>`;
   return `<div class="wind-profile">
-    ${line("surface","Surface · 10 m",wind(row[2],row[3]))}
-    ${[850,700].map(p=>{
+    ${[700,850].map(p=>{
       const sample=pressure(row,p);
       const name=p+" hPa"+(sample?" · ~"+feet(sample.z)+" ft MSL":" · unavailable");
-      return line(p,name,sample?wind(sample.speed,sample.dir):"—");
+      return line(p,name,sample?wind(sample.speed,sample.dir):"—",sample?.dir,sample?.speed);
     }).join("")}
+    ${line("surface","Surface · 10 m",wind(row[2],row[3]),row[3],row[2])}
   </div>`;
 }
 
@@ -227,7 +233,8 @@ function nearest(row,fix) {
 export function windFrame(card,frame) {
   let level=card.windLevel || "surface";
   if (level==="auto") {
-    const fix=card.replay?.points[card.replay.index] ?? (!card.lost && card.session?.points.at(-1));
+    const sample=card.replay?.points[card.replay.index];
+    const fix=sample?.planes?sample.planes.find(p=>p.id===card.replay.plane):sample ?? (!card.lost && card.session?.points.at(-1));
     const row=frame && fix && card.base && cellAt(card,frame,relative(card,fix));
     level=nearest(row,fix)?.p || "surface";
   }

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.21.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.22.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -27,7 +27,7 @@ Download the versioned `ha-airport-traffic-za-*.zip` asset from [Releases](https
 
 ### Upgrade or roll back
 
-Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. You can open existing cards in the visual editor. A restart clears recent track history. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
+Back up Home Assistant before updating. Use the same installation method for upgrades. Restart Home Assistant, then refresh the browser or reopen the companion app. You can open existing cards in the visual editor. Configured airports now retain saved flight history across restarts by default. Collection begins with the first new report after upgrading. To roll back, reinstall the previous release through HACS or restore the previous integration folder from your backup and restart. Remove duplicate manual dashboard resources if you previously registered the bundled card yourself.
 
 ## Switch airports
 
@@ -125,13 +125,31 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 The list refreshes when the radar receives a new batch. The search, focus and scroll position are preserved. Existing rows keep their positions, new tracks appear at the end and expired tracks become unavailable. Reopen the list to sort by most recent report. Select **Full path** in the playback controls to fit the entire recording. In fullscreen the controls sit beside or below the route to keep the last position visible. Start and End mark the first and last observations, which can be well away from takeoff and landing. Dashed lines show the sampled route. Gaps and uncertain positions interrupt the line. Tap **Full path** again to centre on the current sample.
 
-Open **Flight history** for the airport on the card. Search by callsign, registration or aircraft type and choose a row. A single observation opens as a still position. With two or more observations you can play the recorded track even after the aircraft has left coverage. **Go live** returns to the live map and resumes any still-valid Follow session.
+Open **Flight history** for the airport on the card. Choose a date in South African Standard Time (SAST) or search by callsign, flight number, registration or aircraft type and choose a row. A single observation opens as a still position. With two or more observations you can play the recorded track even after the aircraft has left coverage. **Go live** returns to the live map and resumes any still-valid Follow session.
 
 <img src="history16.png" width="340" alt="Recent aircraft, registration, recorded time range and report count">
 
 Configured airports collect reports even with the dashboard closed. Quick view keeps a separate airport-centred history from reports requested by viewers. Records are shared with authorised viewers of the corresponding radar. Opening history uses the HA connection and makes no additional provider requests.
 
-History starts with the first report after installation. Each radar keeps up to 100 recent tracks and 60 positions per track from the last two hours in memory. History clears on Home Assistant restart. Reloading a configured entry also clears its archive. No flight archive is written to the recorder. A Follow timeline in your browser tab is separate.
+Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure → Flight history retention**. Each configured airport defaults to **24 hours**. Select **7 days** for a longer window or **2 hours · Memory only** to delete the saved archive and stop writing new tracks to disk. Quick view always uses memory. Changing the radar centre or radius resets the archive. Removing an airport deletes its saved history.
+
+Saved history includes aircraft identifiers, times, positions relative to the radar centre and readings. Home Assistant stores it locally in private integration storage, separate from Recorder and the Follow timeline in your tab. Protect backups that may contain this data. Saves are batched for up to a minute, so an abrupt shutdown can lose recent reports. After a restart the first new segment of a resumed track shows a gap.
+
+The saved archive holds up to 2,000 tracks, 120 positions per track and 16,000 positions in total per airport. Old tracks can drop out earlier at busy airports. In memory only, the limits are 100 tracks and 60 positions per track. History begins with available reports and cannot backfill earlier flights.
+
+### Airport activity and replay
+
+Open **Activity** beside **Flight history**. Choose a SAST date. Each distinct aircraft counts once for the day and once in each hour when it reported. The chart uses the time of the radar update. The highest and fastest readings come from airborne aircraft. Uncertain reports are excluded from statistics. Arrivals require an approach followed by a ground report near the field. Departures include qualifying climbs. These counts depend on the retained observations and can miss movements between updates.
+
+<img src="activity22.png" width="360" alt="Example hourly activity, aircraft totals and replay controls for Cape Town">
+
+Tap a bar to select an hour, or set **From** and **Through** on one date. Both minutes are included. Select **Replay airport**. Each frame shows the retained positions from one radar update. An aircraft missing from the next update disappears. Tap a marker or a name to pause and inspect a report. **Go live** restores the current radar. The live board keeps updating separately.
+
+![Example airport replay with four recorded aircraft](airport22.png)
+
+**Skip gaps** shortens each labelled coverage gap to a quarter second. Elapsed and remaining times measure the recorded interval. In an individual replay, amber diamonds mark altitude changes of at least 1,000 ft and turns of at least 30° between reliable consecutive airborne reports. Select the corresponding reading on the graph to view the change.
+
+**Follow status.** Look for likely approach, final approach, confirmed on ground, taxiing and taking off. A low, descending final near the field followed by signal loss may show **Possible landing · Unconfirmed**. It never counts as an arrival by itself. **Likely left coverage** indicates an outward track near the edge. **Departed coverage** requires a newer position beyond the map radius, when the feed includes one. Use **Hide last report** to collapse lost-signal details.
 
 **Track distance** sums straight segments between consecutive reliable observations. Missing or uncertain readings break the path. **Altitude change** compares the first and displayed observations. **Peak altitude** and **Top speed** use the readings up to the selected point. Actual distance and peaks between reports are unknown. Amber data checks highlight unusual speed or type combinations and registration-like callsigns that differ from the reported registration. These are hints and do not change the original report.
 
@@ -162,7 +180,7 @@ Use the previous and next buttons for individual reports. Tap **1×** to cycle t
 
 After two reports, press **Replay** to begin playback. Drag the slider to preview a time and release it to centre the map on that observation. Arrow keys step through samples. Use **Pause** to inspect the altitude, speed, track and flight phase. Mint segments indicate an altitude increase, blue a decrease and grey no change or unknown altitude. Gaps and uncertain samples break the line. Lines connect observations and cannot show the exact path flown between them.
 
-The amber **Replay** label shows the recorded SAST time. Only the recorded aircraft appears on the replay map. The live boards keep updating separately. Playback pauses at the end of the captured sequence. **Go live** returns to the latest report, including reports that arrived during replay. A reload resumes live Follow. Finishing Follow clears the timeline.
+The amber **Replay** label shows the recorded SAST time. In individual replay only the recorded aircraft appears on the map. The live boards keep updating separately. Playback pauses at the end of the captured sequence. **Go live** returns to the latest report, including reports that arrived during replay. A reload resumes live Follow. Finishing Follow clears the timeline.
 
 ![Follow dashboard and replay controls with simulated data](follow-desktop.png)
 
@@ -175,6 +193,10 @@ The tab keeps up to 120 reports for one followed aircraft per user and airport s
 If the dashboard and integration versions differ, select **Reload dashboard** after the Home Assistant restart. A missing airport icon or terrain image falls back to an inline radar symbol or the bundled vector map until you reload. If Home Assistant displays a page loading error before the card appears, reload the page and check the Home Assistant logs if it recurs.
 
 ### Weather layers
+
+The forecast shows the minimum visibility and peak gust from available hours in the selected period. Wind arrows point downwind and the numbers give the direction the wind comes from. While browsing other forecast hours, choose **Now** to restore live aircraft weather.
+
+Play the regional timeline with model clouds enabled to see a gradual transition between consecutive hourly estimates. This illustrates changing cloud cover without predicting cloud motion. Missing hours and reduced motion disable transitions. The rain scale shows estimated hourly precipitation in millimetres. The airport windsock uses station observations.
 
 Open **Airport forecast** below the radar or in the fullscreen weather panel. The current hour and the following six hours show local time in SAST. Tap **Show 12 h** to extend the panel and timeline. Choose **Show 6 h** to return. The miniature graphs show ranges for temperature, surface wind and precipitation probability. Sunrise and sunset windows are the hours bracketing a model daylight change. Swipe horizontally on a phone. The forecast stays centred on the selected airport when you pan the map. It hides during flight replay. Opening the panel requests the same hourly grid used by the regional layers. You can leave the overlays off.
 
@@ -286,7 +308,7 @@ The quota counter follows the shared local count across airport switches. Expand
 
 *Example with simulated usage.* A rate limit can occur before the local counter reaches 500 if other apps use the same public IP.
 
-Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure**. Each airport has independent settings. All dashboard cards for that airport share the same requests. Saving reloads the airport and clears its recent tracks.
+Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure**. Each airport has independent settings. All dashboard cards for that airport share the same requests. Saving reloads the airport. Saved tracks are retained when the radar centre and radius stay the same.
 
 | Source | Default | Available settings |
 | --- | --- | --- |
@@ -364,7 +386,7 @@ The timetable starts **off** on new entries. An upgrade keeps your existing sour
 
 1. Open **Settings → Devices & services → HA Airport Traffic ZA** and choose **Configure** for your airport.
 2. Under **Free schedule source**, select **Cape Town public timetable (free)** for CPT, or **Home Assistant calendar (free)** for any supported airport. For the calendar option, also select **Flight calendar**.
-3. Leave **Flightradar24** and **FlightAware** off for free operation. Save. The entry reloads and starts a fresh radar history.
+3. Leave **Flightradar24** and **FlightAware** off for free operation. Save. The entry reloads and resumes polling.
 4. On the card, open **Arrivals** or **Departures** and tap **Timetable**. Keep the **Matched flights** sensor enabled. Check the source and last timetable refresh at the bottom. Choose **Live radar** to see unmatched movements too.
 
 ![Example timetable with estimated delays, a landing and upcoming flights](timetable.png)
@@ -474,7 +496,7 @@ A brief level segment after a measured descent can still show **Possible approac
 
 The detector uses local elevation and true runway headings from [OurAirports](https://ourairports.com/data/). Where heading data is missing it uses the flight path relative to the field. Track changes, nearby airports, missing ground coverage and gaps in reports can all cause errors. The ETA estimates arrival near the airport. It cannot include holding instructions or taxi time. Only aircraft that still appear on the map can be selected from the board.
 
-History is held in memory for 20 minutes and clears when the entry reloads or Home Assistant restarts. The lists show up to 25 approaches, 15 recent landings and 25 recent departures. Each row includes a UTC `time` and a `time_source` of `calculated` or `observed`. Home Assistant displays timestamp sensors in the viewer’s time zone. The card uses South African time.
+The movement list is held in memory for 20 minutes and clears when the entry reloads or Home Assistant restarts. The lists show up to 25 approaches, 15 recent landings and 25 recent departures. Each row includes a UTC `time` and a `time_source` of `calculated` or `observed`. Home Assistant displays timestamp sensors in the viewer’s time zone. The card uses South African time.
 
 ### Official airport information
 

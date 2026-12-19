@@ -364,8 +364,8 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
   }
 }
 @container(max-width:400px){.outlook-button{padding:10px 7px;font-size:12px;gap:5px}.outlook-button small{font-size:10px}}
-.risk-strip{display:flex;overflow-x:auto;gap:6px;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
-.risk-strip button{flex:none;max-width:100%;padding:6px 9px;background:#152635;border:1px solid #395467;border-left:3px solid currentColor;border-radius:7px;font-size:11px;color:var(--amber)}
+.risk-strip{display:flex;flex-wrap:wrap;gap:6px;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
+.risk-strip button{flex:1 1 100px;max-width:100%;padding:6px 9px;background:#152635;border:1px solid #395467;border-left:3px solid currentColor;border-radius:7px;font-size:11px;color:var(--amber)}
 .risk-strip b{display:block;color:#f2f7fb}
 .risk-strip .storm{color:#ff9c84}
 .risk-strip .wet{color:var(--sky)}
@@ -378,7 +378,7 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 .trend-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .wind-profile{display:grid;gap:2px;width:100%;margin:4px 0}
 .wind-profile .wind-line{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 6px;border-radius:5px;background:#091b2b;font-size:11px;color:#c3d9ec}
-.wind-profile .wind-line strong{white-space:nowrap;text-align:right}
+.wind-profile .wind-line strong{display:flex;align-items:center;gap:5px;white-space:nowrap;text-align:right}
 .wind-profile .wind-line.nearest{background:#104044}
 .wind-profile .wind-line.nearest>*{color:var(--mint)}
 .model-follow{border-left:2px solid var(--sky)}
@@ -549,7 +549,50 @@ main.expanded{display:block}
 .library button,.instrument-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 11px;border:1px solid #314e66;border-radius:9px;background:#112739;color:#c7e3f8;font-size:12px;font-weight:600}
 .library button:first-child,.library button[aria-pressed=true],.play-options button[aria-pressed=true]{color:var(--mint);background:#123b42;border-color:#33706e}
 .library button:last-child{margin-left:auto}
-.library-dialog{width:min(94vw,470px)}
+.library-dialog{width:min(94vw,490px)}
+.library-dialog .alert-top{position:sticky;top:0;z-index:2;background:#10263a}
+.history-date,.range-fields,.rank,.axis{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.history-date small{text-align:right}
+.library-dialog select{max-width:100%;font-size:13px}
+.activity select{width:100%}
+.activity-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
+.activity-stats.records{grid-template-columns:1fr 1fr}
+.activity-stats>div{padding:9px 7px;border:1px solid #294a60;border-radius:10px;background:#10283b;overflow-wrap:anywhere}
+.activity-stats small{font-size:11px}
+.activity-stats strong{color:var(--mint);font-size:19px}
+.records strong{font-size:16px}
+.activity-title,.activity summary{font-size:13px;font-weight:650;color:var(--mint);padding:8px 0}
+.activity summary{cursor:pointer;border-top:1px solid #28445a}
+.rank{font-size:12px;padding:4px 8px;overflow-wrap:anywhere}
+.rank b{color:var(--sky)}
+.hour-bars{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;height:82px;background:repeating-linear-gradient(transparent 0 19px,#234358 19px 20px)}
+.hour-bars button{display:flex;align-items:end}
+.hour-bars button:before{display:block;content:"";width:100%;height:max(3px,var(--height));border-radius:4px 4px 0 0;background:linear-gradient(var(--mint),#3088b3)}
+.hour-bars button:disabled:before{background:#375367}
+.axis{font-size:10px;color:var(--sub);margin:5px 0}
+.range-fields label{color:var(--sub);font-size:12px;min-width:0;flex:1}
+.range-fields input{color-scheme:dark;display:block;font:14px system-ui;padding:8px 3px;min-width:0}
+.play-airport{background:var(--mint);color:#03232d;width:100%;border-radius:9px;padding:10px;text-align:center;font-weight:700}
+.play-airport:not(:disabled):hover{background:#97ffe9}
+.activity [role=status]{margin-top:6px;color:var(--amber)}
+.replay-planes{max-height:225px;overflow:auto;margin-top:8px}
+.replay-planes button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px;font-size:12px;width:100%;border-top:1px solid #264359}
+.replay-planes button[aria-pressed=true]{background:#17414c}
+.replay-planes b,.airport-replay>b{color:var(--mint)}
+.timeline.single{display:flex;justify-content:space-between}
+.timeline .replay-duration{color:var(--sky);font-size:11px}
+.weather-note,.extremes{color:var(--sky);margin:5px 0}
+.rain-scale{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.rain-scale i{background:#409bff;color:#071625;font:600 10px system-ui;padding:2px 4px;border-radius:4px}
+.rain-scale i:nth-child(2){background:#34d6ad}
+.rain-scale i:nth-child(3){background:#ffc15d}
+.rain-scale i:nth-child(4){background:#ff705b}
+.wx-hud .outlook-button{position:sticky;top:0;z-index:2;background:#102639}
+.wx-hud .outlook-button:hover{background:#193b50}
+.wx-hud .risk-strip button{padding:5px 7px;line-height:1.3}
+.compact-follow:has(.instrument-body):not(:has(.series,.progress,.follow-weather)){height:auto}
+.compact-follow:not(:has(.series,.progress,.follow-weather)) .instrument-body{flex-basis:auto}
+
 .library-body{padding:14px 16px}
 .library-body input{width:100%;border:1px solid #3b566c;background:#081728;color:inherit;padding:10px;border-radius:10px;font-size:16px;margin-bottom:8px}
 .library-body input:focus{outline:1px solid var(--mint)}
@@ -589,6 +632,7 @@ main.expanded{display:block}
   .scope-info.compact-follow{left:auto;right:10px;transform:none;bottom:60px;width:32%;max-height:calc(100dvh - 125px)}
 }
 @container(min-width:900px){
+  .scope-info.compact-follow.airport-replay{left:auto;right:14px;transform:none;top:65px;bottom:auto;width:min(350px,31%);text-align:left}
   .scope-info.compact-follow:has(.instrument-body){left:auto;right:14px;transform:none;bottom:70px;width:min(350px,31%)}
 }
 /* Full path uses a separate strip so the last point stays clear of the controls. */

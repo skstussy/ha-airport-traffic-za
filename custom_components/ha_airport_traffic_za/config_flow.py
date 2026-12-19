@@ -118,6 +118,9 @@ class AirportOptions(config_entries.OptionsFlowWithReload):
                     field("free_radar_interval", free_interval(old)): interval(
                         FREE_RADAR_SECONDS, 900, 30
                     ),
+                    field("history_days", "1"): vol.In(
+                        {"0": "2 hours · Memory only", "1": "24 hours", "7": "7 days"}
+                    ),
                     field("weather_interval", 10): interval(10, 60, 5),
                     field("timetable", "off"): vol.In(sources),
                     **(

@@ -115,6 +115,8 @@ export function modelLegend(card,field) {
       ${shown.map(n=>`<button data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`).join("")}
     </div><button data-action="model-play">${card.modelPlaying?"Pause weather":card.modelPaused?"▶ Resume":"▶ Play weather"}</button>
     <span>Hourly estimates · Aircraft live</span>` : ""}
+    ${card.options.modelRain?'<span class="rain-scale">Precip. mm / h <i>&lt;1</i><i>1–4</i><i>4–10</i><i>10+</i></span>':""}
+    ${cloudTransition(card,frame)?'<span>Cloud transition · interpolated</span>':""}
     ${card.options.blend && (card.options.modelCloud || card.options.modelRain)?"<span>Blended · 24 km grid</span>":""}
     ${card.options.modelRisk?"<span>Model risks · Tap cells for details</span>":""}
     ${card.options.modelWind?`<span class="wind-altitude">${card.windLevel==="auto"?"Auto · ":""}${altitude}${missing?" unavailable":""}</span>`:""}
@@ -122,12 +124,22 @@ export function modelLegend(card,field) {
   </div>`;
 }
 
+// Interpolate only consecutive hourly cloud cover during weather playback.
+// This describes changes in cover, not a measured cloud velocity.
+export function cloudTransition(card,frame) {
+  if (!frame || !card.modelPlaying || !card.options.modelCloud || card.motion.matches ||
+      card.modelHour>=timelineHours(card).at(-1)) return;
+  const next=current(card,card.modelHour+1);
+  if (next?.time-frame.time===3600 && frame.cells.some((r,i)=>
+      Number.isFinite(r?.[1]) && Number.isFinite(next.cells[i]?.[1]) && r[1]!==next.cells[i][1])) return next;
+}
+
 export function modelMap(card,scale,field) {
   const frame=current(card);
   if (!frame || !modelEnabled(card)) return "";
   const {modelWind,modelRain,modelCloud,modelRisk,blend}=card.options;
   const particles=modelWind && card.options.particles && !card.motion.matches;
-  const smooth=blend && (modelRain || modelCloud);
+  const smooth=blend && (modelRain || modelCloud) || cloudTransition(card,frame);
   const annotations=[];
   const occupied=[...card.base.occupied];
   function reserve(x,y,w,h) {
@@ -173,7 +185,7 @@ export function modelMap(card,scale,field) {
     return `<g transform="translate(${x},${y})">
       ${card.modelCell===i?`<rect x="${-step/2}" y="${-step/2}" width="${step}" height="${step}" stroke="#70ffe1" stroke-width="3" stroke-dasharray="6 3" fill="#70ffe1" fill-opacity=".12"/>`:""}
       ${!smooth && clouds?shade("#d1e3f6",cloud*.0028):""}
-      ${!smooth && precip?shade(colour,.54):""}
+      ${!smooth && precip?shade(colour,Math.min(.7,.22+.19*Math.sqrt(mm))):""}
       ${wind && !particles && speed>0 ? `<g transform="rotate(${bearing+180}) translate(-22 0)">
         <path d="M0 12V-14" stroke="#9ee9ff" stroke-width="2" stroke-dasharray="5 4" class="flow" style="--period:${Math.max(.36,1.65-speed*.055)}s"/>
         <path d="M0-19L-4-11H4Z" fill="#a2e7ff" stroke="#0d3842"/></g>` : ""}

@@ -458,6 +458,7 @@ def test_favourites_history_and_instruments(browser, width):
     page.locator("[data-action=flight-history]").click()
     page.locator(".record").click()
     page.get_by_text("Single recorded position").wait_for()
+    assert not page.locator(".tracker .series,.tracker .progress").count()
     assert "Replay" not in page.locator(".replay-mark").inner_text()
     assert not page.locator("[data-action=play-follow]").count()
     page.locator("[data-action=live-follow]").click()
@@ -693,7 +694,7 @@ def test_hourly_weather_timeline(browser, width):
           if(!m.type.endsWith("/weather_grid"))return {watches:[]};
           grids++;
           return {retry:1800,spacing:24,frames:Array.from({length:10},(_,i)=>({
-            time:hour+(i-3)*3600,cells:Array(25).fill([i,80,16,270])
+            time:hour+(i-3)*3600,cells:Array(25).fill([i,10*i,16,270])
           })).filter((_,i)=>i!==8)};
         };
         card.setConfig({entity:"sensor.cpt_airborne"});
@@ -716,7 +717,12 @@ def test_hourly_weather_timeline(browser, width):
     assert "9 mm" in page.locator(".model-detail").inner_text()
     page.locator("[data-action=model-play]").click()
     assert page.evaluate("card.modelHour===-3 && card.modelPlaying")
-    page.clock.fast_forward(2600)
+    assert "Cloud transition" in page.locator(".model-legend").inner_text()
+    shade = page.locator(".model-shade")
+    pixels = shade.evaluate("canvas=>canvas.toDataURL()")
+    page.clock.run_for(550)
+    assert pixels != shade.evaluate("canvas=>canvas.toDataURL()")
+    page.clock.fast_forward(2050)
     assert page.evaluate("card.modelHour===-2")
     page.locator("[data-action=model-play]").click()
     assert "Past model" in page.locator(".model-legend").inner_text()
@@ -942,6 +948,13 @@ def test_interactive_forecast_and_auto_winds(browser, width):
     assert "headwind 28 kt" in page.locator(".tracker .model-follow").inner_text()
     assert "Direct estimate" in page.locator(".airport-progress").inner_text()
     assert "Projected +60s" in page.locator(".ahead").inner_text()
+    page.locator(".outlook-button").click()
+    page.locator("[data-offset='1']").click()
+    assert "Select Now" in page.locator(".tracker .weather-note").inner_text()
+    page.locator("[data-offset='0']").click()
+    assert not page.locator(".tracker .weather-note").count()
+    assert "headwind 28 kt" in page.locator(".tracker .model-follow").inner_text()
+    page.locator(".outlook-button").click()
     page.clock.fast_forward(20000)
     assert not page.locator(".ahead").count()
     page.evaluate("""()=>{
@@ -1003,12 +1016,13 @@ def test_timed_graph_replay_across_weather_hours(browser, width):
       const point=card.session.points[0];
       card.session.points=[
         {...point,time:hour-60000,x:5,alt:10000,speed:240},
-        {...point,time:hour+60000,x:4,alt:5000,speed:180},
+        {...point,time:hour+60000,x:4,alt:5000,speed:180,track:90},
         {...point,time:point.time,x:3,alt:900,speed:150,gap:true}
       ];
       card.render();
     }""")
-    assert page.locator(".tracker .wind-line").count() == 3
+    assert page.locator(".tracker .wind-line svg").count() == 3
+    assert page.locator(".tracker .flight-event").count() == 2
     assert "Speed change" in page.locator(".progress").inner_text()
     graph = page.locator('.tracker [data-chart="alt"]')
     graph.click(position={"x": 2, "y": 12})
@@ -1090,7 +1104,10 @@ def test_outlook_periods(browser, width):
     page.locator(".trend-toggle").click()
     assert not page.locator(".trends").count()
     page.locator("[data-action=forecast-span]").click()
+    assert "Min visibility 3" in page.locator(".extremes").inner_text()
+    assert "Peak gust 35" in page.locator(".extremes").inner_text()
     strip = page.locator(".risk-strip")
+    assert strip.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
     assert "14:00–15:00" in strip.inner_text()
     assert not strip.locator('[data-period="2"],[data-period="4"]').count()
     assert "Gusts" in strip.locator(".storm").inner_text()
@@ -1946,12 +1963,17 @@ def test_smart_follow(browser, width):
     assert "Awaiting refresh" in panel.inner_text()
     assert page.evaluate("plot.isConnected")
     attrs["aircraft"].pop(0)
-    attrs["last_seen"] = [p.copy()]
+    attrs["last_seen"] = [dict(p, outcome="Possible landing")]
     attrs["updated"] = "2026-12-16T12:41:44Z"
     send()
     assert "Signal lost" in panel.inner_text()
     assert not page.evaluate("card.follow")
     assert page.locator(".locked.historical").count() == 1
+    assert "Possible landing · Unconfirmed" in panel.inner_text()
+    panel.locator("[data-action=lost-panel]").click()
+    assert not panel.locator(".instruments").count()
+    panel.locator("[data-action=lost-panel]").click()
+    assert panel.locator(".instruments").is_visible()
     page.reload()
     page.evaluate(setup, state)
     assert "Signal lost" in panel.inner_text()
@@ -2500,6 +2522,83 @@ def test_expired_eta_and_labels(browser, width):
     assert page.evaluate(
         """()=>[...card.shadowRoot.querySelectorAll('.stats,.details,.movement')].every(e=>e.scrollWidth<=e.clientWidth+1)"""
     )
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_airport_activity_replay(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 768})
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      window.requests=[];
+      const start=Date.now()-2400000;
+      const aircraft=h.states["sensor.cpt_airborne"].attributes.aircraft;
+      const frames=[0,210000,840000].map((delta,i)=>({
+        time:start+delta,gap:i===2,planes:aircraft.slice(i===1?1:0,4).map(p=>({
+          name:p.callsign,id:p.id,registration:p.registration,type:p.aircraft_type,
+          time:start+delta-5000,phase:"Airborne",track:p.track,x:p.east_km+i*2,
+          y:p.north_km,alt:p.altitude_ft,speed:p.speed_kt
+        }))
+      }));
+      h.callWS=async m=>{
+        if (!m.type.endsWith("/history"))return {watches:[]};
+        requests.push(m);
+        if (m.until_minute) return {frames:m.from_minute===600?[]:frames};
+        if (m.day) return {hours:24,activity:{aircraft:34,arrivals:12,departures:9,
+          hourly:[1,0,0,0,0,1,3,5,6,8,7,9,12,15,12,0,0,0,0,0,0,0,0,0],
+          airlines:[["Airlink",12],["FlySafair",10],["Other",12]],types:[["B738",10],["E190",9],["A320",8],["Other",7]],
+          peaks:{alt:{name:"KLM597",value:12200,time:start},speed:{name:"BAW59",value:315,time:start}}}};
+        return {hours:24,tracks:[{key:"one",name:"SAA327",booking:"SA327",registration:"ZS-SZF",type:"A320",start,end:start+210000,count:2,phase:"Final approach"}]};
+      };
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator('[data-action="flight-history"]').click()
+    page.locator(".record").wait_for()
+    page.locator("dialog input").fill("SA327")
+    assert "Final approach" in page.locator(".record").inner_text()
+    page.locator("dialog select").select_option("2026-12-15")
+    assert not page.locator(".record").count()
+    page.locator("dialog select").select_option("2026-12-16")
+    assert page.locator(".record").count() == 1
+    page.locator("dialog .dismiss").click()
+    page.locator('[data-action="activity"]').click()
+    page.locator(".hour-bars").wait_for()
+    assert "13:00 · 15 aircraft" in page.locator(".activity-data").inner_text()
+    assert page.locator(".activity select option").count() == 2
+    page.locator(".activity summary").first.click()
+    assert "Airlink" in page.locator(".activity-data").inner_text()
+    assert page.locator("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1")
+    page.locator('[data-hour-index="10"]').click()
+    page.locator(".play-airport").click()
+    page.get_by_text("No recorded positions in this interval.").wait_for()
+    page.locator('[data-hour-index="13"]').click()
+    page.locator(".play-airport").click()
+    page.locator(".airport-replay").wait_for()
+    assert page.evaluate("requests.at(-1).from_minute===780 && requests.at(-1).until_minute===840")
+    assert page.locator(".map .target").count() == 4
+    assert not page.locator(".vector,.windsock,.trail").count()
+    assert "Airport replay" in page.locator(".replay-mark").inner_text()
+    page.locator(".replay-planes button").first.click()
+    assert page.locator(".map .target.locked").count() == 1
+    page.get_by_label("Next report").click()
+    assert page.locator(".map .target").count() == 3
+    assert "3m 30s elapsed" in page.locator(".replay-duration").inner_text()
+    page.locator('[data-action="timed"]').click()
+    page.locator('[data-action="skip-gaps"]').click()
+    page.locator('[data-action="play-follow"]').click()
+    page.clock.fast_forward(400)
+    assert page.evaluate("card.replay.index===2 && !card.replay.playing")
+    page.get_by_label("Fullscreen radar").click()
+    page.locator(".compact-follow .replay-planes button").first.wait_for()
+    page.locator('.compact-follow [data-action="live-follow"]').click()
+    assert not page.locator(".replay-mark").count()
+    page.get_by_label("Exit fullscreen").click()
+    assert page.evaluate("!card.session && requests.length===4")
     assert not errors
     page.close()
 

@@ -31,10 +31,15 @@ function field(cells,airport,step) {
   };
 }
 
-function paintShade(canvas,sample,o) {
+function paintShade(canvas,sample,o,next,mix=0) {
   const ctx=canvas.getContext("2d");
+  ctx.clearRect(0,0,canvas.width,canvas.height);
   for (let y=0;y<H;y+=4) for (let x=0;x<W;x+=4) {
-    const cloud=o.modelCloud && sample(x+2,y+2,1);
+    let cloud=o.modelCloud && sample(x+2,y+2,1);
+    if (next && finite(cloud)) {
+      const target=next(x+2,y+2,1);
+      if (finite(target)) cloud+=(target-cloud)*mix;
+    }
     const rain=o.modelRain && sample(x+2,y+2,0);
     if (cloud>0) {
       ctx.fillStyle="#d1e3f6";
@@ -43,7 +48,7 @@ function paintShade(canvas,sample,o) {
     }
     if (rain>0) {
       ctx.fillStyle=rainColour(rain);
-      ctx.globalAlpha=Math.min(.64,Math.sqrt(rain)*.74);
+      ctx.globalAlpha=Math.min(.7,.22+.19*Math.sqrt(rain));
       ctx.fillRect(x/4,y/4,1,1);
     }
   }
@@ -51,10 +56,11 @@ function paintShade(canvas,sample,o) {
 
 export function stopWind(card) {
   cancelAnimationFrame(card.windFrame);
+  cancelAnimationFrame(card.cloudFrame);
   card.windFrame=null;
 }
 
-export function drawField(card,frame,scale) {
+export function drawField(card,frame,scale,nextFrame) {
   stopWind(card);
   if (!frame) return;
   const shade=card.shadowRoot.querySelector(".model-shade");
@@ -62,6 +68,20 @@ export function drawField(card,frame,scale) {
   if (!canvas && !shade) return;
   const sample=field(frame.cells,card.base.airport,scale*card.model.spacing);
   if (shade) paintShade(shade,sample,card.options);
+  if (shade && nextFrame) {
+    const next=field(nextFrame.cells,card.base.airport,scale*card.model.spacing);
+    let last=0;
+    function transition(now) {
+      if (!card.isConnected || !shade.isConnected || !card.modelPlaying || card.offscreen || document.hidden) return;
+      const mix=Math.max(0,Math.min(1,1-(card.modelNext-Date.now())/1500));
+      if (now-last>=120 || mix===1) {
+        paintShade(shade,sample,card.options,next,mix);
+        last=now;
+      }
+      if (mix<1) card.cloudFrame=requestAnimationFrame(transition);
+    }
+    card.cloudFrame=requestAnimationFrame(transition);
+  }
   if (!canvas) return;
   const ctx=canvas.getContext("2d");
   const ctxScale=canvas.width/W;

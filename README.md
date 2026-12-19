@@ -20,7 +20,21 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.21.0
+## What’s new in 0.22.0
+
+**Replay the airport.** Open **Activity**, choose a date and tap an hourly bar. Select **Replay airport** to see the aircraft recorded together. Tap a marker to inspect its last recorded readings. **Skip gaps** shortens pauses when coverage drops out.
+
+![Airport replay with four recorded aircraft over Cape Town and the selected flight in the side panel](docs/airport22.png)
+
+**Explore the day.** See distinct aircraft, arrivals, departures, the busiest hour, airlines, aircraft types and the highest and fastest observations. Search **Flight history** by date, callsign, flight number or registration. Configured airports now keep up to 24 hours of history locally across restarts. Choose seven days or two hours in memory only under **Configure → Flight history retention**.
+
+**Follow a flight through approach and touchdown.** A low final followed by signal loss can show **Possible landing**. A ground report is required to confirm an arrival. Graph markers point out large turns, climbs and descents.
+
+**Watch the weather change.** Regional playback eases between consecutive cloud estimates. Compare rain intensity, wind direction at three heights, the lowest forecast visibility and the strongest forecast gust. These features use the existing free feeds and polling intervals.
+
+*Illustrative data.* [Activity preview](docs/activity22.png) · [History limits and privacy](docs/guide.md#flight-history) · [Airport replay](docs/guide.md#airport-activity-and-replay)
+
+### Earlier improvements in 0.21.0
 
 **Tap an altitude or speed graph to replay that moment.** The radar, readings and weather move together. Turn on **Timed** to play one recorded minute per second at 1×. Coverage gaps stay visible. Fullscreen replay controls stay in place as the weather changes.
 
@@ -88,7 +102,7 @@ The optional model uses the same shared hourly request and no additional aircraf
 
 ### Earlier improvements in 0.16.0
 
-**Replay an aircraft after it leaves the radar.** Open **Flight history** to search up to two hours of recent observations, including aircraft you never selected. The integration uses reports it already receives. History builds in Home Assistant memory and clears on restart.
+**Replay an aircraft after it leaves the radar.** Open **Flight history** to search recent observations, including aircraft you never selected. The integration uses reports it already receives. See [current history settings](docs/guide.md#flight-history).
 
 **Find and pin airports.** Tap **☆ Airports** and search by city, name, province, IATA or ICAO code. Star your favourites to switch in one tap. The province dropdown is still available.
 

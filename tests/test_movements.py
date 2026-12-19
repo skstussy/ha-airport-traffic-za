@@ -283,3 +283,37 @@ def test_unaligned_descent_requires_unique_schedule_for_hint():
         result = tracker.update(planes, T)
         assert planes[0].get("approach") == expected
         assert result["calculated_eta"] is None and result["live_arrivals"] == 0
+
+
+def test_last_seen_outcomes_and_confirmed_phases():
+    t = MovementTracker("FACT")
+
+    def read(seconds, row):
+        now = T + timedelta(seconds=seconds)
+        planes = aircraft([row], t.centre, 80, False, now)
+        t.update(planes, now)
+        return planes[0], t.last_seen(planes, now, 40)
+
+    low = dict(APPROACH, lat=-33.956, lon=18.60, alt_baro=420)
+    approach, _ = read(0, low)
+    assert approach["flight_phase"] == "Final approach"
+    assert t.last_seen([], T + timedelta(seconds=10), 40)[0]["outcome"] == "Possible landing"
+    assert not t.landings
+    landed, _ = read(30, GROUND)
+    assert landed["flight_phase"] == "Confirmed on ground" and landed["airport_event"] == "arrival"
+    taxi, _ = read(60, GROUND)
+    assert taxi["flight_phase"] == "Taxiing" and "airport_event" not in taxi
+    taking_off, _ = read(100, dict(CLIMB, lat=-34.0, alt_baro=900))
+    assert taking_off["flight_phase"] == "Taking off" and taking_off["airport_event"] == "departure"
+    _, missing = read(200, dict(CLIMB, lat=-34.38))
+    assert missing[0]["outcome"] == "Departed coverage"
+
+    read(240, dict(CLIMB, lat=-34.30))
+    assert t.last_seen([], T + timedelta(seconds=450), 40)[0]["outcome"] == "Likely left coverage"
+
+
+def test_different_registration_does_not_confirm_landing():
+    tracker = MovementTracker("FACT")
+    replay(tracker, 0, dict(APPROACH, r="ZS-ABC"))
+    replay(tracker, 30, dict(GROUND, r="ZS-XYZ"))
+    assert not tracker.landings

@@ -112,7 +112,7 @@ export function pathOverview(card,scale) {
 export function updateFollow(card) {
   if (card.session?.archived) {
     const fix = card.replay.points[card.replay.index];
-    card.view = replayCentre(card,fix);
+    card.view = card.session.airport ? [0,0] : replayCentre(card,fix);
     return;
   }
   if (card.online && !card.restored) {
@@ -152,7 +152,9 @@ export function updateFollow(card) {
   const last = s.points.at(-1);
   if (!last) return stopFollow(card);
   const overdue = last.time + interval(card) + 150000;
-  card.lost = !valid || !!s.missed || now >= overdue;
+  const lost = !valid || !!s.missed || now >= overdue;
+  if (lost && !card.lost) card.lostCollapsed=false;
+  card.lost = lost;
   if (card.lost && !s.missed) {
     s.missed = true;
     save(card);
@@ -174,7 +176,7 @@ export function showHistory(card, track) {
   card.lost = false;
   card.followDeadline = Infinity;
   card.zoom = 1;
-  for (const p of track.points) {
+  if (!track.airport) for (const p of track.points) {
     p.warning = readingWarning({registration:track.registration, callsign:track.name,
       aircraft_type:p.type, speed_kt:p.speed, ground:p.ground});
   }
@@ -207,7 +209,8 @@ export function replayAction(card, action, index) {
   if (action === "rate") card.rate = card.rate === 2 ? 0.25 : card.rate === 0.25 ? 0.5 : card.rate === 0.5 ? 1 : 2;
   if (action === "smooth") card.smooth = !card.smooth;
   if (action === "timed") card.timed = !card.timed;
-  if (["smooth","rate","timed"].includes(action) && !card.replay) return;
+  if (action === "skip-gaps") card.skipGaps = !card.skipGaps;
+  if (["smooth","rate","timed","skip-gaps"].includes(action) && !card.replay) return;
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
   if (action === "overview") {
     if (!r.overview) r.previousZoom = card.zoom;
@@ -233,6 +236,7 @@ export function replayAction(card, action, index) {
 function stepDuration(card) {
   const {points,index} = card.replay;
   const ms = points[index+1]?.time - points[index].time;
+  if (card.skipGaps && points[index+1]?.gap) return 250;
   return (card.timed && ms > 0 ? ms / 60 : 1000) / card.rate;
 }
 
@@ -240,6 +244,15 @@ export function replayFrame(card) {
   const r = card.replay;
   if (!r) return null;
   const fix = r.points[r.index];
+  if (card.session.airport) return {
+    observed:new Date(fix.time).toISOString(),
+    traffic:fix.planes.map(p=>({
+      id:p.id,callsign:p.name,registration:p.registration,aircraft_type:p.type,
+      observed:new Date(p.time).toISOString(),east_km:p.x,north_km:p.y,track:p.track,
+      ground:p.ground,uncertain:p.uncertain,altitude_ft:p.alt,speed_kt:p.speed,
+      colour:p.uncertain?"#ffc67d":p.ground?"#afc2d5":"#8acaff"
+    }))
+  };
   return {
     id: card.session.id, callsign: fix.name || card.session.name,
     registration: card.session.registration, aircraft_type: fix.type,
@@ -267,7 +280,7 @@ export function animateReplay(card, scale) {
   if (!r?.playing || !card.isConnected) return;
   const duration = Math.max(1,r.next-Date.now());
   card.playTimer = setTimeout(() => tickReplay(card,Date.now()),duration);
-  if (!card.smooth || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (card.session.airport || !card.smooth || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const a = r.points[r.index], b = r.points[r.index+1];
   if (!b || b.gap || a.uncertain || b.uncertain) return;
   const x = (b.x-a.x)*scale, y = (a.y-b.y)*scale;
@@ -280,6 +293,7 @@ export function animateReplay(card, scale) {
 }
 
 export function sampleLabel(fix) {
+  if (fix.planes) return clock(fix.time,true)+" SAST · "+fix.planes.length+" aircraft";
   return clock(fix.time, true) + " SAST · " + (fix.uncertain ? "Uncertain" :
     num(fix.alt, " ft") + " · " + num(fix.speed, " kt"));
 }
@@ -288,7 +302,8 @@ export function timeline(card, compact = false) {
   if (!card.session) return "";
   const r = card.replay;
   const points = r?.points || card.session.points;
-  if (points.length < 2) return r ? '<div class="timeline"><button data-action="live-follow">Go live</button><small>Single recorded position</small></div>' : "";
+  const airport=card.session.airport;
+  if (points.length < 2) return r ? `<div class="timeline single"><button data-action="live-follow">Go live</button><small>${airport?"Single radar snapshot":"Single recorded position"}</small></div>` : "";
   const index = r?.index ?? points.length - 1;
   const to = r?.playing ? index+1 : index;
   const gap = to ? elapsedTime(points[to-1].time, points[to].time) : "";
@@ -304,12 +319,14 @@ export function timeline(card, compact = false) {
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
       <button data-action="rate" title="Playback speed · 1× plays one ${card.timed ? "recorded minute" : "report"} per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
       <button data-action="timed" aria-pressed="${!!card.timed}" title="Scale playback by the time between reports">Timed</button>
-      <button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
-      <button data-action="overview" aria-pressed="${!!r?.overview}" title="Fit all recorded positions">Full path</button>
+      ${points.some(p=>p.gap)?`<button data-action="skip-gaps" aria-pressed="${!!card.skipGaps}" title="Shorten coverage gaps to a quarter second">Skip gaps</button>`:""}
+      ${airport?"":`<button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
+      <button data-action="overview" aria-pressed="${!!r?.overview}" title="Fit all recorded positions">Full path</button>`}
     </div>
     <small class="report-gap">${to ? gapLabel+" · "+gap : "First report"}${card.timed ? " · 1× = 1 min/s" : ""}</small>
+    ${r?`<small class="replay-duration">${elapsedTime(points[0].time,points[index].time)} elapsed · ${elapsedTime(points[index].time,points.at(-1).time)} remaining</small>`:""}
     <small data-sample>${compact ? "" : r ? sampleLabel(points[index]) : clock(points[0].time,true) + " – " + clock(points.at(-1).time,true) + " SAST"}</small>
-    ${!compact && (card.options.trails || r) ? '<small class="trail-key">Trail <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>' : ""}
+    ${!airport && !compact && (card.options.trails || r) ? '<small class="trail-key">Trail <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>' : ""}
   </div>`;
 }
 
@@ -348,7 +365,7 @@ function chart(points, index, key, label, unit) {
   const range = !values.length ? "No readings" : min === max ? num(min, unit) :
     num(min) + " – " + num(max, unit);
   let previous, lines = "", dots = "";
-  for (const p of points) {
+  for (const [i,p] of points.entries()) {
     if (!usable(p)) {
       previous = null;
       continue;
@@ -358,6 +375,9 @@ function chart(points, index, key, label, unit) {
     if (previous && !p.gap) lines += `M${previous}L${x},${y}`;
     // Draw the dots outside the stretched line viewport so they stay round.
     dots += `<circle class="${p === last ? "selected" : ""}" cx="${x / 2}%" cy="${y * 2.5}%" r="${p === last ? 3.5 : 2.5}"><title>${clock(p.time,true)} · ${num(p[key],unit)}</title></circle>`;
+    const event=changeMarker(points,i,key);
+    if (event) dots+=`<svg x="${x/2}%" y="${y*2.5}%" overflow="visible" width="1" height="1">
+      <polygon class="flight-event" fill="#ffc67d" stroke="#081522" points="0,-6 5,0 0,6 -5,0"><title>${event} · ${clock(p.time,true)} SAST</title></polygon></svg>`;
     previous = [x, y];
   }
   const hint = change === null ? "Selected reading" : "Change from prior reading";
@@ -447,10 +467,14 @@ function course(p) {
 
 function phaseText(card, p) {
   if (card.replay) return card.replay.points[card.replay.index].phase || "Recorded";
-  return card.lost ? "Last seen" : phase(p);
+  if (!card.lost) return phase(p);
+  const outcome=card.history.find(row=>row.id===card.session.id &&
+    Date.parse(row.observed)===card.session.points.at(-1).time)?.outcome;
+  return outcome==="Possible landing" ? "Possible landing · Unconfirmed" : outcome || "Last seen";
 }
 
 function progress(points) {
+  if (points.length<2) return "";
   const valid = p => !p.uncertain;
   const peak = (k,unit) => {
     const values = points.filter(valid).map(p=>p[k]).filter(Number.isFinite);
@@ -478,11 +502,30 @@ function progress(points) {
   </div>`;
 }
 
+function changeMarker(points,i,key) {
+  const p=points[i], prev=points[i-1];
+  if (!prev || p.gap || prev.uncertain || p.uncertain || p.ground || prev.ground) return "";
+  if (key==="alt" && [p.alt,prev.alt].every(Number.isFinite)) {
+    const delta=p.alt-prev.alt;
+    return Math.abs(delta)>=1000 ? (delta>0?"Climb":"Descent")+" · "+num(Math.abs(delta)," ft") : "";
+  }
+  if (key==="speed" && trackKnown(p.track) && trackKnown(prev.track)) {
+    const diff=Math.abs(p.track-prev.track);
+    const turn=Math.round(Math.min(diff,360-diff));
+    return turn>=30?"Turn · "+turn+"°":"";
+  }
+  return "";
+}
+
 function graphs(card) {
   const points = card.replay?.points || card.session.points;
   const index = card.replay?.index ?? points.length-1;
+  if (card.replay && points.length===1) return "";
+  const events=["alt","speed"].map(key=>changeMarker(points,index,key)).filter(Boolean);
+  const marked=points.some((_,i)=>changeMarker(points,i,"alt") || changeMarker(points,i,"speed"));
   return `<div class="series-grid">${chart(points,index,"alt","Altitude"," ft")}${chart(points,index,"speed","Ground speed"," kt")}</div>
-    ${points.length>1 ? "<small>Tap a graph to inspect a report</small>" : ""}`;
+    <small>Tap a graph to inspect a report</small>
+    ${marked?`<small class="amber">◆ ${events.join(" · ") || "Climb / descent on altitude · Turn on speed"}</small>`:""}`;
 }
 
 export function seekChart(card, event, chart) {
@@ -517,12 +560,29 @@ function projectionLabel(card, points) {
 
 function weatherInstruments(card,fix,points) {
   const weather=followWeather(card,fix)+followModel(card,fix,projectionSeconds(points));
+  if (card.browsingWeather) return '<small class="weather-note">Live aircraft weather paused · Select Now to restore</small>';
   if (!weather) return "";
   return `<button class="weather-toggle" data-action="toggle-weather" aria-expanded="${!card.weatherCollapsed}">
     ${card.weatherCollapsed?"Show":"Hide"} weather</button>${card.weatherCollapsed?"":weather}`;
 }
 
+function airportPanel(card,compact) {
+  const r=card.replay, sample=r.points[r.index];
+  const selected=sample.planes.find(p=>p.id===r.plane);
+  const rows=sample.planes.map(p=>`<button data-action="inspect-record" data-plane="${esc(p.id)}"
+    aria-pressed="${selected===p}"><b>${esc(p.name)}</b><span>${p.uncertain?"Uncertain":p.ground?"Ground":num(p.alt," ft")} · ${num(p.speed," kt")}</span></button>`).join("");
+  return `<section class="${compact?"scope-info compact-follow":"tracker"} airport-replay">
+    <b>${esc(card.icao)} · Airport replay</b>
+    <small>${esc(card.session.day)} · ${clock(sample.time,true)} SAST · ${r.index+1}/${r.points.length}</small>
+    ${compact?timeline(card,true):""}
+    <small>${sample.planes.length} recorded · Live board updates separately</small>
+    ${selected?`<small class="mint">${esc(selected.name)} · ${esc(selected.phase)} · ${course(selected)} · ${clock(selected.time,true)}</small>`:""}
+    <div class="replay-planes">${rows}</div>
+  </section>`;
+}
+
 export function compactFollow(card, p) {
+  if (card.session.airport) return airportPanel(card,true);
   const r = card.replay;
   const points = r ? r.points.slice(0,r.index+1) : card.session.points;
   const fix = r ? r.points[r.index] : card.session.points.at(-1);
@@ -542,6 +602,7 @@ export function compactFollow(card, p) {
 export function followPanel(card, p, home) {
   const s = card.session;
   if (!s) return "";
+  if (s.airport) return airportPanel(card,false);
   const r = card.replay;
   const points = r ? r.points.slice(0,r.index+1) : s.points, last = points.at(-1);
   const current = !r && !card.lost;
@@ -556,12 +617,18 @@ export function followPanel(card, p, home) {
   const duration = r ? elapsedTime(points[0].time, last.time) :
     `<span data-duration-start="${start}">${elapsedTime(start, Date.now())}</span>`;
   const metric = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`;
-  return `<section class="tracker" aria-label="Aircraft tracking">
+  const header = `<section class="tracker" aria-label="Aircraft tracking">
     <div class="track-row">
       <b>${esc(last.name || s.name)} ${r ? `<span class="amber">${r.points.length===1 ? "Recorded position" : `Replay · ${r.index+1}/${r.points.length}`}</span>` : signalLabel(card)}</b>
       ${s.archived ? "" : `<button data-action="auto" aria-pressed="${s.auto === true}" ${card.lost || r ? "disabled" : ""}>Auto zoom</button>`}
       ${s.archived ? '<span class="archive-label">History</span>' : '<button data-action="stop-follow">Stop</button>'}
     </div>
+    ${card.lost && !r?`<button class="instrument-toggle" data-action="lost-panel" aria-expanded="${!card.lostCollapsed}">${card.lostCollapsed?"Show":"Hide"} last report</button>`:""}
+  `;
+  if (card.lost && !r && card.lostCollapsed) {
+    return header + `<small>Last known · <span data-age="${last.time}">${ageLabel(last.time)}</span> · ${esc(signal(card)[2])}</small></section>`;
+  }
+  return header + `
     ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
       <small>${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>

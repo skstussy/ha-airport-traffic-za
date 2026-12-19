@@ -53,6 +53,7 @@ export function readingWarning(p) {
 
 export function phase(p) {
   if (p.uncertain) return "Uncertain";
+  if (p.flight_phase) return p.flight_phase;
   if (p.ground) return p.movement || "On ground";
   if (approachLabel[p.approach]) return approachLabel[p.approach];
   if (p.vertical_fpm > 125) return "Climbing";
