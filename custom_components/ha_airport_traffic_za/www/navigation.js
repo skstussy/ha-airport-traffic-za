@@ -36,8 +36,10 @@ export function navigation(card) {
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && card.hasAttribute("wide-map")) fullscreen(card);
   });
-  root.addEventListener("wheel", (e) => {
-    const map = e.target.closest(".map");
+  // Chromium needs a rendered element for its non-passive wheel hit region.
+  // A ShadowRoot listener alone can miss native scroll wheel input.
+  card.addEventListener("wheel", (e) => {
+    const map = e.composedPath()[0].closest(".map");
     if (!map || !e.deltaY || e.ctrlKey || card.drag) return;
     e.preventDefault();
     const zoom = Math.min(8, Math.max(1, card.zoom * (e.deltaY < 0 ? 2 : 0.5)));

@@ -867,8 +867,9 @@ def test_navigation(browser, width):
     box = page.locator(".map").bounding_box()
     x, y = box["x"] + box["width"] * 0.28, box["y"] + box["height"] * 0.59
     page.mouse.move(x, y)
-    page.locator(".map").dispatch_event("wheel", dict(deltaY=-100, clientX=x, clientY=y))
-    assert page.evaluate("card.zoom") == 2
+    # Browser wheel input also tests Chromium's hit testing across the shadow DOM.
+    page.mouse.wheel(0, -100)
+    page.wait_for_function("card.zoom===2")
     assert page.evaluate("card.view[0]") < 0
     page.get_by_label("Reset zoom").click()
     assert page.evaluate("card.view") == [0, 0]
@@ -895,6 +896,12 @@ def test_navigation(browser, width):
     assert not page.locator("aside").is_visible()
     assert page.locator(".scope").bounding_box()["height"] >= 1098
     page.get_by_label("Exit fullscreen").click()
+    page.locator("aside").wait_for()
+    page.evaluate("()=>{card.requestFullscreen=async()=>{throw Error('embedded')}}")
+    page.get_by_label("Fullscreen radar").click()
+    page.get_by_label("Exit fullscreen").wait_for()
+    assert page.locator(".scope").bounding_box()["height"] >= 1098
+    page.keyboard.press("Escape")
     page.locator("aside").wait_for()
     assert not errors
     page.close()
