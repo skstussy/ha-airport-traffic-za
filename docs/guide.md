@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.13.1** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.14.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -109,9 +109,18 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 1. Select a live aircraft on the radar or in the list and tap **Follow**. The card clears the search and filters so a change of flight phase won't hide the aircraft.
 2. The radar stays centred on reported positions. **Auto zoom** uses speed, altitude and approach distance. The wheel and zoom buttons switch to manual zoom. Tap **Auto zoom** to resume it.
-3. Read the estimated flight phase, report age and next scheduled poll below the radar. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available. Fullscreen keeps the signal status visible.
+3. On desktop, look beneath the traffic list. Smaller and expanded layouts place the instruments below the map. **Position** is the age of the aircraft observation. **Radar in** counts down to the next scheduled poll. The timer beside the report count measures elapsed tracking time. **Track** shows direction over the ground, which can differ from the direction the aircraft is pointing. Enable **HA home** for live distance and bearing from home. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available.
 4. Read altitude in feet and ground speed in knots. The first report shows the reading. Arrows show changes between consecutive usable reports. The range below each graph covers its visible readings. Hover over a point for its value and SAST time. Uncertain readings are omitted and lines break across missed reports. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
-5. Tap **Stop**, **Following** or the zoom multiplier to finish. Panning, selecting a different aircraft, filtering or typing a new search also ends Follow. Use **Watch** separately for Home Assistant notifications.
+5. Enter fullscreen with the four corners icon for a compact view. The horizontal arrow expands the map within the dashboard. Exit fullscreen with the on-screen control or Escape to return to your previous scroll position.
+6. Tap **Stop**, **Following** or the zoom multiplier to finish. Panning, selecting a different aircraft, filtering or typing a new search also ends Follow. Use **Watch** separately for Home Assistant notifications.
+
+#### Replay a flight
+
+After two reports, press **Replay** to step through one observation per second. Drag the slider to preview a time and release it to centre the map on that observation. Arrow keys step through samples. Use **Pause** to inspect the altitude, speed, track and flight phase. Mint segments indicate an altitude increase, blue a decrease and grey no change or unknown altitude. Gaps and uncertain samples break the line. Lines connect observations and cannot show the exact path flown between them.
+
+The amber **Replay** label shows the recorded SAST time. Only the recorded aircraft appears on the replay map. The live boards keep updating separately. Playback pauses at the end of the captured sequence. **Go live** returns to the latest report, including reports that arrived during replay. A reload resumes live Follow. Finishing Follow clears the timeline.
+
+![Follow dashboard and replay controls with simulated data](follow-desktop.png)
 
 **Tracking** changes to blue **Awaiting refresh** after 90 seconds or one polling interval, whichever is shorter. This is normal on the 210-second free schedule. The countdown uses the radar refresh time, so it can differ from the aircraft’s position age. Amber **Delayed** means the radar is more than 15 seconds overdue or the latest snapshot contains a position more than one interval plus 15 seconds old. **Low confidence** flags an uncertain reading.
 
@@ -127,10 +136,12 @@ If the dashboard and integration versions differ, select **Reload dashboard** af
 | --- | --- |
 | **Altitude** | Reported feet below each visible live aircraft label when available. Turn labels on to see other aircraft. |
 | **Track lines** | A short arrow pointing along the last reported ground track. Its length is fixed. |
-| **Predictions** | A dashed projection from the reported fix at constant speed and track. A hollow dot shows estimated progress for up to 60 seconds from observation. Follow shortens this to 30 seconds after a track change over 30° and skips speeds below 10 kt. |
+| **Predictions** | A dashed projection assumes constant speed and ground track. A hollow dot shows estimated progress from the observation. Follow adds ticks at 15, 30 and 60 seconds. A track change over 30° widens the fan and shortens the prediction to 30 seconds. Follow skips speeds below 10 kt. |
 | **HA home** | A marker and the selected aircraft’s approximate distance and compass direction from the configured HA location, calculated locally in your browser when coordinates are available. |
 
-The aircraft icon remains at its reported fix or connects to it by a fine line in a cluster. Predictions skip ground, uncertain and historical tracks, missing speeds or directions, and older reports. They never change counts, ETAs, alerts or the radar request interval. These estimates are for general interest only.
+The aircraft icon remains at its reported fix or connects to it by a fine line in a cluster. Predictions skip ground, uncertain and historical tracks, missing speeds or directions, and older reports. The shaded fan illustrates increasing uncertainty and has no statistical confidence level. A prediction may have expired by the time the radar receives the report.
+
+**Est. coverage exit** uses the intersection of the last straight ground track with the configured radar circle at constant speed. The time is in SAST and independent of map zoom. It is omitted during approaches, major turns, gaps and replay. Changes of course, landing and reception can all end tracking at a different time. Estimates are for general interest only and never change counts, ETAs, alerts or the radar request interval.
 
 ### Reading the radar
 

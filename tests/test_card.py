@@ -877,6 +877,10 @@ def test_navigation(browser, width):
     assert not page.locator(".home").count()
     layers = page.locator("[data-action=layers]")
     layers.click()
+    layer_width = page.locator(".layers").bounding_box()["width"]
+    page.locator("[data-layer=vectors]").check()
+    assert page.locator(".layers").bounding_box()["width"] == layer_width
+    page.locator("[data-layer=vectors]").uncheck()
     page.locator("[data-layer=home]").check()
     assert page.locator(".home").count() == 1
     page.locator("[data-layer=runways]").uncheck()
@@ -959,7 +963,7 @@ def test_smart_follow(browser, width):
     panel = page.locator(".tracker")
     assert "Likely approach" in panel.inner_text()
     assert "Tracking" in panel.inner_text()
-    assert "Next in" in panel.inner_text()
+    assert "Radar in" in panel.inner_text()
     assert "One reading" in panel.inner_text()
     assert page.evaluate("card.zoom") == 2
     assert panel.locator("circle").count() == 2
@@ -993,6 +997,9 @@ def test_smart_follow(browser, width):
     dot = panel.locator("circle").first.bounding_box()
     assert abs(dot["width"] - dot["height"]) < 0.1
     assert page.locator('.vector circle[data-duration="30000"]').count() == 1
+    assert page.locator(".cone").count() == 1
+    assert page.locator(".horizon").count() == 2
+    assert "Turn detected" in panel.inner_text()
     assert "Prediction expires in" in panel.inner_text()
     assert page.evaluate("card.view") == [-4, -4]
     page.locator("[data-action=auto]").click()
@@ -1025,9 +1032,10 @@ def test_smart_follow(browser, width):
     send()
     assert "Contact restored" in panel.inner_text()
     assert "Climbing" in panel.inner_text()
-    assert "↑" not in panel.inner_text()
+    assert "↑" not in panel.locator(".series-grid").inner_text()
     assert page.evaluate("card.follow") == p["id"]
     assert page.locator(".series.alt path").get_attribute("d").count("M") == 1
+    assert page.locator(".chart .timeline").count() == 1
     sensor["state"] = "unavailable"
     send()
     assert "Signal lost" in panel.inner_text()
@@ -1121,6 +1129,129 @@ def test_missing_local_images(browser):
     page.close()
 
 
+@pytest.mark.parametrize("width", [320, 800, 1200])
+def test_follow_replay(browser, width):
+    """Replay uses sampled fixes, never mixing live aircraft or predicted positions."""
+    resources = set()
+    page, errors = open_dashboard(browser, width, requests=resources)
+    state = snapshot()
+    state["config"] = {"latitude": -33.981234, "longitude": 18.61}
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    plane = attrs["aircraft"][0]
+    plane.update(
+        altitude_ft=3200,
+        speed_kt=120,
+        east_km=10,
+        north_km=0,
+        distance_km=10,
+        track=90,
+        approach=None,
+        latitude=-33.981234,
+        longitude=18.7,
+    )
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',vectors:true,home:true});
+        card.hass=h;
+    }""",
+        state,
+    )
+    page.locator("[data-action=follow]").click()
+    panel = page.locator(".tracker")
+    assert "South African Airways" in panel.inner_text()
+    assert "From home" in panel.inner_text()
+    assert "90° E" in panel.inner_text()
+    assert "-720 ft/min" in panel.inner_text()
+    assert "14:44" in panel.locator("[data-edge]").inner_text()
+    assert page.locator(".horizon").count() == 3
+    assert not page.locator(".timeline").count()
+    assert page.evaluate("!JSON.stringify(sessionStorage).includes('33.981234')")
+
+    def send(x, altitude):
+        page.clock.fast_forward(210000)
+        plane.update(east_km=x, distance_km=x, altitude_ft=altitude)
+        page.evaluate(
+            """h=>{
+            const a=h.states['sensor.cpt_airborne'].attributes;
+            a.updated=a.aircraft[0].observed=new Date(Date.now()-2000).toISOString();
+            card.hass=h;
+        }""",
+            state,
+        )
+
+    send(18, 4000)
+    send(25, 2200)
+    assert page.locator('.trail[stroke="#61f2d2"],.trail[stroke="#8acaff"]').evaluate_all(
+        "els=>els.map(el=>el.getAttribute('stroke'))"
+    ) == ["#61f2d2", "#8acaff"]
+    assert page.evaluate(
+        """()=>[...card.shadowRoot.querySelectorAll('main,.tracker,.timeline,.track-row')]
+            .every(el=>el.scrollWidth<=el.clientWidth+1)"""
+    )
+    if width >= 756:
+        assert panel.bounding_box()["x"] >= page.locator(".map").bounding_box()["width"] - 1
+        assert panel.bounding_box()["y"] >= page.locator("aside").bounding_box()["y"]
+    else:
+        assert panel.bounding_box()["y"] > page.locator(".map").bounding_box()["y"]
+
+    slider = page.get_by_role("slider", name="Recorded position")
+    slider.scroll_into_view_if_needed()
+    box = slider.bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 8, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=4)
+    assert "4000ft" in "".join(page.locator("[data-sample]").inner_text().split())
+    page.mouse.up()
+    assert page.evaluate("!card.scrubbing && card.replay.index===1")
+    slider.press("Home")
+    assert page.evaluate("card.view") == [10, 0]
+    assert "Replay · 1/3" in panel.inner_text()
+    assert not page.locator(".vector,.trail,.details,.chart .watch").count()
+    assert page.locator(".target").count() == 1
+    slider.press("ArrowRight")
+    assert "Replay · 2/3" in panel.inner_text()
+    assert page.evaluate("card.view") == [18, 0]
+    assert page.locator(".trail").count() == 1
+    send(29, 1900)
+    assert page.evaluate("card.session.points.length") == 4
+    assert page.evaluate("card.view") == [18, 0]
+    assert "Replay · 2/3" in panel.inner_text()
+    assert page.locator(".replay-mark").is_visible()
+    page.locator("[data-action=play-follow]").click()
+    page.clock.fast_forward(2100)
+    assert page.evaluate("card.view") == [25, 0]
+    assert page.evaluate("!card.replay.playing")
+    page.locator(".timeline [data-action=live-follow]").click()
+    assert page.evaluate("card.view") == [29, 0]
+    assert "4 reports" in panel.inner_text()
+    assert page.locator(".details").is_visible()
+    assert page.locator(".vector").count()
+    page.get_by_label("Fullscreen radar").click()
+    page.get_by_label("Exit fullscreen").wait_for()
+    page.locator(".scope-info [data-action=play-follow]").click()
+    page.locator(".scope-info [data-action=play-follow]").click()
+    assert not page.evaluate("card.replay.playing")
+    assert "Replay" in page.locator(".scope-info").inner_text()
+    page.locator(".scope-info [data-action=live-follow]").click()
+    assert "Tracking" in page.locator(".scope-info").inner_text()
+    page.get_by_label("Exit fullscreen").click()
+    page.get_by_label("Fullscreen radar").wait_for()
+    state["states"]["sensor.cpt_airborne"]["state"] = "unavailable"
+    page.evaluate("h=>card.hass=h", state)
+    assert "Signal lost" in panel.inner_text()
+    page.locator("[data-action=play-follow]").click()
+    assert "Radar offline" in panel.inner_text()
+    assert page.locator(".replay-mark").is_visible()
+    assert not page.locator(".vector").count()
+    page.locator(".tracker [data-action=stop-follow]").click()
+    assert not page.locator(".tracker,.timeline,.replay-mark").count()
+    assert not page.evaluate("card.replay || card.session")
+    assert all(u.startswith("http://test.local/") for u in resources)
+    assert not errors
+    page.close()
+
+
 def test_follow_dashboard_scroll(browser):
     """A dashboard can scroll inside a shadow root, independently of the board."""
     page, errors = open_dashboard(browser, 1100)
@@ -1134,13 +1265,13 @@ def test_follow_dashboard_scroll(browser):
         card.setConfig({entity:'sensor.cpt_airborne'});
         card.hass = h;
         window.shell = card.shadowRoot.querySelector('ha-card');
-        scroller.scrollTop = 250;
+        scroller.scrollTop = 165;
     }""",
         state,
     )
 
     def check_position():
-        assert page.evaluate("scroller.scrollTop") == 250
+        assert page.evaluate("scroller.scrollTop") == 165
         assert page.evaluate("shell === card.shadowRoot.querySelector('ha-card')")
 
     check_position()
@@ -1154,6 +1285,23 @@ def test_follow_dashboard_scroll(browser):
         check_position()
     page.clock.fast_forward(50000)
     check_position()
+    for exit_method in ("button", "browser", "embedded"):
+        if exit_method == "embedded":
+            page.evaluate("()=>{card.requestFullscreen=async()=>{throw Error('embedded')}}")
+        assert page.get_by_label("Fullscreen radar").bounding_box()["y"] > 0
+        page.get_by_label("Fullscreen radar").click()
+        assert page.evaluate("card.beforeFullscreen.get(scroller)") == 165
+        page.get_by_label("Exit fullscreen").wait_for()
+        # Simulate the HA container collapsing while the map is in the top layer.
+        page.evaluate("scroller.scrollTop = 0")
+        if exit_method == "browser":
+            page.evaluate("document.exitFullscreen()")
+        elif exit_method == "embedded":
+            page.keyboard.press("Escape")
+        else:
+            page.get_by_label("Exit fullscreen").click()
+        page.get_by_label("Fullscreen radar").wait_for()
+        check_position()
     state["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"][0]["altitude_ft"] = 2900
     page.evaluate("h=>card.hass=h", state)
     check_position()

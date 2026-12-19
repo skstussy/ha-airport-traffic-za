@@ -27,7 +27,9 @@ export { esc, num, clock };
 
 const shapes = {
   layers: "M2 8 12 3 22 8 12 13Z M2 12 12 17 22 12 M2 16 12 21 22 16",
-  fullscreen: "M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15 M8 8H16V16H8Z",
+  fullscreen: "M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15",
+  split: "M3 4H21V20H3Z M14 4V20 M17 9H18 M17 13H18",
+  widen: "M3 4H21V20H3Z M6 12H18 M9 9L6 12L9 15 M15 9L18 12L15 15",
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0",
   flight:
     "M2 17h20M6 14l10.8-9.6c1.8-1.6 4.4-.2 3.2 1.9L9 15l-5-3 1-1z M12 8 6 7l2-2 7 1 M18 8l-2 6",
@@ -131,14 +133,14 @@ export function details(p, open, home, places) {
   </section>`;
 }
 
-export function scopeInfo(p, follow = "") {
+export function scopeInfo(p) {
   if (!p) return "";
   const name = modelName(p.aircraft_type) || p.aircraft_type || "Unknown type";
   const route = p.origin && p.destination ? " · " + p.origin + " → " + p.destination : "";
   const status = p.historical ? "Last seen" : p.uncertain ? "Uncertain" : p.ground ? "Ground" :
     [num(p.altitude_ft, " ft"), num(p.speed_kt, " kt"), trackKnown(p.track) ? compass(p.track) : "Track unknown"].join(" · ");
   return `<div class="scope-info"><b>${esc(displayName(p))}</b> ${esc(name + route)}
-    <small>${follow}${status} · ${positionAge(p)}</small></div>`;
+    <small>${status} · ${positionAge(p)}</small></div>`;
 }
 
 export function lastPosition(p, selectable = true) {

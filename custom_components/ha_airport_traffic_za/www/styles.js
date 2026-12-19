@@ -113,12 +113,65 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(334px,1fr);backg
 .layers input{accent-color:var(--mint);margin:0;width:16px;height:16px}
 .layers i{display:block;width:9px;height:9px;border-radius:50%;margin:0 4px}
 .layers small{grid-column:span 2}
+.layers{width:344px;grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere}
+.layers label,.layers span{min-width:0}
+.layers input,.layers i{flex:none}
 .filters{display:flex;gap:8px;margin:9px 12px 0}
 .category{flex:1;min-width:0;color:#dfedfc;background:#14263b;border:1px solid #31465c;border-radius:9px;padding:6px 9px;font:600 13px system-ui}
 .filters button{color:var(--mint);font-size:12px;padding:0 5px}
 :host(:is(:fullscreen,[wide-map])){position:fixed;inset:0;width:100vw;height:100dvh;z-index:9999;background:#061326}
 :host(:is(:fullscreen,[wide-map])) :is(ha-card,main,.chart,.scope,.map){display:block;margin:0;border:0;border-radius:0;max-width:none;width:100%;height:100%}
 :host(:is(:fullscreen,[wide-map])) :is(ha-card>:not(main),aside,.chart>:not(.scope),[data-action=expanded]){display:none}
+.tracker{min-width:0}
+.airframe{color:#c6dbea;margin:-1px 0 9px}
+.track-meta strong{font-size:13px;color:var(--mint)}
+.instruments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:8px 0;padding:10px 0;border-block:1px solid #365064}
+.instruments b{font-size:15px;letter-spacing:-.2px}
+.timing{margin-top:6px}
+.timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 10px;margin-top:9px}
+.timeline button{background:#173747;border:1px solid #396577;border-radius:8px;padding:7px 10px;color:var(--mint);font-size:12px;font-weight:650;text-align:center}
+.timeline button:disabled{color:var(--sub);border-color:transparent;background:none;padding-inline:0}
+.timeline input{width:100%;margin:0;height:28px;accent-color:var(--mint);cursor:pointer}
+.timeline input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.timeline small{grid-column:1/-1;text-align:center}
+.timeline small:empty{display:none}
+.chart>.timeline{margin:0;padding:10px 16px;background:#0b2030;border-top:1px solid #2e5060}
+.chart>.timeline .trail-key{justify-content:center;margin:0}
+.trail-key{display:flex;gap:4px 10px;flex-wrap:wrap;margin:7px 0;font-size:11px}
+.trail-key span:first-child{color:var(--mint)}
+.trail-key span:nth-child(2){color:var(--sky)}
+.trail-key span:last-child{color:#bac8de}
+.forecast.replay-mark{color:var(--amber);border-color:#a88454}
+.scope-info.compact-follow{width:360px;pointer-events:auto}
+.compact-follow .timeline{margin-top:5px}
+.compact-follow .timeline button{padding:5px 8px}
+[data-projection-end]{color:var(--sky);margin-top:4px}
+@container(min-width:756px){
+  .following:not(.expanded){grid-template-rows:minmax(292px,1fr) auto}
+  .following:not(.expanded) .chart{grid-area:1/1/3/2;align-self:start}
+  .following:not(.expanded) aside{grid-area:1/2/2/3}
+  .following:not(.expanded) .list{min-height:125px}
+  .following:not(.expanded) .tracker{grid-area:2/2/3/3;border-left:1px solid var(--line);padding:13px 15px}
+}
+@container(max-width:755px){
+  main.following{display:flex;flex-direction:column}
+  .following .chart{display:contents}
+  .following .scope{order:-3}
+  .following .chart>.timeline{order:-2}
+  .following .tracker{order:-1}
+}
+main.expanded.following{display:flex;flex-direction:column}
+.expanded.following .chart{display:contents}
+.expanded.following .scope{order:-3;width:100%;max-width:1100px;margin:auto}
+.expanded.following .chart>.timeline{order:-2}
+.expanded.following .tracker{order:-1}
+@container(min-width:540px){
+  .expanded .instruments{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+:host(:is(:fullscreen,[wide-map])) main.following{display:block}
+:host(:is(:fullscreen,[wide-map])) .following .chart{display:block}
+:host(:is(:fullscreen,[wide-map])) .following .scope{max-width:none}
+:host(:is(:fullscreen,[wide-map])) .tracker{display:none}
 .target{cursor:pointer;outline:0}
 .target:focus-visible circle,.target:hover circle{stroke:white;stroke-width:2}
 .jet{filter:drop-shadow(0 2px 3px #020916aa)}

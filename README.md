@@ -20,7 +20,21 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.13.1
+## What’s new in 0.14.0
+
+**Follow an aircraft beside the map.** Select a live aircraft and tap **Follow**. On a wide dashboard, instruments and graphs sit below the traffic list. On phones, they sit below the map. See the aircraft type, airline and registration when known, flight phase, altitude, ground speed, track, vertical speed and time tracked. Turn on **HA home** for distance and direction from home.
+
+**Replay reported positions.** After two observations, press **Replay** or drag the timeline. The map shows the selected flight at the recorded time. New radar reports keep arriving. **Go live** returns to the latest fix. Trail colours show climbs, descents and level or unknown changes.
+
+![Follow dashboard beside the radar, with a recorded flight trail, timeline and instrument readings](docs/follow-desktop.png)
+
+*Illustrative flight data.* [Phone layout](docs/follow.png) · [Follow and replay guide](docs/guide.md#smart-aircraft-follow)
+
+**Read the estimate separately from the report.** Enable **Predictions** to see a widening fan and 15, 30 and 60 second marks. A significant turn shortens the estimate to 30 seconds. Follow can estimate when a steady track will cross the coverage boundary.
+
+**Keep your place.** Fullscreen has compact Follow and replay controls and restores dashboard scrolling on exit. The expand and fullscreen icons are distinct and the layers menu keeps its width. Position age and the radar countdown are labelled separately. Free radar polling is unchanged.
+
+### Earlier improvements in 0.13.1
 
 **Keep your place on the dashboard.** Follow, zoom and radar updates preserve the surrounding page’s scroll position. If the terrain image fails to load, the radar switches to the local vector map. A version mismatch gives you a **Reload dashboard** button.
 
@@ -29,10 +43,6 @@
 **Read changes at a glance.** The navy and mint dashboard has clearer controls, consistent movement labels and altitude and speed graphs with ranges and changes since the previous observation. The free feed uses the same request budget.
 
 **Smart Aircraft Follow** keeps one aircraft centred and adjusts the zoom as it approaches the airport. Select an aircraft and tap **Follow** to see its flight phase, report age and altitude and ground speed graphs. Use **Auto zoom** to switch back after zooming manually.
-
-<img src="docs/follow.png" width="360" alt="Following a simulated approach with a radar trail and altitude and speed graphs">
-
-*Illustrative flight data.* [How Follow works](docs/guide.md#smart-aircraft-follow)
 
 **Recover from a missed report.** The card waits for the same aircraft to reappear. The trail and graphs break across gaps. Follow can resume after a reload in the same tab. It uses existing radar updates within your configured coverage and makes no extra provider requests.
 

@@ -1,8 +1,11 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets } from "./scope.js";
-import { fullscreen, navigation, resetView } from "./navigation.js";
-import { followPanel, followTrail, predictionNote, projectionSeconds, setZoom, signalLabel, tickFollow, startFollow, stopFollow, updateFollow } from "./follow.js";
+import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
+import {
+  compactFollow, followPanel, followTrail, predictionNote, projectionSeconds, replayAction,
+  replayFrame, sampleLabel, setZoom, startFollow, stopFollow, tickFollow, tickReplay, timeline, updateFollow,
+} from "./follow.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
 import {
   esc,
@@ -27,14 +30,6 @@ import { cardOptions, firstAirport, isAirport } from "./editor.js";
 const mark = new URL("icon.png", import.meta.url).href;
 const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 
-// Lovelace can scroll inside a slotted panel several shadow roots up.
-function scrollPositions(card) {
-  const positions = new Map();
-  for (let el = card; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
-    if (el.scrollTop) positions.set(el, el.scrollTop);
-  }
-  return positions;
-}
 
 class AirportTrafficZA extends HTMLElement {
   static getConfigElement() {
@@ -60,7 +55,27 @@ class AirportTrafficZA extends HTMLElement {
       } else if (target.matches("img")) target.hidden = true;
     }, true);
     navigation(this);
+    // Keep the native range input attached while the pointer is down. A drag
+    // back to its starting value need not generate a change event.
+    this.shadowRoot.addEventListener("pointerdown", ({target}) => {
+      if (target.matches("[data-timeline]")) this.scrubbing = true;
+    });
+    for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      this.shadowRoot.addEventListener(event, () => {
+        if (this.scrubbing) requestAnimationFrame(() => {
+          if (!this.scrubbing) return;
+          this.scrubbing = false;
+          this.render();
+        });
+      });
+    }
     this.shadowRoot.addEventListener("change", ({ target }) => {
+      if (target.matches("[data-timeline]")) {
+        this.scrubbing = false;
+        replayAction(this, "scrub", target.valueAsNumber);
+        this.render();
+        return;
+      }
       if (target.matches(".category")) {
         this.category = target.value;
         this.filter = "all";
@@ -75,10 +90,18 @@ class AirportTrafficZA extends HTMLElement {
         `[data-layer="${target.dataset.layer}"]`)?.focus({preventScroll:true});
     });
     this.shadowRoot.addEventListener("input", (e) => {
+      if (e.target.matches("[data-timeline]")) {
+        const points = this.replay?.points || this.session.points;
+        const label = sampleLabel(points[e.target.valueAsNumber]);
+        e.target.setAttribute("aria-valuetext", label);
+        e.target.closest(".timeline").querySelector("[data-sample]").textContent = label;
+        return;
+      }
       if (!e.target.matches(".search input")) return;
       this.query = e.target.value;
-      if (this.query && this.session) resetView(this);
-      this.render(true);
+      const cancel = this.query && this.session;
+      if (cancel) resetView(this);
+      this.render(!cancel);
     });
     this.shadowRoot.addEventListener("keydown", (e) => {
       if (["Enter", " "].includes(e.key) && e.target.matches(".target")) {
@@ -113,6 +136,8 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) resetView(this);
           else startFollow(this, el.dataset.plane);
+        } else if (action === "play-follow" || action === "live-follow") {
+          replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
         } else if (action === "layers") this.layers = !this.layers;
@@ -142,6 +167,7 @@ class AirportTrafficZA extends HTMLElement {
           this.category = "all";
         }
         if (this.session && this.session.id !== el.dataset.id) resetView(this);
+        this.replay = null;
         this.selected = el.dataset.id;
         this.mode = "live";
         if (el.classList.contains("locate")) {
@@ -187,11 +213,13 @@ class AirportTrafficZA extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this.timer);
+    this.scrubbing = false;
     this.drag = null;
   }
   tick() {
     const now = Date.now();
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
+    tickReplay(this, now);
     tickFollow(this);
     for (const label of this.shadowRoot.querySelectorAll("[data-age]"))
       label.textContent = ageLabel(Number(label.dataset.age), now);
@@ -201,10 +229,14 @@ class AirportTrafficZA extends HTMLElement {
       if (elapsed >= duration || elapsed < 0) dot.parentNode.remove();
       else dot.setAttribute("cy", -Number(dot.dataset.length) * elapsed / duration);
     }
-    const forecast = this.shadowRoot.querySelector(".forecast");
+    const forecast = this.shadowRoot.querySelector(".forecast:not(.replay-mark)");
     if (forecast && !this.shadowRoot.querySelector(".vector")) forecast.remove();
+    else if (forecast?.hasAttribute("data-estimate") && !this.shadowRoot.querySelector("[data-follow-vector]")) {
+      forecast.textContent = "○ Predicted · up to 60s";
+      forecast.removeAttribute("data-estimate");
+    }
     const prediction = this.shadowRoot.querySelector("[data-projection-end]");
-    if (prediction) prediction.textContent = predictionNote(Number(prediction.dataset.projectionEnd));
+    if (prediction) prediction.textContent = predictionNote(Number(prediction.dataset.projectionEnd), prediction.dataset.turn === "true");
     const age = this.shadowRoot.querySelector(".freshness");
     if (age) age.textContent = radarAge(this.data.updated, this.data.radar_interval_seconds);
   }
@@ -348,7 +380,7 @@ class AirportTrafficZA extends HTMLElement {
       this.mode = "live";
     if (!this.online) this.filter = "all";
     // Capture reports even while a drag or an open alerts dialog defers painting.
-    if (this.drag || this.shadowRoot.querySelector("dialog[open]")) updateFollow(this);
+    if (this.drag || this.scrubbing || this.shadowRoot.querySelector("dialog[open]")) updateFollow(this);
     this.render();
   }
 
@@ -410,7 +442,7 @@ class AirportTrafficZA extends HTMLElement {
       this.drag.pending = true;
       return;
     }
-    if (this.shadowRoot.querySelector("dialog[open]")) return;
+    if (this.scrubbing || this.shadowRoot.querySelector("dialog[open]")) return;
     const root = this.shadowRoot,
       d = this.data || this.last[0]?.attributes || {},
       w = this.weather,
@@ -472,14 +504,15 @@ class AirportTrafficZA extends HTMLElement {
     const available = this.lost ? planes.filter(p => p.id !== this.session.id) : planes;
     const plotted = this.category === "history" ? history :
       current?.historical ? [...available, current] : available;
-    const displayTrails = this.session && this.options.trails ?
-      new Map(this.trails).set(this.session.id, followTrail(this.session)) : this.trails;
+    const frame = replayFrame(this);
+    const displayTrails = this.session && (this.options.trails || frame) ?
+      new Map(this.trails).set(this.session.id, followTrail(this)) : this.trails;
     const config = this._hass.config;
     const home = this.options.home && Number.isFinite(config?.longitude) &&
       Number.isFinite(config?.latitude) ? [config.longitude, config.latitude] : null;
     const mapKey = [d.centre, d.airport_icao, range, this.view, home,
       this.options.runways, this.options.extensions].join(":");
-    if (this.online && this.mapKey !== mapKey) {
+    if ((this.online || frame) && this.mapKey !== mapKey) {
       const options = this.missingTerrain ? {...this.options, terrain: false} : this.options;
       this.base = basemap(d, scale, options, this.view, home);
       this.mapKey = mapKey;
@@ -541,27 +574,31 @@ class AirportTrafficZA extends HTMLElement {
       overhead: "Overhead",
     }[this.filter];
     const projection = this.follow ? projectionSeconds(this.session.points) : undefined;
-    const markers = this.online ? targets(plotted, current?.id, displayTrails, scale,
-      this.labels, this.view, {...this.options, projection}, this.base) : "";
-    const scope = this.online
+    const markers = frame ? targets([frame], frame.id, displayTrails, scale, true, this.view,
+      {...this.options, vectors:false, headings:false}, this.base) :
+      this.online ? targets(plotted, current?.id, displayTrails, scale,
+        this.labels, this.view, {...this.options, projection}, this.base) : "";
+    const scope = this.online || frame
       ? `<svg class="map" viewBox="0 0 600 500" role="group" aria-label="North-up airport radar">
        <g class="world">${this.base.svg}
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
        ${markers}</g></svg>
-       ${wide ? this.lost ? `<div class="scope-info">${esc(this.session.name)} · ${signalLabel(this)}</div>` : scopeInfo(selected, this.follow ? signalLabel(this) + " · " : "") : ""}
-       ${markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
+       ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : ""}
+       ${frame ? `<span class="forecast replay-mark">Replay · ${clock(frame.observed,true)} SAST</span>` :
+         markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
+         markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${+range.toFixed(1)} km</div>
        <div class="maptools">
          <button data-action="layers" aria-label="Radar layers and colour key" title="Radar layers and colour key" aria-expanded="${this.layers}">${icon("layers")}</button>
          <button data-action="labels" aria-label="Aircraft labels" title="Aircraft labels" aria-pressed="${this.labels}">${icon("labels")}</button>
          <button data-action="fullscreen" aria-label="${wide ? "Exit fullscreen" : "Fullscreen radar"}" title="${wide ? "Exit fullscreen" : "Fullscreen radar"}">${icon(wide ? "shrink" : "fullscreen")}</button>
-         <button data-action="expanded" aria-label="${this.expanded ? "Restore layout" : "Expand radar"}" title="${this.expanded ? "Restore layout" : "Expand radar"}">${icon(this.expanded ? "shrink" : "fit")}</button>
+         <button data-action="expanded" aria-label="${this.expanded ? "Restore layout" : "Expand radar"}" title="${this.expanded ? "Restore layout" : "Expand radar"}">${icon(this.expanded ? "split" : "widen")}</button>
        </div>
        ${this.layers ? `<div class="layers">
          ${Object.entries({ runways:"Runways", extensions:"10 km lines", home:"HA home", history:"Last seen", altitudes:"Altitude", headings:"Track lines", vectors:"Predictions" })
            .map(([key, label]) => `<label><input type="checkbox" data-layer="${key}" ${this.options[key] ? "checked" : ""}
            ${key === "extensions" && !this.options.runways ? "disabled" : ""}>${label}</label>`).join("")}
-         ${this.options.vectors ? "<small>Hollow dot estimates position for up to 60 seconds. Follow shortens this to 30 seconds after a turn.</small>" : ""}
+         ${this.options.vectors ? "<small>Hollow dot = estimate. Follow ticks at 15, 30 and 60s. The fan widens after turns and stops at 30s.</small>" : ""}
          <small>◎ Track unknown</small>
          ${Object.entries(palette).map(([k,[name]]) => `<span><i style="background:${colours[k]}"></i>${name}</span>`).join("")}
          ${this.options.home && !home ? "<small>Home coordinates unavailable</small>" : ""}
@@ -571,7 +608,8 @@ class AirportTrafficZA extends HTMLElement {
          <button aria-label="Reset zoom" data-action="reset" title="Reset zoom">${this.zoom}×</button>
          <button aria-label="Zoom in" data-zoom="2" ${this.zoom === 8 ? "disabled" : ""}>${icon("plus")}</button>
        </div>
-       ${this.lost ? '<button class="clear" data-action="stop-follow">Stop following</button>' :
+       ${frame ? "" :
+         this.lost ? '<button class="clear" data-action="stop-follow">Stop following</button>' :
          current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="${this.follow ? "Stop following" : "Follow"} ${esc(displayName(current))}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
        `
       : empty(radarMessage, radarDetail, "warning") +
@@ -639,12 +677,13 @@ class AirportTrafficZA extends HTMLElement {
       </section>`
           : ""
       }
-      <main class="${this.expanded ? "expanded" : ""}">
+      <main class="${this.expanded ? "expanded" : ""}${this.session ? " following" : ""}">
         <div class="chart"><div class="scope">${scope}</div>
-          ${followPanel(this, selected)}
-          ${details(selected, this.detail, home, this.timing?.places)}
-          ${current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
+          ${wide ? "" : timeline(this)}
+          ${frame ? "" : details(selected, this.detail, home, this.timing?.places)}
+          ${!frame && current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
         </div>
+        ${followPanel(this, selected, home)}
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>
           ${
@@ -708,7 +747,9 @@ class AirportTrafficZA extends HTMLElement {
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
     if (searching || focus?.isConnected) return;
-    if (focus?.matches(".search input")) {
+    if (focus?.matches("[data-timeline]")) {
+      root.querySelector(".timeline input")?.focus({preventScroll:true});
+    } else if (focus?.matches(".search input")) {
       const input = root.querySelector(".search input");
       input.focus({ preventScroll: true });
       input.setSelectionRange(focus.selectionStart, focus.selectionEnd);

@@ -15,9 +15,33 @@ function pan(card, east, north) {
 const position = (e, svg) =>
   new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
 
+// Fullscreen removes the card from the page layout. The dashboard can lose
+// all its scrollable height before the first fullscreenchange event arrives.
+export function scrollPositions(card) {
+  const positions = new Map();
+  for (let el = card; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
+    if (el.scrollTop) positions.set(el, el.scrollTop);
+  }
+  return positions;
+}
+
 function redrawFullscreen(card) {
+  card.scrubbing = false;
   card.render();
   card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
+  if (card.matches(":fullscreen,[wide-map]") || !card.beforeFullscreen) return;
+  const positions = card.beforeFullscreen;
+  card.beforeFullscreen = null;
+  const restore = () => {
+    for (const [el, top] of positions) {
+      if (el.isConnected && el.scrollTop !== top) el.scrollTop = top;
+    }
+  };
+  restore();
+  // Chrome can resize the viewport after the exit event.
+  requestAnimationFrame(() => {
+    if (card.isConnected && !card.beforeFullscreen) restore();
+  });
 }
 
 export async function fullscreen(card) {
@@ -28,6 +52,7 @@ export async function fullscreen(card) {
   } else if (card.matches(":fullscreen")) {
     return document.exitFullscreen();
   } else {
+    card.beforeFullscreen = scrollPositions(card);
     try {
       await card.requestFullscreen();
       return;

@@ -169,13 +169,22 @@ function mapLabels(base, occupied) {
 
 // Anchor to the actual fix, never a displaced icon. The hollow dot estimates
 // travel since that report. Both expire after one minute.
-function vector(p, origin, scale, color, seconds = 60) {
+function vector(p, origin, scale, color, seconds = 60, followed = false) {
   const time = Date.parse(p.observed), elapsed = Date.now() - time;
   if (p.ground || p.uncertain || p.historical || !trackKnown(p.track) ||
       !Number.isFinite(time) || elapsed < 0 || elapsed >= seconds * 1000 ||
       !Number.isFinite(p.speed_kt) || p.speed_kt < 1 || p.speed_kt > 750) return "";
   const distance = p.speed_kt * 1.852 * scale * seconds / 3600;
-  return `<g class="vector" transform="translate(${point(...origin)}) rotate(${p.track})" stroke="${color}" fill="none">
+  // A visual caution band, not a statistical confidence interval.
+  const spread = distance * Math.tan((seconds === 30 ? 18 : 8) * Math.PI / 180);
+  const fan = !followed ? "" : `<path class="cone" d="M0 0L${-spread} ${-distance}H${spread}Z"
+    fill="${color}" fill-opacity=".14" stroke-opacity=".35"/>` +
+    [15,30,60].filter(t => t <= seconds).map(t => {
+      const y = -distance * t / seconds;
+      return `<path class="horizon" data-seconds="${t}" d="M-4 ${y}h8" stroke-width="1.8"><title>Estimated +${t}s</title></path>`;
+    }).join("");
+  return `<g class="vector" ${followed ? "data-follow-vector" : ""} transform="translate(${point(...origin)}) rotate(${p.track})" stroke="${color}" fill="none">
+    ${fan}
     <path d="M0 0V-${distance}" stroke-dasharray="4 4" stroke-width="1.6"/>
     <circle data-start="${time}" data-duration="${seconds*1000}" data-length="${distance}" cy="${-distance*elapsed/(seconds*1000)}" r="4" stroke-width="2"/>
   </g>`;
@@ -241,7 +250,8 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
       const active = p.id === selected;
       const [kind, , plane] = aircraftIcon(p.aircraft_type);
       const color = p.historical ? colours.history : active ? colours.selected : p.colour;
-      if (vectors) tails.push(vector(p, origin, scale, color, active ? options.projection : 60));
+      if (vectors) tails.push(vector(p, origin, scale, color, active ? options.projection : 60,
+        active && options.projection !== undefined));
       const oriented = trackKnown(p.track);
       if (headings && oriented && !p.ground && !p.historical && !p.uncertain)
         tails.push(`<path class="heading" transform="translate(${point(...origin)}) rotate(${p.track})"
@@ -253,7 +263,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
         const [a, b] = trail[j - 1],
           [c, d] = trail[j];
         tails.push(
-          `<path d="M${point(300 + (a-east) * scale, 250 - (b-north) * scale)} L${point(300 + (c-east) * scale, 250 - (d-north) * scale)}" stroke="${color}" stroke-width="${active ? 2.7 : 1.6}" opacity="${(j / trail.length) * (active ? 0.94 : 0.52)}" stroke-linecap="round"/>`,
+          `<path d="M${point(300 + (a-east) * scale, 250 - (b-north) * scale)} L${point(300 + (c-east) * scale, 250 - (d-north) * scale)}" class="trail" stroke="${trail[j][4] || color}" stroke-width="${active ? 2.7 : 1.6}" opacity="${active ? 0.45 + 0.5 * j / trail.length : 0.52 * j / trail.length}" stroke-linecap="round"/>`,
         );
       }
       let tag = "";
