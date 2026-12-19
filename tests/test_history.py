@@ -117,3 +117,35 @@ def test_activity_by_sast_date_and_snapshot_replay():
     assert [f["gap"] for f in frames] == [False, False, True]
     assert len(h.read(**query, minutes=(840, 841))["frames"]) == 1
     assert not h.read(**query, minutes=(900, 1000))["frames"]
+
+
+def test_weekly_trends_distinguish_quiet_days_and_missing_coverage():
+    h = FlightHistory(7)
+    h.record([], 210, NOW - timedelta(days=2))
+    h.record([sample(vertical_fpm=430, airport_event="departure")], 210, NOW)
+    h.record([sample(210, vertical_fpm=-600)], 210, NOW + timedelta(seconds=210))
+    h.record(
+        [sample(1500, ground=True, airport_event="arrival")], 210, NOW + timedelta(seconds=1500)
+    )
+    now = NOW + timedelta(seconds=1501)
+    restored = FlightHistory(7)
+    restored.restore(h.snapshot(), now, batches=h.batches)
+    data = restored.read(now=now, day="2026-12-19")
+    trend = data["trend"]
+    assert len(trend) == 7 and trend[-3]["aircraft"] == 0 and trend[-2]["aircraft"] is None
+    assert trend[-1]["partial"] and trend[-1]["polls"] == 3 and trend[-1]["gaps"] == 1
+    a = data["activity"]
+    assert a["movements"][14] == [1, 1]
+    assert a["visits"] == [("ZS-ABC", 2)]
+    key = a["groups"]["totals"]["Departures"][0]
+    assert len(a["groups"]["types"]["C172"]) == 2
+    points = restored.read(key, now)["track"]["points"]
+    assert [p["phase"] for p in points] == ["Climbing", "Descending"]
+    assert (
+        restored.read(now=now, day="2026-12-19", minutes=(840, 900))["frames"][0]["planes"][0][
+            "key"
+        ]
+        == key
+    )
+    restored.prune(now + timedelta(days=8))
+    assert not restored.batches

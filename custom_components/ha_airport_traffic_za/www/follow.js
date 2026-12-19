@@ -1,9 +1,10 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
 import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
+import { favourite } from "./favourites.js";
 import { phase, refreshStatus, readingWarning } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
-import { followModel, airportProgress } from "./forecast.js";
+import { followModel, airportProgress, localWind } from "./forecast.js";
 import { followWeather } from "./weather.js";
 
 const limit = 120;
@@ -140,7 +141,7 @@ export function updateFollow(card) {
     s.started ??= prev?.time ?? now;
     s.points.push({ time, x: p.east_km, y: p.north_km, alt: p.altitude_ft,
       name: s.name, type: p.aircraft_type, airline: p.airline, vertical: p.vertical_fpm,
-      ground: !!p.ground, phase: phase(p), approach: !!p.approach,
+      ground: !!p.ground, phase: phase(p), approach: !!p.approach, event:p.airport_event,
       speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
       gap: !!s.missed || !!prev && time - prev.time > interval(card) + 120000 });
     s.points = s.points.slice(-limit);
@@ -166,7 +167,55 @@ export function updateFollow(card) {
   card.followDeadline = card.lost ? last.time + timeout(card) : overdue;
 }
 
-export function showHistory(card, track) {
+// Index once per frozen recording. An ICAO address can be reused across visits.
+function recordedPhase(p) {
+  if (p.phase && p.phase!=="Recorded") return p.phase;
+  return phase({ground:p.ground,uncertain:p.uncertain,altitude_ft:p.alt,vertical_fpm:p.vertical});
+}
+
+function indexFlights(frames) {
+  const tracks=new Map();
+  for (const [index,frame] of frames.entries()) for (const plane of frame.planes) {
+    const key=plane.key || JSON.stringify([plane.id,plane.registration,plane.name]);
+    const points=tracks.get(key) || [];
+    plane.phase=recordedPhase(plane);
+    plane.trackKey=key;
+    plane.position=points.length;
+    const gap=plane.gap || frame.gap || (!!points.length && points.at(-1).frame!==index-1);
+    points.push({...plane,gap,frame:index});
+    tracks.set(key,points);
+  }
+  return tracks;
+}
+
+export function airportTrails(card) {
+  const r=card.replay, trails=new Map();
+  for (const p of r.points[r.index].planes) {
+    const points=card.session.tracks.get(p.trackKey);
+    let start=p.position;
+    while (start>0 && start>p.position-24 && !points[start].gap && !points[start].uncertain && !points[start-1].uncertain) start--;
+    trails.set(p.id,trailPoints(points.slice(start,p.position+1)));
+  }
+  return trails;
+}
+
+export function switchReplay(card,action) {
+  const s=card.session,r=card.replay;
+  if (action==="back-replay" && s?.parent) {
+    const {session,replay,zoom}=s.parent;
+    replay.index=r.points[r.index].frame;
+    Object.assign(card,{session,replay,zoom});
+    card.render();
+  } else if (action==="solo-replay" && s?.airport) {
+    const p=r.points[r.index].planes.find(p=>p.id===r.plane);
+    if (!p) return;
+    r.playing=false;
+    showHistory(card,{id:p.id,name:p.name,registration:p.registration,
+      points:s.tracks.get(p.trackKey),parent:{session:s,replay:r,zoom:card.zoom}},p.position);
+  }
+}
+
+export function showHistory(card, track, index=0) {
   clearTimeout(card.playTimer);
   card.query = "";
   card.category = card.filter = "all";
@@ -177,11 +226,13 @@ export function showHistory(card, track) {
   card.followDeadline = Infinity;
   card.zoom = 1;
   if (!track.airport) for (const p of track.points) {
+    p.phase=recordedPhase(p);
     p.warning = readingWarning({registration:track.registration, callsign:track.name,
       aircraft_type:p.type, speed_kt:p.speed, ground:p.ground});
   }
   card.session = {...track, archived:true};
-  card.replay = {points:track.points, index:0, playing:false};
+  if (track.airport) card.session.tracks=indexFlights(track.points);
+  card.replay = {points:track.points, index, playing:false};
   card.render();
 }
 
@@ -248,6 +299,7 @@ export function replayFrame(card) {
     observed:new Date(fix.time).toISOString(),
     traffic:fix.planes.map(p=>({
       id:p.id,callsign:p.name,registration:p.registration,aircraft_type:p.type,
+      starred:favourite(card,{...p,callsign:p.name,booking_code:p.booking}),
       observed:new Date(p.time).toISOString(),east_km:p.x,north_km:p.y,track:p.track,
       ground:p.ground,uncertain:p.uncertain,altitude_ft:p.alt,speed_kt:p.speed,
       colour:p.uncertain?"#ffc67d":p.ground?"#afc2d5":"#8acaff"
@@ -303,7 +355,8 @@ export function timeline(card, compact = false) {
   const r = card.replay;
   const points = r?.points || card.session.points;
   const airport=card.session.airport;
-  if (points.length < 2) return r ? `<div class="timeline single"><button data-action="live-follow">Go live</button><small>${airport?"Single radar snapshot":"Single recorded position"}</small></div>` : "";
+  const back=card.session.parent?'<button data-action="back-replay">Back to airport replay</button>':"";
+  if (points.length < 2) return r ? `<div class="timeline single"><button data-action="live-follow">Go live</button><small>${airport?"Single radar snapshot":"Single recorded position"}</small>${back}</div>` : "";
   const index = r?.index ?? points.length - 1;
   const to = r?.playing ? index+1 : index;
   const gap = to ? elapsedTime(points[to-1].time, points[to].time) : "";
@@ -315,6 +368,7 @@ export function timeline(card, compact = false) {
       value="${index}" aria-valuetext="${sampleLabel(points[index])}">
     <button data-action="live-follow" ${r ? "" : "disabled"}>${r ? "Go live" : "Latest"}</button>
     <div class="play-options">
+      ${back}
       <button data-action="previous" aria-label="Previous report" ${index === 0 ? "disabled" : ""}>◀</button>
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
       <button data-action="rate" title="Playback speed · 1× plays one ${card.timed ? "recorded minute" : "report"} per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
@@ -333,6 +387,10 @@ export function timeline(card, compact = false) {
 export function followTrail(card) {
   const r = card.replay;
   const points = r ? r.points.slice(0, r.index + 1) : card.session.points;
+  return trailPoints(points);
+}
+
+function trailPoints(points) {
   return points.map((p, i) => {
     const prior = points[i-1];
     const delta = Number.isFinite(p.alt) && Number.isFinite(prior?.alt) ? p.alt - prior.alt : 0;
@@ -473,6 +531,32 @@ function phaseText(card, p) {
   return outcome==="Possible landing" ? "Possible landing · Unconfirmed" : outcome || "Last seen";
 }
 
+function summary(card,points) {
+  if ((!card.lost && !card.session.archived) || (card.replay && card.replay.index!==card.replay.points.length-1)) return "";
+  const valid=points.filter(p=>!p.uncertain);
+  const first=points[0], last=points.at(-1);
+  let up=0,down=0,legs=0;
+  for (let i=1;i<points.length;i++) {
+    const p=points[i],q=points[i-1];
+    if (p.gap || p.uncertain || q.uncertain || p.ground || q.ground || ![p.alt,q.alt].every(Number.isFinite)) continue;
+    const delta=p.alt-q.alt;
+    up+=Math.max(0,delta);down+=Math.max(0,-delta);legs++;
+  }
+  const movement=valid.findLast(p=>p.event==="arrival" || p.event==="departure")?.event;
+  const approach=valid.some(p=>p.approach);
+  const outcome=card.session.outcome || (card.lost && !card.replay ? phaseText(card) : "");
+  const label=movement==="arrival"?"Arrival · ground confirmed":movement==="departure"?"Probable departure":
+    approach?"Possible arrival · unconfirmed":valid.some(p=>p.phase==="Taking off")?"Probable departure":
+    legs>=2 && !points.some(p=>p.gap || p.ground || p.uncertain) && valid.every(p=>p.alt>=10000) &&
+      Math.hypot(first.x-last.x,first.y-last.y)>=card.data.radius_km?"Possible overflight":"Movement undetermined";
+  const stamp=p=>new Date(p.time+7200000).toISOString().slice(0,10)+" "+clock(p.time,true);
+  return `<div class="flight-summary"><b>Flight summary · ${label}</b>
+    <small>${stamp(first)} → ${stamp(last)} SAST</small>
+    ${outcome?`<small>${esc(outcome)}</small>`:""}
+    <small>${legs?`Climb ${num(up," ft")} · Descent ${num(down," ft")}`:"Insufficient altitude samples"} · ${points.length} report${points.length===1?"":"s"}</small>
+    ${!card.replay && points.length>1?'<button class="instrument-toggle" data-action="summary-replay">Replay track</button>':""}</div>`;
+}
+
 function progress(points) {
   if (points.length<2) return "";
   const valid = p => !p.uncertain;
@@ -524,7 +608,7 @@ function graphs(card) {
   const events=["alt","speed"].map(key=>changeMarker(points,index,key)).filter(Boolean);
   const marked=points.some((_,i)=>changeMarker(points,i,"alt") || changeMarker(points,i,"speed"));
   return `<div class="series-grid">${chart(points,index,"alt","Altitude"," ft")}${chart(points,index,"speed","Ground speed"," kt")}</div>
-    <small>Tap a graph to inspect a report</small>
+    ${points.length>1?"<small>Tap a graph to inspect a report</small>":""}
     ${marked?`<small class="amber">◆ ${events.join(" · ") || "Climb / descent on altitude · Turn on speed"}</small>`:""}`;
 }
 
@@ -569,6 +653,16 @@ function weatherInstruments(card,fix,points) {
 function airportPanel(card,compact) {
   const r=card.replay, sample=r.points[r.index];
   const selected=sample.planes.find(p=>p.id===r.plane);
+  let change="";
+  if (selected) {
+    const points=card.session.tracks.get(selected.trackKey);
+    const fix=points[selected.position], prior=points[selected.position-1];
+    if (prior && !fix.gap && !fix.uncertain && !prior.uncertain) {
+      const delta=(k,unit)=>[prior[k],fix[k]].every(Number.isFinite)?
+        (fix[k]>prior[k]?"+":"")+num(fix[k]-prior[k],unit):"—";
+      change=`<small>Change · ${delta("alt"," ft")} · ${delta("speed"," kt")}</small>`;
+    }
+  }
   const rows=sample.planes.map(p=>`<button data-action="inspect-record" data-plane="${esc(p.id)}"
     aria-pressed="${selected===p}"><b>${esc(p.name)}</b><span>${p.uncertain?"Uncertain":p.ground?"Ground":num(p.alt," ft")} · ${num(p.speed," kt")}</span></button>`).join("");
   return `<section class="${compact?"scope-info compact-follow":"tracker"} airport-replay">
@@ -577,6 +671,10 @@ function airportPanel(card,compact) {
     ${compact?timeline(card,true):""}
     <small>${sample.planes.length} recorded · Live board updates separately</small>
     ${selected?`<small class="mint">${esc(selected.name)} · ${esc(selected.phase)} · ${course(selected)} · ${clock(selected.time,true)}</small>`:""}
+    ${change}${localWind(card,selected)}
+    ${!selected && r.plane?'<small class="amber">Selected aircraft absent from this update</small>':""}
+    ${selected?`<button class="instrument-toggle" data-action="solo-replay">Inspect ${esc(selected.name)} · ${card.session.tracks.get(selected.trackKey).length===1?"1 report":card.session.tracks.get(selected.trackKey).length+" reports"} ›</button>`:""}
+    ${r.points.length>1?'<small class="trail-key">Trails <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>':""}
     <div class="replay-planes">${rows}</div>
   </section>`;
 }
@@ -595,7 +693,7 @@ export function compactFollow(card, p) {
     ${timeline(card,true)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
     ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${airportProgress(card,fix)}
-      ${graphs(card)}${weatherInstruments(card,fix,points)}${progress(points)}</div>` : ""}
+      ${summary(card,points)}${graphs(card)}${weatherInstruments(card,fix,points)}${progress(points)}</div>` : ""}
   </div>`;
 }
 
@@ -610,7 +708,7 @@ export function followPanel(card, p, home) {
   const type = current ? p.aircraft_type : last.type;
   const identity = [aircraft.airline, modelName(type) || type, s.registration].filter(Boolean).join(" · ");
   const note = last.uncertain ? "Uncertain reading omitted" : last.gap ? "Gap in coverage" :
-    points.length > 1 ? "Change since last report" : r ? "First recorded position" : "Waiting for next report";
+    card.lost && !r ? "Last received report" : points.length > 1 ? "Change since last report" : r ? "First recorded position" : "Waiting for next report";
   const prediction = current && card.options.vectors && projectionSeconds(points);
   const bearing = current && fromHome(p,home);
   const start = Number.isFinite(s.started) ? s.started : points[0].time;
@@ -645,6 +743,7 @@ export function followPanel(card, p, home) {
       ${r ? `<small>${card.online ? "List shows live data" : "Radar offline"}</small>` : `<small data-refresh>${signal(card)[2].replace("Next in","Radar in")}</small>`}
     </div>
     ${last.warning ? `<small class="amber">${esc(last.warning)}</small>` : ""}
+    ${summary(card,points)}
     ${graphs(card)}
     <small>${note}</small>
     ${progress(points)}

@@ -42,6 +42,36 @@ export const provinces = {
 };
 export const airports = Object.assign({}, ...Object.values(provinces));
 
+// Only the single-purpose dashboard can borrow the default city's title.
+// Leave custom headings, other dashboards and the saved Lovelace config alone.
+export function syncHeading(card,restore=false) {
+  const old=card.borrowedHeading;
+  const active=!restore && card.away && /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname);
+  const city=airports[card.icao]?.[1];
+  if (old) {
+    if (active && old.node.isConnected && old.node.data===city) return;
+    if (old.node.data===old.shown) old.node.data=old.original;
+    card.borrowedHeading=null;
+  }
+  if (!active || !city || !card.isConnected) return;
+  const source=card._hass.states[card.config.entity]?.attributes.airport_icao;
+  const original=airports[source]?.[1];
+  if (!original) return;
+  for (let root=card.getRootNode();root.host;root=root.host.getRootNode()) {
+    if (root.host.localName!=="hui-root") continue;
+    const candidates=root.querySelectorAll('[slot="title"],.toolbar .title,.toolbar .main-title,.toolbar-title,.header .title,ha-top-app-bar-fixed .title');
+    for (const el of candidates) {
+      const node=[...el.childNodes].find(n=>n.nodeType===Node.TEXT_NODE && n.data.trim()===original);
+      if (node && el.textContent.trim()===original) {
+        card.borrowedHeading={node,original:node.data,shown:city};
+        node.data=city;
+        return;
+      }
+    }
+    return;
+  }
+}
+
 export function chooseAirport(card, code) {
   if (!Object.hasOwn(airports, code)) return;
   const source = card._hass.states[card.config.entity]?.attributes.airport_icao;
@@ -80,7 +110,7 @@ export function airportPicker(card, data) {
 
 export function awayBar(card) {
   if (!card.away) return "";
-  return `<div class="away"><span>${esc(airports[card.icao]?.[0])} · ${card.preview ? "Quick view · Free radar" : "Configured airport"}</span>
+  return `<div class="away"><span><b>Viewing ${esc(airports[card.icao]?.join(" · "))}</b> · ${card.preview ? "Quick view · Free radar" : "Configured airport"}</span>
     <button data-action="default-airport">Back to ${esc(card.away)}</button></div>`;
 }
 

@@ -24,12 +24,13 @@ export function toolbar(card) {
     <button data-action="find-airport" title="Search and pin airports">☆ Airports</button>
     ${pins}
     <button data-action="activity">Activity</button>
+    <button data-action="favourites">★ Aircraft${card.stars?.length?" · "+card.stars.length:""}</button>
     <button data-action="flight-history">${icon("clock",15)} Flight history</button>
   </div>`;
 }
 
 const normal = v => v.toLowerCase().replace(/[^a-z0-9]/g,"");
-export function openLibrary(card, action) {
+export function openLibrary(card, action, filter=null) {
   if (action==="activity") return openActivity(card);
   const search = action === "find-airport";
   const title = search ? "Search airports" : "Flight history · " + card.icao;
@@ -43,6 +44,7 @@ export function openLibrary(card, action) {
       ${search ? "<small>Tap a star to pin an airport in this browser.</small>" :
         `<div class="history-date"><select aria-label="Filter by SAST date"><option value="">All dates</option></select>
         <small class="retention">Observed reports · SAST</small></div>`}
+      ${filter?`<button class="clear-history" type="button">${esc(filter.label)} · Clear filter ×</button>`:""}
       <div class="library-results"></div><small role="status"></small></div>`;
   card.shadowRoot.append(dialog);
   const list = dialog.querySelector(".library-results");
@@ -69,6 +71,8 @@ export function openLibrary(card, action) {
   const command = historyCommand(card);
   const date=dialog.querySelector("select");
   if (date) date.onchange=draw;
+  const filterButton=dialog.querySelector(".clear-history");
+  if (filterButton) filterButton.onclick=()=>{filter=null;filterButton.remove();draw();};
   const pins = favourites(card);
   const pinLabel = code => (pins.has(code) ? "Unpin " : "Pin ") + airports[code][0];
   function draw() {
@@ -88,7 +92,9 @@ export function openLibrary(card, action) {
       if (!tracks || pending) return;
       // Keep the button under the pointer stable when a new radar report arrives.
       const existing=new Map([...list.children].map(b=>[b.dataset.record,b]));
+      const keys=filter && new Set(filter.keys);
       for (const t of tracks) {
+        if (keys && !keys.has(t.key)) continue;
         if (date.value && (sastDate(t.start)>date.value || sastDate(t.end)<date.value)) continue;
         if (!normal([t.name,t.registration,t.type,t.booking,t.flight,sastDate(t.start),sastDate(t.end)].join(" ")).includes(term)) continue;
         let button=existing.get(t.key);
@@ -199,24 +205,45 @@ function dateChoices(hours) {
   return choices.join("");
 }
 
-function activitySummary(a) {
+function trendChart(trend) {
+  if (!trend?.length) return "";
+  const last=trend.at(-1), prior=trend.at(-2);
+  const max=Math.max(1,...trend.map(d=>d.aircraft || 0));
+  const day=day=>day.slice(8)+"/"+day.slice(5,7);
+  const total=d=>d?.aircraft==null?"—":d.aircraft+(d.partial?"*":"");
+  const bars=trend.map(d=>`<button data-day="${d.day}" ${d.polls?"":"disabled"}
+      aria-label="${d.day} · ${total(d)} aircraft" title="${d.day} · ${d.arrivals} arrivals · ${d.departures} departures">
+      <b>${total(d)}</b><i style="height:${Math.max(2,48*d.aircraft/max)}px"></i><small>${day(d.day)}</small></button>`).join("");
+  const coverage=last.polls?`${clock(last.first,true)}–${clock(last.last,true)} SAST · ${last.polls} updates · ${last.gaps} long gaps`:"No recorded updates on this day";
+  return `<div class="coverage"><b>${last.day===sastDate(Date.now())?"Today / yesterday":"Selected / previous day"}</b>
+    <small>Aircraft ${total(last)} / ${total(prior)} · Arrivals ${last.polls?last.arrivals:"—"} / ${prior?.polls?prior.arrivals:"—"} · Departures ${last.polls?last.departures:"—"} / ${prior?.polls?prior.departures:"—"}</small>
+    <small>${coverage}</small></div>
+    <div class="week">${bars}</div><small>7 days · * Partial day · — No retained data</small>`;
+}
+
+function activitySummary(a,trend) {
   const peak=Math.max(...a.hourly);
   const stamp=i=>String(i).padStart(2,"0")+":00";
-  const stat=(label,value)=>`<div><small>${label}</small><strong>${value}</strong></div>`;
-  const rank=(items,title)=>`<details><summary>${title}</summary>${items.map(([name,n])=>
-    `<div class="rank"><span>${esc(name)}</span><b>${n}</b></div>`).join("")}</details>`;
+  const stat=(label,value,key)=>`<button class="stat" data-group="totals" data-label="${label}" ${key?`data-key="${esc(key)}"`:value && value!=="—"?"":"disabled"}>
+    <small>${label}</small><strong>${value}</strong></button>`;
+  const rank=(items,title,group)=>`<details><summary>${title}</summary>${items.map(([name,n])=>
+    `<button class="rank" data-group="${group}" data-label="${esc(name)}"><span>${esc(name)}</span><b>${n} ›</b></button>`).join("")}</details>`;
   const record=(key,unit)=>{
     const v=a.peaks[key];
     return v?`${num(v.value,unit)}<small>${esc(v.name)} · ${clock(v.time)}</small>`:"—";
   };
   return `<div class="activity-stats">${stat("Aircraft",a.aircraft)}${stat("Arrivals",a.arrivals)}${stat("Departures",a.departures)}</div>
+    ${trendChart(trend)}
     <div class="activity-title">Aircraft per hour · SAST</div>
     <div class="hour-bars">${a.hourly.map((count,i)=>`<button data-hour-index="${i}" title="${stamp(i)} · ${count} aircraft"
       aria-label="${stamp(i)} · ${count} aircraft" style="--height:${peak?count/peak*100:0}%" ${count?"":"disabled"}></button>`).join("")}</div>
     <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
     <small>${peak?`Busiest hour · ${stamp(a.hourly.indexOf(peak))} · ${peak} aircraft. Tap a bar to select that hour.`:"No reliable observations for this date."}</small>
-    ${peak?`<div class="activity-stats records">${stat("Highest",record("alt"," ft"))}${stat("Fastest",record("speed"," kt"))}</div>
-      ${rank(a.airlines,"Airlines")}${rank(a.types,"Aircraft types")}`:""}
+    <div class="hour-info"></div>
+    ${a.movements?`<details><summary>Arrivals and departures by hour</summary>${a.movements.map(([arr,dep],i)=>a.hourly[i]?
+      `<button class="rank" data-group="hours" data-label="${i}"><span>${stamp(i)}</span><b>${arr} in · ${dep} out ›</b></button>`:"").join("") || "<small>No movements</small>"}</details>`:""}
+    ${peak?`<div class="activity-stats records">${stat("Highest",record("alt"," ft"),a.peaks.alt?.key)}${stat("Fastest",record("speed"," kt"),a.peaks.speed?.key)}</div>
+      ${rank(a.airlines,"Airlines","airlines")}${rank(a.types,"Aircraft types","types")}${rank(a.visits || [],"Frequent aircraft · tracks","visits")}`:""}
     <small>Unique aircraft from retained reports. Arrivals require ground confirmation. Departures include inferred climbs. Coverage may be incomplete.</small>`;
 }
 
@@ -229,22 +256,24 @@ function openActivity(card) {
     <div class="library-body">
       <select aria-label="Activity date in SAST">${dateChoices(card.preview?2:168)}</select>
       <div class="activity-data"></div>
-      <div class="activity-title">Airport replay · SAST</div>
+      <div class="play-dock"><div class="activity-title">Airport replay · SAST</div>
       <div class="range-fields"><label>From<input type="time" value="00:00"></label>
         <label>Through<input type="time" value="23:59"></label></div>
-      <button class="play-airport">Replay airport</button><small role="status"></small>
+      <button class="play-airport">Replay airport</button><small role="status"></small></div>
     </div>`;
   const date=dialog.querySelector("select"), body=dialog.querySelector(".activity-data");
   const [from,to]=dialog.querySelectorAll("input");
   const play=dialog.querySelector(".play-airport"), status=dialog.querySelector("[role=status]");
   const command=historyCommand(card);
-  let selection,sequence=0;
+  let selection,filter,activity,sequence=0;
   card.shadowRoot.append(dialog);
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
     if (!dialog.isConnected) return;
     dialog.remove();
-    if (selection) {
+    if (filter) {
+      openLibrary(card,"flight-history",filter);
+    } else if (selection) {
       showHistory(card,selection);
       card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     } else {
@@ -256,28 +285,54 @@ function openActivity(card) {
     if (play.disabled) return;
     const token=++sequence;
     try {
-      const {activity,hours}=await card._hass.callWS({...command,day:date.value});
+      const result=await card._hass.callWS({...command,day:date.value});
       if (!dialog.open || token!==sequence) return;
+      const {hours,trend}=result;
+      activity=result.activity;
       const day=date.value;
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
       const expanded=[...body.querySelectorAll("details")].map(d=>d.open);
-      body.innerHTML=activitySummary(activity);
+      body.innerHTML=activitySummary(activity,trend);
+      markHour();
       body.querySelectorAll("details").forEach((d,i)=>d.open=!!expanded[i]);
     } catch {
       if (token===sequence) body.textContent="Activity unavailable. Check the radar connection.";
     }
   }
   date.onchange=()=>{body.textContent="Loading…";status.textContent="";refresh();};
+  function markHour() {
+    const start=from.valueAsNumber/60000,end=to.valueAsNumber/60000;
+    const index=start%60===0 && end-start===59 ? start/60 : -1;
+    for (const el of body.querySelectorAll("[data-hour-index]"))
+      el.setAttribute("aria-pressed",String(Number(el.dataset.hourIndex)===index));
+    const row=activity?.movements?.[index];
+    const info=body.querySelector(".hour-info");
+    if (info) info.textContent=row?`${from.value} · ${activity.hourly[index]} aircraft · ${row[0]} in · ${row[1]} out`:"";
+  }
+  from.oninput=to.oninput=()=>{status.textContent="";markHour();};
   body.onclick=e=>{
+    if (play.disabled) return;
+    const data=e.target.closest("button")?.dataset;
+    if (data?.day && [...date.options].some(o=>o.value===data.day)) {
+      date.value=data.day;date.onchange();return;
+    }
+    if (data?.group) {
+      const keys=data.key?[data.key]:activity.groups?.[data.group]?.[data.label];
+      if (keys?.length) {
+        const label=data.group==="hours"?data.label.padStart(2,"0")+":00":data.label;
+        filter={keys,label:date.value+" · "+label};dialog.close();
+      }
+      return;
+    }
     const i=e.target.closest("[data-hour-index]")?.dataset.hourIndex;
     if (i==null) return;
     const hour=i.padStart(2,"0");
-    from.value=hour+":00";to.value=hour+":59";
+    from.value=hour+":00";to.value=hour+":59";markHour();
     status.textContent=`Selected ${hour}:00–${hour}:59 SAST`;
   };
   play.onclick=async()=>{
     const start=from.valueAsNumber/60000, end=to.valueAsNumber/60000+1;
-    if (!(end>start)) {status.textContent="Choose increasing times on one date.";return;}
+    if (!Number.isInteger(start) || !Number.isInteger(end) || !(end>start)) {status.textContent="Choose increasing times on one date.";return;}
     play.disabled=date.disabled=from.disabled=to.disabled=true;
     status.textContent="Loading recorded traffic…";
     try {

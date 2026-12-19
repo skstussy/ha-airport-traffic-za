@@ -270,7 +270,17 @@ export function airportProgress(card,fix) {
   return `<div class="airport-progress"><b>${fmt(distance," km",1)} to ${esc(card.icao)}</b> · straight line${eta}</div>`;
 }
 
-// Use only the same short projection horizon as the aircraft vector.
+export function localWind(card,fix) {
+  if (!fix || fix.uncertain || fix.ground || card.browsingWeather || !modelEnabled(card) || !card.base) return "";
+  const frame=current(card);
+  const row=frame && cellAt(card,frame,relative(card,fix));
+  if (!row) return "";
+  const level=nearest(row,fix);
+  return `<small class="local-wind">Model at position · ${clock(frame.time*1000)} SAST · ${level?
+    level.p+" hPa "+wind(level.speed,level.dir):"Surface "+wind(row[2],row[3])+" · No close altitude sample"}</small>`;
+}
+
+// Project only as far as the short aircraft vector, then compare model hours at that location.
 function ahead(card,frame,fix,seconds,row) {
   if (card.replay || !seconds || fix.gap || !trackKnown(fix.track)) return "";
   const expires=fix.time+seconds*1000;
@@ -278,16 +288,33 @@ function ahead(card,frame,fix,seconds,row) {
   const [x,y]=relative(card,fix);
   const rad=fix.track*Math.PI/180;
   const km=fix.speed*1.852*seconds/3600;
-  const next=cellAt(card,frame,[x+km*Math.sin(rad),y+km*Math.cos(rad)]);
+  const end=[x+km*Math.sin(rad),y+km*Math.cos(rad)];
+  // Keep the horizon tied to the aircraft projection, even across an hour boundary.
+  const target=expires>=frame.time*1000+HOUR ? current(card,1) : frame;
+  const next=target?cellAt(card,target,end):null;
   let text="Outside weather grid";
   if (next===null) text="No estimate";
-  else if (next===row) text="Same model cell";
+  else if (next===row) text="Same model cell · No model change";
   else if (next) {
     const l=nearest(next,fix);
     text=[l?l.p+" hPa "+wind(l.speed,l.dir):"Surface "+wind(next[2],next[3]),
       "Cloud "+fmt(next[1],"%"),fmt(next[0]," mm",2),...risks(next)].join(" · ");
+    const changes=[];
+    const delta=(start,end,name,unit)=>{
+      if (!finite(start) || !finite(end) || Math.abs(end-start)<.05) return;
+      changes.push(name+" "+(end>start?"+":"")+fmt(end-start,unit,1));
+    };
+    const here=nearest(row,fix);
+    if (here && here.p===l?.p) delta(here.speed,l.speed,"Wind"," kt");
+    else delta(row[2],next[2],"Surface wind"," kt");
+    delta(row[1],next[1],"Cloud"," pp");
+    delta(row[0],next[0],"Precip."," mm");
+    if (changes.length) text+=" · Change from current cell · "+changes.join(" · ");
   }
-  return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}</small>`;
+  const later=current(card,1);
+  const outlook=next && later && later!==target && cellAt(card,later,end);
+  const forecast=outlook?`<br>Forecast at that location · ${clock(later.time*1000)} SAST · Surface ${wind(outlook[2],outlook[3])} · ${fmt(outlook[0]," mm",2)} · ${fmt(outlook[1],"%")} cloud`:"";
+  return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}${forecast}</small>`;
 }
 
 export function followModel(card,fix,seconds) {
@@ -301,6 +328,7 @@ export function followModel(card,fix,seconds) {
   const level=nearest(row,fix);
   return `<div class="follow-weather model-follow">
     <b>${card.replay?"Replay":"Track"} grid · ${clock(frame.time*1000)} SAST · Model</b>
+    ${!level && !fix.ground && !fix.uncertain?"<small>No model wind within 2,000 ft of aircraft altitude</small>":""}
     ${windProfile(row,level)}
     <small>Cloud ${fmt(cloud,"%")} · ${fmt(mm," mm",2)} (1 h)</small>
     ${level?`<small class="mint">Nearest level · ${level.p} hPa</small>`:""}

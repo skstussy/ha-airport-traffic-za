@@ -40,15 +40,21 @@ function paintShade(canvas,sample,o,next,mix=0) {
       const target=next(x+2,y+2,1);
       if (finite(target)) cloud+=(target-cloud)*mix;
     }
-    const rain=o.modelRain && sample(x+2,y+2,0);
+    let rain=o.modelRain && sample(x+2,y+2,0);
+    if (next && finite(rain)) {
+      const target=next(x+2,y+2,0);
+      if (finite(target)) rain+=(target-rain)*mix;
+    }
     if (cloud>0) {
-      ctx.fillStyle="#d1e3f6";
-      ctx.globalAlpha=cloud*.0028;
+      // A smooth falloff softens thin edges without inventing cloud cells.
+      const density=cloud/100;
+      ctx.fillStyle=density>.72?"#e1ecfa":"#bfd5ed";
+      ctx.globalAlpha=.33*density*density*(3-2*density);
       ctx.fillRect(x/4,y/4,1,1);
     }
     if (rain>0) {
       ctx.fillStyle=rainColour(rain);
-      ctx.globalAlpha=Math.min(.7,.22+.19*Math.sqrt(rain));
+      ctx.globalAlpha=Math.min(.7,.22+.19*Math.sqrt(rain))*Math.min(1,rain*10);
       ctx.fillRect(x/4,y/4,1,1);
     }
   }

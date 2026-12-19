@@ -303,6 +303,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
       return `<g class="target ${p.historical ? "historical" : ""} ${active ? "locked" : ""}" tabindex="0" data-id="${esc(p.id)}" role="button" aria-pressed="${active}" aria-label="${p.historical ? "Last seen " : ""}${name}" transform="translate(${point(x, y)})">
        <title>${p.historical ? "Last seen · " : ""}${name} · ${kind} · ${esc(p.aircraft_type)} · ${esc(p.registration)}${oriented ? "" : " · Track unknown"}</title>
        <circle r="21" fill="transparent"/>
+       ${p.starred?'<text class="star-marker" x="-18" y="-13" fill="#ffcb79" stroke="#071626" stroke-width="3" paint-order="stroke" font-size="16">★</text>':""}
        ${p.historical ? '<circle r="22" stroke="#bfd0de" stroke-width="2" stroke-dasharray="5 4" fill="#081421" fill-opacity=".7"/>' : active ? `<circle r="21" stroke="${color}" stroke-width="1.3" fill="#4dffdb" fill-opacity=".12"/><circle r="25" stroke="${color}" fill="none" stroke-opacity=".5" stroke-dasharray="8 31.27" stroke-width="2"/>` : ""}
        <path class="jet${oriented ? "" : " unknown-track"}" d="${oriented ? plane : neutral}" fill-rule="${oriented ? "nonzero" : "evenodd"}" transform="${oriented ? "rotate(" + p.track + ")" : ""} scale(${active ? 1.14 : 1})" fill="${color}" stroke="#03101d" stroke-width=".9"/>
        ${tag}

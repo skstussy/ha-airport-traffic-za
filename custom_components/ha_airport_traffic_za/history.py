@@ -13,6 +13,22 @@ DAY = 86400000
 MAX_FIXES = 16000
 
 
+def phase(p):
+    """Mirror the card's fallback when no airport phase was assigned."""
+    if p.get("uncertain"):
+        return "Uncertain"
+    if p.get("flight_phase"):
+        return p["flight_phase"]
+    if p.get("ground"):
+        return p.get("movement") or "On ground"
+    rate = p.get("vertical_fpm")
+    if rate is None:
+        return p.get("movement") or "Airborne"
+    if abs(rate) > 125:
+        return "Climbing" if rate > 0 else "Descending"
+    return "Likely cruise" if (p.get("altitude_ft") or 0) >= 18000 else "Level flight"
+
+
 def activity(samples):
     """Summarise actual observations. An aircraft counts once per hour and day."""
     aircraft = {}
@@ -20,22 +36,41 @@ def activity(samples):
     types = Counter()
     events = Counter()
     hours = [set() for _ in range(24)]
+    movements = [[0, 0] for _ in hours]
+    visits = Counter()
+    seen = set()
+    links = defaultdict(list)
+    groups = {k: defaultdict(list) for k in ("airlines", "types", "visits", "totals", "hours")}
     peaks = {}
     for track, p in samples:
         if p["uncertain"]:
             continue
         ident = track["id"]
-        hours[datetime.fromtimestamp(p["batch"] / 1000, SAST).hour].add(ident)
+        hour = datetime.fromtimestamp(p["batch"] / 1000, SAST).hour
+        hours[hour].add(ident)
+        key = track["key"]
+        if key not in seen:
+            seen.add(key)
+            label = track.get("registration") or ident
+            visits[label] += 1
+            groups["visits"][label].append(key)
+            groups["totals"]["Aircraft"].append(key)
+            links[ident].append(key)
+        groups["hours"][str(hour)].append(key)
         if p.get("event") in ("arrival", "departure"):
+            groups["totals"][p["event"].title() + "s"].append(key)
             events[p["event"]] += 1
+            movements[hour][int(p["event"] == "departure")] += 1
         airline, kind = aircraft.get(ident, (None, None))
         aircraft[ident] = (p.get("airline") or airline, p.get("type") or kind)
         if not p["ground"]:
             for key in ("speed", "alt"):
                 v = p.get(key)
                 if v is not None and (key not in peaks or v > peaks[key]["value"]):
-                    peaks[key] = {"value": v, "name": track["name"], "time": p["time"]}
-    for airline, kind in aircraft.values():
+                    peaks[key] = {"value": v, "name": track["name"], "time": p["time"], "key": key}
+    for ident, (airline, kind) in aircraft.items():
+        groups["airlines"][airline or "Unknown"].extend(links[ident])
+        groups["types"][kind or "Unknown"].extend(links[ident])
         airlines[airline or "Unknown"] += 1
         types[kind or "Unknown"] += 1
     return {
@@ -46,6 +81,12 @@ def activity(samples):
         "airlines": airlines.most_common(),
         "types": types.most_common(),
         "peaks": peaks,
+        "movements": movements,
+        "visits": visits.most_common(20),
+        "groups": {
+            k: {name: list(dict.fromkeys(keys)) for name, keys in group.items()}
+            for k, group in groups.items()
+        },
     }
 
 
@@ -54,6 +95,7 @@ class FlightHistory:
 
     def __init__(self, days=0, changed=None):
         self.tracks = {}
+        self.batches = []
         self.poll = 0
         self.flush = None
         self.interval = 210
@@ -66,7 +108,7 @@ class FlightHistory:
         # Detach containers before HA serialises them on the executor.
         return [{**track, "points": list(track["points"])} for track in self.tracks.values()]
 
-    def restore(self, tracks, now=None):
+    def restore(self, tracks, now=None, *, batches=None):
         """A restart breaks continuity, even after a brief outage."""
         now = now or datetime.now(UTC)
         if not isinstance(tracks, list):
@@ -104,6 +146,13 @@ class FlightHistory:
                     "poll": -1,
                     "points": points,
                 }
+        # Older archives only have timestamps for polls with new positions.
+        times = {p["batch"] for t in self.tracks.values() for p in t["points"]}
+        if isinstance(batches, list):
+            times.update(t for t in batches if isinstance(t, int))
+        self.batches = sorted(
+            t for t in times if -10000 <= now.timestamp() * 1000 - t < self.window
+        )[-21000:]
         self._limit()
 
     def _limit(self):
@@ -118,7 +167,9 @@ class FlightHistory:
 
     def prune(self, now):
         cutoff = int(now.timestamp() * 1000) - self.window
-        removed = False
+        old = len(self.batches)
+        self.batches = [b for b in self.batches if b > cutoff]
+        removed = len(self.batches) != old
         for key, track in list(self.tracks.items()):
             points = track["points"]
             while points and points[0]["time"] <= cutoff:
@@ -135,7 +186,10 @@ class FlightHistory:
         self.poll += 1
         self.interval = interval
         batch = int(now.timestamp() * 1000)
-        modified = False
+        modified = not self.batches or self.batches[-1] != batch
+        if modified:
+            self.batches.append(batch)
+            del self.batches[:-21000]
         latest = {t["id"]: t for t in self.tracks.values()}
         for lost in missing:
             track = latest.get(lost["id"])
@@ -221,9 +275,7 @@ class FlightHistory:
                     "ground": bool(p.get("ground")),
                     "type": p.get("aircraft_type"),
                     "airline": p.get("airline"),
-                    "phase": p.get("flight_phase")
-                    or p.get("movement")
-                    or ("On ground" if p.get("ground") else "Recorded"),
+                    "phase": phase(p),
                     "uncertain": bool(p.get("uncertain")),
                     "gap": gap,
                 }
@@ -233,6 +285,59 @@ class FlightHistory:
             self._limit()
             if self.changed:
                 self.changed()
+
+    def trends(self, start, interval):
+        """Include empty polls. Never turn a missing day into zero traffic."""
+        days = []
+        for i in range(6, -1, -1):
+            day = start - i * DAY
+            days.append(
+                {
+                    "day": datetime.fromtimestamp(day / 1000, SAST).date().isoformat(),
+                    "polls": 0,
+                    "first": None,
+                    "last": None,
+                    "gaps": 0,
+                    "aircraft": set(),
+                    "arrivals": 0,
+                    "departures": 0,
+                }
+            )
+
+        def index(t):
+            return int((t - start) // DAY) + 6
+
+        for stamp in self.batches:
+            i = index(stamp)
+            if 0 <= i < 7:
+                row = days[i]
+                row["polls"] += 1
+                row["first"] = row["first"] or stamp
+                if row["last"] and stamp - row["last"] > (interval + 120) * 1000:
+                    row["gaps"] += 1
+                row["last"] = stamp
+        for t in self.tracks.values():
+            for p in t["points"]:
+                i = index(p["batch"])
+                if not 0 <= i < 7 or p["uncertain"]:
+                    continue
+                row = days[i]
+                row["aircraft"].add(t["id"])
+                if p.get("event") in ("arrival", "departure"):
+                    row[p["event"] + "s"] += 1
+        for i, row in enumerate(days):
+            midnight = start + (i - 6) * DAY
+            margin = (interval + 120) * 1000
+            row["aircraft"] = len(row["aircraft"]) if row["polls"] else None
+            row["partial"] = bool(
+                row["polls"]
+                and (
+                    row["gaps"]
+                    or row["first"] > midnight + margin
+                    or row["last"] < midnight + DAY - margin
+                )
+            )
+        return days
 
     def read(self, key=None, now=None, *, day=None, minutes=None, interval=210):
         now = now or datetime.now(UTC)
@@ -254,6 +359,8 @@ class FlightHistory:
                                 {
                                     **p,
                                     "id": t["id"],
+                                    "key": t["key"],
+                                    "booking": t.get("booking_code"),
                                     "name": t["name"],
                                     "registration": t["registration"],
                                 }
@@ -271,12 +378,13 @@ class FlightHistory:
                     )
                 return {"frames": frames}
             return {
+                "trend": self.trends(start, interval),
                 "activity": activity(
                     (t, p)
                     for t in self.tracks.values()
                     for p in t["points"]
                     if lo <= p["batch"] < hi
-                )
+                ),
             }
         rows = []
         for track in self.tracks.values():
@@ -284,6 +392,7 @@ class FlightHistory:
             rows.append(
                 {
                     "key": track["key"],
+                    "id": track["id"],
                     "name": track["name"],
                     "registration": track["registration"],
                     "flight": track.get("flight_number"),

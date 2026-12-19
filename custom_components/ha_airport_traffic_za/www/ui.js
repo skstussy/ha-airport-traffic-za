@@ -161,7 +161,7 @@ export function trafficRow(p, current) {
   const status = p.ground ? "Ground" : num(p.altitude_ft, " ft");
   return `<button class="row traffic ${p === current ? "chosen" : ""}" data-id="${esc(p.id)}" aria-pressed="${p === current}">
     <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track, 21, p.aircraft_type)}</span>
-    <div><b>${esc(displayName(p))}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small>${warning ? `<small class="amber quality">⚠ ${esc(warning)}</small>` : ""}</div>
+    <div><b>${p.starred?'<span class="amber">★ </span>':""}${esc(displayName(p))}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small>${warning ? `<small class="amber quality">⚠ ${esc(warning)}</small>` : ""}</div>
     <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
     <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(phase(p))}</small></div>
   </button>`;

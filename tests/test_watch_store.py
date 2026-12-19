@@ -134,3 +134,59 @@ def test_ambiguous_or_disabled_devices(environment):
     devices.pop()
     devices[0].disabled_by = "user"
     assert phones(book.hass, user.id) == {}
+
+
+async def test_favourites_private_sightings_and_alerts(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+    from custom_components.ha_airport_traffic_za.history import FlightHistory
+
+    book, entry, user, _, _ = environment
+    store = Mock()
+    fav = book.favourites = Favourites(store, {}, book)
+    devices = phones(book.hass, user.id)
+    now = datetime.now(UTC)
+    plane = dict(
+        id="abc",
+        observed=now.isoformat(),
+        registration="ZS-ABC",
+        callsign="SAA327",
+        booking_code="SA327",
+        east_km=2,
+        north_km=3,
+    )
+    entry.runtime_data["radar"] = SimpleNamespace(
+        last_update_success=True, data={"traffic": {"aircraft": [plane]}}
+    )
+    history = FlightHistory(1)
+    history.record([plane], 210, now)
+    archives = {"FACT": history}
+    command = dict(action="save_favourite", kind="registration", value="zsabc")
+    item = fav.command(user, command, archives, devices)[0]
+    assert item["sightings"][0]["icao"] == "FACT"
+    assert not fav.list(SimpleNamespace(id="u2"))
+    await book.process(entry)
+    book.deliver.assert_not_called()
+    with pytest.raises(ValueError):
+        fav.command(user, dict(command, phone="b"), archives, devices)
+    fav.command(user, dict(command, phone="a"), archives, devices)
+    book.readable.return_value = False
+    await book.process(entry)
+    book.deliver.assert_not_called()
+    book.readable.return_value = True
+    await asyncio.gather(book.process(entry), book.process(entry))
+    book.deliver.assert_awaited_once()
+    assert book.deliver.await_args.args[1] == "mobile_app_my_phone"
+    saved = store.async_delay_save.call_args.args[0]()
+    fav = book.favourites = Favourites(store, saved, book)
+    await book.process(entry)
+    book.deliver.assert_awaited_once()
+    assert not fav.command(user, dict(command, action="remove_favourite"), archives, devices)
+    item = fav.command(user, dict(command, kind="flight", value="KL592"), archives, devices)[0]
+    assert not item["sightings"]
+    fav.command(user, dict(command, kind="flight", value="sa327", phone="a"), archives, devices)
+    plane["uncertain"] = True
+    await book.process(entry)
+    book.deliver.assert_awaited_once()
+    plane["uncertain"] = False
+    await book.process(entry)
+    assert book.deliver.await_count == 2

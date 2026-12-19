@@ -557,7 +557,7 @@ main.expanded{display:block}
 .activity select{width:100%}
 .activity-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
 .activity-stats.records{grid-template-columns:1fr 1fr}
-.activity-stats>div{padding:9px 7px;border:1px solid #294a60;border-radius:10px;background:#10283b;overflow-wrap:anywhere}
+.activity-stats>.stat{text-align:left;padding:9px 7px;border:1px solid #294a60;border-radius:10px;background:#10283b;overflow-wrap:anywhere}
 .activity-stats small{font-size:11px}
 .activity-stats strong{color:var(--mint);font-size:19px}
 .records strong{font-size:16px}
@@ -581,6 +581,8 @@ main.expanded{display:block}
 .replay-planes b,.airport-replay>b{color:var(--mint)}
 .timeline.single{display:flex;justify-content:space-between}
 .timeline .replay-duration{color:var(--sky);font-size:11px}
+.local-wind{display:block;padding:6px 10px;color:var(--sky);font-size:12px}
+.model-shade{opacity:var(--shade,1)}
 .weather-note,.extremes{color:var(--sky);margin:5px 0}
 .rain-scale{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .rain-scale i{background:#409bff;color:#071625;font:600 10px system-ui;padding:2px 4px;border-radius:4px}
@@ -594,6 +596,36 @@ main.expanded{display:block}
 .compact-follow:not(:has(.series,.progress,.follow-weather)) .instrument-body{flex-basis:auto}
 
 .library-body{padding:14px 16px}
+.activity .library-body{padding-bottom:0}
+.play-dock{position:sticky;bottom:0;background:#0c1a2b;border-top:1px solid #294a60;padding:0 0 10px;z-index:1;box-shadow:0 -7px 9px #0c1a2b}
+.activity{scroll-padding:82px 0 164px}
+.activity .range-fields input{padding:5px;margin-bottom:6px}
+.activity .rank{width:100%;text-align:left;padding:8px 4px}
+.activity .stat:hover:not(:disabled),.activity .rank:hover,.week button:hover:not(:disabled){background:#173b50}
+.activity .stat small,.activity .stat strong,.coverage small,.week small,.star-item small,.flight-summary small{display:block}
+.coverage{font-size:12px;color:#b5ccdf}
+.coverage b,.week b,.flight-summary b,.away b,.star-item b{color:var(--mint)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:9px 0 3px}
+.week button{display:flex;flex-direction:column;justify-content:end;align-items:center;gap:3px;padding:5px 0;background:#112739;border-radius:6px;font-size:11px}
+.week i{width:50%;background:linear-gradient(#61f2d2,#2488b5);border-radius:4px}
+.week small{font-size:10px}
+.activity .hour-bars button[aria-pressed=true]{outline:2px solid var(--amber);border-radius:3px}
+.hour-info{color:var(--amber);font-size:12px;margin-bottom:8px}
+.flight-summary{padding:10px;background:#102b40;border-radius:10px;text-align:left;font-size:12px}
+.star-flight,.star-item button,.favourites form button,.clear-history,.timeline [data-action=back-replay]{border-radius:8px;padding:8px 12px;color:var(--mint);border:1px solid #315769;background:#133348;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.star-flight{color:var(--amber);margin:6px 12px;justify-self:start}
+.favourites form{display:grid;gap:8px;margin-bottom:10px}
+.favourites label{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.favourites form input{margin:0}
+.favourites form button{background:var(--mint);color:#04222d}
+.star-item{padding:12px 0;border-top:1px solid #294a60;margin-top:10px}
+.star-item button,.flight-summary button{margin:6px 5px 4px 0}
+.star-item summary{cursor:pointer;color:var(--sky)}
+.timeline [data-action=back-replay]{grid-column:1/-1}
+.play-options:has([data-action=back-replay]){flex-wrap:wrap}
+@media(max-height:480px){.play-dock{position:static}.activity{scroll-padding-bottom:0}}
+@container(max-width:400px){.library button{padding:6px 8px;font-size:11px}.library button:last-child{margin-left:0}}
+
 .library-body input{width:100%;border:1px solid #3b566c;background:#081728;color:inherit;padding:10px;border-radius:10px;font-size:16px;margin-bottom:8px}
 .library-body input:focus{outline:1px solid var(--mint)}
 .library-results{max-height:53dvh;overflow:auto;margin-top:12px;overscroll-behavior:contain}

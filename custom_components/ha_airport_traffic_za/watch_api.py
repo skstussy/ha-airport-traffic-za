@@ -16,6 +16,7 @@ from homeassistant.util import slugify
 
 from .config_flow import vol
 from .const import AIRPORTS, DOMAIN, HISTORY
+from .favourites import Favourites
 from .history import FlightHistory
 from .preview import AirportViews
 from .watch import EVENTS, THRESHOLDS
@@ -51,8 +52,13 @@ def readable(hass, user, icao, sensor):
     {
         vol.Required("type"): f"{DOMAIN}/watches",
         vol.Required("icao"): vol.In(AIRPORTS),
-        vol.Required("action"): vol.In(("list", "add", "remove")),
+        vol.Required("action"): vol.In(
+            ("list", "add", "remove", "favourites", "save_favourite", "remove_favourite")
+        ),
         vol.Optional("key"): str,
+        vol.Optional("kind"): vol.In(("flight", "registration")),
+        vol.Optional("value"): vol.All(str, vol.Length(max=16)),
+        vol.Optional("view"): vol.In(AIRPORTS),
         vol.Optional("phone"): str,
         vol.Optional("watch_id"): str,
         vol.Optional("minutes"): vol.In(THRESHOLDS),
@@ -74,7 +80,24 @@ def handle(hass, connection, msg):
         connection.send_error(msg["id"], "unavailable", "Airport unavailable.")
         return
     try:
-        result = hass.data[WATCHES].command(connection.user, entry, msg)
+        watches = hass.data[WATCHES]
+        if msg["action"] in ("favourites", "save_favourite", "remove_favourite"):
+            archives = {
+                code: archive
+                for code, archive in hass.data[HISTORY].items()
+                if readable(hass, connection.user, code, "airborne")
+            }
+            view = msg.get("view")
+            if view and view != icao and view in hass.data[VIEWS].history:
+                archives[view] = hass.data[VIEWS].history[view]
+            devices = phones(hass, connection.user.id)
+            result = {
+                "favourites": watches.favourites.command(connection.user, msg, archives, devices),
+                "phones": [{"id": k, "name": v[0]} for k, v in devices.items()],
+            }
+        else:
+            result = watches.command(connection.user, entry, msg)
+            result["favourites"] = watches.favourites.list(connection.user)
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_watch", str(err))
         return
@@ -145,10 +168,7 @@ def history(hass, connection, msg):
         return
     # A different source can only request public, airport-centred Quick view data.
     store = hass.data[HISTORY] if code == source else hass.data[VIEWS].history
-    archive = store.get(code)
-    if not archive:
-        connection.send_result(msg["id"], {"tracks": []})
-        return
+    archive = store.get(code) or FlightHistory()
     day = msg.get("day")
     minutes = None
     try:
@@ -191,7 +211,7 @@ async def start_history(hass, entry, centre):
     def snapshot():
         nonlocal pending
         pending = False
-        return {"scope": scope, "tracks": archive.snapshot()}
+        return {"scope": scope, "tracks": archive.snapshot(), "batches": list(archive.batches)}
 
     @callback
     def changed():
@@ -209,8 +229,8 @@ async def start_history(hass, entry, centre):
             saved = None
         if isinstance(saved, dict):
             if saved.get("scope") == scope:
-                archive.restore(saved.get("tracks"))
-            if archive.snapshot() != saved.get("tracks"):
+                archive.restore(saved.get("tracks"), batches=saved.get("batches"))
+            if archive.snapshot() != saved.get("tracks") or archive.batches != saved.get("batches"):
                 changed()
     else:
         await store.async_remove()
@@ -253,6 +273,8 @@ async def setup(hass):
     watches = hass.data[WATCHES] = Watches(
         hass, store, await store.async_load() or {}, phones, readable, deliver
     )
+    saved = Store(hass, 1, f"{DOMAIN}.favourites", private=True)
+    watches.favourites = Favourites(saved, await saved.async_load() or {}, watches)
     watches.clean(datetime.now(UTC))
     websocket_api.async_register_command(hass, handle)
 

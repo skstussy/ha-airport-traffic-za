@@ -116,7 +116,7 @@ export function modelLegend(card,field) {
     </div><button data-action="model-play">${card.modelPlaying?"Pause weather":card.modelPaused?"▶ Resume":"▶ Play weather"}</button>
     <span>Hourly estimates · Aircraft live</span>` : ""}
     ${card.options.modelRain?'<span class="rain-scale">Precip. mm / h <i>&lt;1</i><i>1–4</i><i>4–10</i><i>10+</i></span>':""}
-    ${cloudTransition(card,frame)?'<span>Cloud transition · interpolated</span>':""}
+    ${cloudTransition(card,frame)?`<span>${transitionLabels(card,frame,current(card,card.modelHour+1)).join(" · ")} · interpolated</span>`:""}
     ${card.options.blend && (card.options.modelCloud || card.options.modelRain)?"<span>Blended · 24 km grid</span>":""}
     ${card.options.modelRisk?"<span>Model risks · Tap cells for details</span>":""}
     ${card.options.modelWind?`<span class="wind-altitude">${card.windLevel==="auto"?"Auto · ":""}${altitude}${missing?" unavailable":""}</span>`:""}
@@ -124,14 +124,19 @@ export function modelLegend(card,field) {
   </div>`;
 }
 
-// Interpolate only consecutive hourly cloud cover during weather playback.
-// This describes changes in cover, not a measured cloud velocity.
+// Values change only between adjacent model hours. A missing cell stays missing.
+function transitionLabels(card,frame,next) {
+  const changes=k=>frame.cells.some((r,i)=>Number.isFinite(r?.[k]) &&
+    Number.isFinite(next.cells[i]?.[k]) && r[k]!==next.cells[i][k]);
+  return [card.options.modelCloud && changes(1) && "Cloud transition",
+    card.options.modelRain && changes(0) && "Rain transition"].filter(Boolean);
+}
+
 export function cloudTransition(card,frame) {
-  if (!frame || !card.modelPlaying || !card.options.modelCloud || card.motion.matches ||
+  if (!frame || !card.modelPlaying || card.motion.matches ||
       card.modelHour>=timelineHours(card).at(-1)) return;
   const next=current(card,card.modelHour+1);
-  if (next?.time-frame.time===3600 && frame.cells.some((r,i)=>
-      Number.isFinite(r?.[1]) && Number.isFinite(next.cells[i]?.[1]) && r[1]!==next.cells[i][1])) return next;
+  if (next?.time-frame.time===3600 && transitionLabels(card,frame,next).length) return next;
 }
 
 export function modelMap(card,scale,field) {
@@ -161,7 +166,7 @@ export function modelMap(card,scale,field) {
     const wind=modelWind && [speed,bearing].every(Number.isFinite);
     const colour=rainColour(mm);
     const flags=modelRisk?risks(row):[];
-    const shade=(fill,opacity)=>`<rect x="${-step/2}" y="${-step/2}" width="${step}" height="${step}" fill="${fill}" opacity="${opacity}"/>`;
+    const shade=(fill,opacity)=>`<rect class="wx-fill" style="opacity:calc(var(--shade,1) * ${opacity})" x="${-step/2}" y="${-step/2}" width="${step}" height="${step}" fill="${fill}" opacity="${opacity}"/>`;
     const label=[precip && mm+" mm",clouds && cloud+"%",wind && Math.round(speed)+" kt"].filter(Boolean).join(" · ");
     const compact=precip ? mm+" mm" : clouds ? cloud+"%" : wind ? Math.round(speed)+" kt" : "";
     const text=step>=215 ? label : compact;
@@ -191,7 +196,7 @@ export function modelMap(card,scale,field) {
         <path d="M0-19L-4-11H4Z" fill="#a2e7ff" stroke="#0d3842"/></g>` : ""}
     </g>`;
   });
-  return `<g pointer-events="none"><g class="model-grid" opacity="${card.modelOpacity/100}">
+  return `<g pointer-events="none"><g class="model-grid" style="--shade:${card.shadeOpacity/100}" opacity="${card.modelOpacity/100}">
     ${smooth?canvas("model-shade",150,125):""}${cells.join("")}
     ${particles?canvas("wind-particles",1200,1000):""}</g>
     <g class="model-labels">${annotations.join("")}</g></g>`;
@@ -200,7 +205,32 @@ export function modelMap(card,scale,field) {
 // SVG labels and HTML overlays use different coordinate systems. Check the
 // final screen boxes again when fullscreen, card width or panel height changes.
 export function avoidWeatherPanel(root) {
-  const obstacles = [...root.querySelectorAll(".wx-hud,.compact-follow,.forecast")]
+  const hud=root.querySelector(".wx-hud");
+  const intersects=(a,b)=>a.left<b.right+4 && a.right>b.left-4 && a.top<b.bottom+4 && a.bottom>b.top-4;
+  // Prioritise the selected target and its callsign. Move the compact key
+  // inside the map, preserving the normal timeline and instrument layout.
+  if (hud && getComputedStyle(hud).position==="absolute") {
+    hud.style.transform="";
+    const map=root.querySelector(".map").getBoundingClientRect();
+    const key=hud.getBoundingClientRect();
+    const boxes=[...root.querySelectorAll(".target,.compact-follow,.forecast,.maptools,.zoom")].map(el=>
+      [el.getBoundingClientRect(),el.matches(".target.locked")?1000:el.matches(".target")?1:2000]);
+    if (key.height && boxes.some(([box])=>intersects(key,box))) {
+      let best=Infinity;
+      for (const top of [key.top,map.bottom-key.height-57,map.top+(map.height-key.height)/2]) {
+        for (const left of [key.left,map.right-key.width-14]) {
+          if (top<map.top+48 || top+key.height>map.bottom || left<map.left) continue;
+          const candidate={top,left,bottom:top+key.height,right:left+key.width};
+          const score=boxes.reduce((v,[box,w])=>v+(intersects(candidate,box)?w:0),0);
+          if (score<best) {
+            best=score;
+            hud.style.transform=`translate(${left-key.left}px,${top-key.top}px)`;
+          }
+        }
+      }
+    }
+  }
+  const obstacles = [...root.querySelectorAll(".wx-hud,.compact-follow,.forecast,.rings text")]
     .map(el=>el.getBoundingClientRect()).filter(b=>b.width && b.height);
   for (const label of root.querySelectorAll(".model-labels > *")) {
     const box=label.getBoundingClientRect();

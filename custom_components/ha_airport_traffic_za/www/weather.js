@@ -16,6 +16,7 @@ export function loadWeather(card,defaults) {
   card.density=450;
   card.opacity=60;
   card.modelOpacity=50;
+  card.shadeOpacity=100;
   card.modelCell=null;
   card.modelOpen=card.modelPlaying=card.modelPaused=false;
   card.modelHour=0;
@@ -27,7 +28,7 @@ export function loadWeather(card,defaults) {
     if (["surface","850","700","auto"].includes(saved.windLevel)) card.windLevel=saved.windLevel;
     if ([180,450,900].includes(saved.density)) card.density=saved.density;
     for (const k of layers) if (typeof saved[k]==="boolean") card.options[k]=saved[k];
-    for (const k of ["opacity","modelOpacity"]) {
+    for (const k of ["opacity","modelOpacity","shadeOpacity"]) {
       if (Number.isFinite(saved[k]) && saved[k]>=10 && saved[k]<=100) card[k]=saved[k];
     }
   } catch { /* The card still works without browser storage. */ }
@@ -37,7 +38,7 @@ export function saveWeather(card) {
   try {
     if (card.rememberWeather) {
       const values=Object.fromEntries(layers.map(k=>[k,card.options[k]]));
-      localStorage.setItem(card.weatherKey,JSON.stringify({...values,windLevel:card.windLevel,density:card.density,opacity:card.opacity,modelOpacity:card.modelOpacity}));
+      localStorage.setItem(card.weatherKey,JSON.stringify({...values,windLevel:card.windLevel,density:card.density,opacity:card.opacity,modelOpacity:card.modelOpacity,shadeOpacity:card.shadeOpacity}));
     } else localStorage.removeItem(card.weatherKey);
     card.storageError=false;
   } catch { card.storageError=true; }
@@ -47,7 +48,7 @@ export function weatherPreset(card,preset) {
   const regional=preset==="regional";
   const station=preset!=="aircraft";
   Object.assign(card.options,{windsock:station,sky:station,hazards:station,rain:false,
-    modelRain:regional,modelCloud:regional,modelWind:regional,modelRisk:false});
+    modelRain:regional,modelCloud:regional,modelWind:regional,modelRisk:false,blend:regional});
   card.modelPlaying=card.modelPaused=card.rainLoop=false;
   card.modelHour=0;
   card.modelCell=null;
@@ -105,7 +106,7 @@ export function followWeather(card, fix) {
   const along=direction(w) && finite(fix.track) && !fix.uncertain && !fix.ground ?
     components(w,fix.track*deg).join(" · ")+" relative to track" : "";
   return `<button class="follow-weather" data-action="weather-info">
-    <b>${esc(card.icao)} surface · ${clock(w.observed)} SAST</b>
+    <b>${esc(card.icao)} surface · ${clock(w.observed)} SAST · Observed</b>
     <small>${esc(from(w))} · ${num(w.speed_kt," kt")}</small>
     ${along?`<small>${esc(along)}</small>`:""}
     <small>${esc([warnings(w),cloudText(w)].filter(Boolean).join(" · "))}${w.clouds?.some(c=>finite(c.base_ft))?" above airport":""}</small>
@@ -261,6 +262,7 @@ export function weatherLayers(card) {
       <small>${card.motion.matches?"Reduced motion · Static arrows":"Wind · Blue under 10 kt, mint 10+, amber 20+, coral 30+"}</small>`:""}
     ${o.modelRisk?"<small>Forecast and model indicators only. Check the station report for observed weather.</small>":""}
     <small>Tap map for 24 km grid details. Total cloud includes high cloud even under CAVOK. Precipitation in the preceding hour (mm), wind in kt. Estimates only.</small>
+    ${o.modelRain || o.modelCloud ? `<label class="wx-opacity">Rain & cloud opacity <input aria-label="Rain and cloud opacity" type="range" min="10" max="100" step="5" data-opacity="shade" value="${card.shadeOpacity}"><output>${card.shadeOpacity}%</output></label>` : ""}
     ${o.modelRain || o.modelCloud || o.modelWind ? `<label class="wx-opacity">Model opacity <input aria-label="Model opacity" type="range" min="10" max="100" step="5" data-opacity="model" value="${card.modelOpacity}"><output>${card.modelOpacity}%</output></label>` : ""}
     ${card.weather ? '<button class="mint" data-action="weather-info">Airport weather ↗</button>' : ""}`;
 }

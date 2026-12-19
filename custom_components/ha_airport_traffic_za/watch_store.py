@@ -47,6 +47,7 @@ class Watches:
         self.store = store
         self.items = items
         self.locks = {}
+        self.favourites = None
 
     def save(self):
         self.store.async_delay_save(lambda: deepcopy(self.items), 1)
@@ -128,7 +129,9 @@ class Watches:
         }
 
     def queue(self, entry):
-        if any(w["icao"] == entry.data["airport"] for w in self.items.values()):
+        if any(w["icao"] == entry.data["airport"] for w in self.items.values()) or (
+            self.favourites and self.favourites.enabled()
+        ):
             entry.async_create_background_task(
                 self.hass, self.process(entry), "Check flight alerts"
             )
@@ -165,3 +168,6 @@ class Watches:
                 if finished:
                     self.items.pop(key, None)
                     self.save()
+
+            if self.favourites:
+                await self.favourites.process(entry)

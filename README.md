@@ -20,7 +20,23 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.22.0
+## What’s new in 0.23.0
+
+**Explore an airport replay.** Select a plane to highlight its trail and see what changed since its previous report. Tap **Inspect** for the individual recording, then **Back to airport replay** to return to the same moment.
+
+![Cape Town airport replay showing FA203 climbing, with altitude and speed changes](docs/replay23.png)
+
+*Illustrative data.* [Activity](docs/activity23.png) · [Favourite aircraft](docs/favourites23.png) · [User guide](docs/guide.md#airport-activity-and-replay)
+
+**Compare busy periods.** Open **Activity** to compare today with yesterday, check hourly arrivals and departures, or open the flights behind a statistic. Select **7 days** in Flight history retention to build up a full week. The default is still 24 hours.
+
+**Review a Follow session.** When contact is lost, check the first and last sightings, peaks, distance, climb and descent. Replay the observed track with one tap.
+
+**See weather along the route.** Play regional rain and cloud estimates, adjust their opacity and compare local wind with conditions along the short projected path. The card distinguishes model estimates from airport observations.
+
+**Save favourite aircraft.** Use **★ Aircraft** for registrations, flight numbers and callsigns. See recent sightings across your configured airports and optionally receive Companion App alerts. Notifications are off by default. All five features use existing feeds and polling intervals.
+
+### Earlier improvements in 0.22.0
 
 **Replay the airport.** Open **Activity**, choose a date and tap an hourly bar. Select **Replay airport** to see the aircraft recorded together. Tap a marker to inspect its last recorded readings. **Skip gaps** shortens pauses when coverage drops out.
 
