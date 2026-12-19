@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from .const import AIRPORTS, CARD_PATH, DOMAIN, HISTORY, QUOTA_CHANGED, free_interval
 from .feeds import FeedError, RateLimited, operations, radar, weather
-from .history import FlightHistory
 from .movements import MovementTracker
 from .quota import RadarQuota
 from .timetable import calendar_board, cape_town
@@ -59,7 +58,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     from .config_flow import centre_for
     from .device_trigger import async_watch_radar, timing_signal
-    from .watch_api import listen
+    from .watch_api import listen, start_history
 
     icao = entry.data["airport"]
     options = entry.options
@@ -68,8 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     token = options.get("fr24_token")
     key = options.get("aeroapi_key")
     tracker = MovementTracker(icao)
-    history = hass.data[HISTORY][icao] = FlightHistory()
-    entry.async_on_unload(partial(hass.data[HISTORY].pop, icao, None))
+    history = start_history(hass, entry)
     quota = hass.data[DOMAIN]
 
     def radar_seconds():

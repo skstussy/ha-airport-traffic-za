@@ -15,12 +15,14 @@ from homeassistant.util import slugify
 
 from .config_flow import vol
 from .const import AIRPORTS, DOMAIN, HISTORY
+from .history import FlightHistory
 from .preview import AirportViews
 from .watch import EVENTS, THRESHOLDS
 from .watch_store import Watches, eligible_phones
 
 WATCHES = f"{DOMAIN}.watches"
 VIEWS = f"{DOMAIN}.views"
+HISTORY_TIMER = f"{DOMAIN}.history_timer"
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -122,16 +124,38 @@ def history(hass, connection, msg):
     connection.send_result(msg["id"], archive.read(msg.get("track")) if archive else {"tracks": []})
 
 
-async def setup(hass):
-    websocket_api.async_register_command(hass, history)
-    hass.data[VIEWS] = AirportViews(hass.data[DOMAIN])
+@callback
+def start_history(hass, entry):
+    """Keep one expiry timer while at least one airport is loaded."""
+    code = entry.data["airport"]
+    archives = hass.data[HISTORY]
+    views = hass.data[VIEWS]
 
     @callback
     def expire_history(now):
-        for archive in (*hass.data[HISTORY].values(), *hass.data[VIEWS].history.values()):
+        for archive in (*archives.values(), *views.history.values()):
             archive.prune(now)
 
-    async_track_time_interval(hass, expire_history, timedelta(minutes=5))
+    @callback
+    def stop_history():
+        archives.pop(code, None)
+        if not archives:
+            cancel = hass.data.pop(HISTORY_TIMER)
+            cancel()
+            views.history.clear()
+
+    if not archives:
+        hass.data[HISTORY_TIMER] = async_track_time_interval(
+            hass, expire_history, timedelta(minutes=5)
+        )
+    archives[code] = FlightHistory()
+    entry.async_on_unload(stop_history)
+    return archives[code]
+
+
+async def setup(hass):
+    websocket_api.async_register_command(hass, history)
+    hass.data[VIEWS] = AirportViews(hass.data[DOMAIN])
     websocket_api.async_register_command(hass, preview)
     store = Store(hass, 1, WATCHES)
     watches = hass.data[WATCHES] = Watches(

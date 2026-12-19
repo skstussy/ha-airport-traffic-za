@@ -85,6 +85,33 @@ async def test_history_access(hass, hass_ws_client):
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert not hass.data[f"{DOMAIN}.history"]
+        assert f"{DOMAIN}.history_timer" not in hass.data
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_history_multi_airport_unload(hass):
+    """Keep the remaining airport's archive and stop cleanup after the last unload."""
+    package = f"custom_components.{DOMAIN}"
+    entries = hass.config_entries
+    timer_key = f"{DOMAIN}.history_timer"
+    with (
+        patch(f"{package}.feeds.fetch", return_value={"ac": []}),
+        patch(f"{package}.weather", side_effect=FeedError("No METAR")),
+    ):
+        first = await entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FACT"}
+        )
+        await hass.async_block_till_done()
+        timer = hass.data[timer_key]
+        second = await entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"airport": "FALE"}
+        )
+        await hass.async_block_till_done()
+        assert await entries.async_unload(first["result"].entry_id)
+        assert set(hass.data[f"{DOMAIN}.history"]) == {"FALE"}
+        assert hass.data[timer_key] is timer
+        assert await entries.async_unload(second["result"].entry_id)
+        assert timer_key not in hass.data
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
