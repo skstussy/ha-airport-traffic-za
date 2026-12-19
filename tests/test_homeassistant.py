@@ -17,7 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.config_validation import custom_serializer
 from probatio import Invalid, to_field_list
 
-from custom_components.ha_airport_traffic_za.const import DOMAIN
+from custom_components.ha_airport_traffic_za.const import DOMAIN, VERSION
 from custom_components.ha_airport_traffic_za.feeds import FeedError, RateLimited
 
 
@@ -117,6 +117,7 @@ async def test_airport_identity_during_radar_outage(hass):
         entry = result["result"]
         coordinator = entry.runtime_data["radar"]
         identity = {
+            "integration_version": VERSION,
             "za_sensor": "airborne",
             "airport_icao": "FACT",
             "airport": "Cape Town International",

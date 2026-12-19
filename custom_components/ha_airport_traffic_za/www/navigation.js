@@ -1,6 +1,8 @@
+import { setZoom, stopFollow } from "./follow.js";
+
 // View offsets are kilometres from the sensor centre. Never change the feed radius.
 export function resetView(card) {
-  card.follow = null;
+  stopFollow(card);
   card.view = [0, 0];
   card.zoom = 1;
 }
@@ -46,8 +48,8 @@ export function navigation(card) {
     if (zoom === card.zoom) return;
     const { x, y } = position(e, map);
     const delta = (card.data.radius_km / 224) * (1 / card.zoom - 1 / zoom);
-    if (!card.follow) pan(card, card.view[0] + (x - 300) * delta, card.view[1] - (y - 250) * delta);
-    card.zoom = zoom;
+    if (!card.session) pan(card, card.view[0] + (x - 300) * delta, card.view[1] - (y - 250) * delta);
+    setZoom(card, zoom);
     card.render();
   }, { passive: false });
 
@@ -71,7 +73,7 @@ export function navigation(card) {
     if (e.pointerId !== d?.id) return;
     card.drag = null;
     if (e.type === "pointerup" && d.moved) {
-      card.follow = null;
+      stopFollow(card);
       const unit = card.data.radius_km / (224 * card.zoom);
       pan(card, card.view[0] - d.x * unit, card.view[1] + d.y * unit);
     }

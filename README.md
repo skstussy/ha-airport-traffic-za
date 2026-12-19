@@ -20,6 +20,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.13.0
+
+**Smart Aircraft Follow** keeps one aircraft centred and adjusts the zoom as it approaches the airport. Select an aircraft and tap **Follow** to see its flight phase, report age and altitude and ground speed graphs. Use **Auto zoom** to switch back after zooming manually.
+
+<img src="docs/follow.png" width="360" alt="Following a simulated approach with a radar trail and altitude and speed graphs">
+
+*Illustrative flight data.* [How Follow works](docs/guide.md#smart-aircraft-follow)
+
+**Recover from a missed report.** The card waits for the same aircraft to reappear. The trail and graphs break across gaps. Follow can resume after a reload in the same tab. It uses existing radar updates within your configured coverage and makes no extra provider requests.
+
+**Check your update.** After updating in HACS, restart Home Assistant and reload the dashboard. Expand **Free radar quota** to compare the integration and dashboard versions.
+
 ## What’s new in 0.12.0
 
 **Identify the aircraft above you.** Select a flight and expand its details for the model, category, airline logo and flag, route when available, compass direction, position age and altitude and speed changes. Enable **HA home** for distance and direction from home. Open fullscreen to keep the selected aircraft’s details on the radar.

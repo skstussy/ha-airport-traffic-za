@@ -220,6 +220,24 @@ async def test_uncertain_report_does_not_fire_overhead_or_become_ground():
     assert "overhead" in evaluate(watch, confirmed, {}, T)[0]
 
 
+def test_slow_fixed_wing_at_altitude():
+    tracker = MovementTracker("FACT")
+    planes = aircraft(
+        [
+            dict(APPROACH, t="PA22", alt_baro=1925, gs=1),
+            dict(APPROACH, hex="def", t="EC30", alt_baro=1925, gs=1),
+            dict(GROUND, hex="ghi", t="A320", gs=1),
+        ],
+        tracker.centre,
+        40,
+        False,
+        T,
+    )
+    result = tracker.update(planes, T)
+    assert [p["id"] for p in planes if p.get("uncertain")] == ["abc"]
+    assert not result["live_arrivals"]
+
+
 def test_low_slow_track_needs_corroboration():
     tracker = MovementTracker("FACT")
 

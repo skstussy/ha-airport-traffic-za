@@ -178,6 +178,7 @@ def open_dashboard(browser, width, *, requests=None):
             "scope.js",
             "runways.js",
             "navigation.js",
+            "follow.js",
             "tracking.js",
             "aircraft.js",
             "styles.js",
@@ -227,6 +228,7 @@ def test_upgrade_uses_versioned_modules(browser):
             "scope",
             "runways",
             "navigation",
+            "follow",
             "tracking",
             "aircraft",
             "map",
@@ -920,6 +922,128 @@ def test_navigation(browser, width):
     assert page.locator(".scope").bounding_box()["height"] >= 1098
     page.keyboard.press("Escape")
     page.locator("aside").wait_for()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1100])
+def test_smart_follow(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    state["user"] = {"id": "test"}
+    sensor = state["states"]["sensor.cpt_airborne"]
+    attrs = sensor["attributes"]
+    attrs["integration_version"] = "0.13.0"
+    p = attrs["aircraft"][0]
+    setup = """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',vectors:true});
+        card.hass=h;
+    }"""
+    page.evaluate(setup, state)
+    page.locator(".quota").click()
+    assert "Dashboard 0.13.0 · Integration 0.13.0" in page.locator(".budget").inner_text()
+    page.locator("[data-action=follow]").click()
+    panel = page.locator(".tracker")
+    assert "Likely approach" in panel.inner_text()
+    assert page.evaluate("card.zoom") == 2
+    assert panel.locator("circle").count() == 2
+    assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    page.get_by_label("Zoom in").click()
+    assert page.locator("[data-action=auto]").get_attribute("aria-pressed") == "false"
+
+    def send():
+        page.evaluate("h=>card.hass=h", state)
+        assert not errors
+
+    page.clock.fast_forward(210000)
+    attrs["updated"] = p["observed"] = "2026-12-16T12:40:12Z"
+    p.update(
+        altitude_ft=1900,
+        speed_kt=140,
+        east_km=-4,
+        north_km=-4,
+        distance_km=5.66,
+        track=110,
+        approach="final",
+    )
+    send()
+    send()
+    assert page.evaluate("card.zoom") == 4
+    assert "Final approach" in panel.inner_text()
+    assert "2 reports" in panel.inner_text()
+    assert panel.locator("circle").count() == 4
+    assert page.locator('.vector circle[data-duration="30000"]').count() == 1
+    assert "Prediction expires in" in panel.inner_text()
+    assert page.evaluate("card.view") == [-4, -4]
+    page.locator("[data-action=auto]").click()
+    assert page.locator("[data-action=auto]").get_attribute("aria-pressed") == "true"
+    page.clock.fast_forward(32000)
+    assert not page.locator(".vector").count()
+    assert "Prediction expired" in panel.inner_text()
+    page.clock.fast_forward(60000)
+    assert "Aging report" in panel.inner_text()
+    attrs["aircraft"].pop(0)
+    attrs["last_seen"] = [p.copy()]
+    attrs["updated"] = "2026-12-16T12:41:44Z"
+    send()
+    assert "Signal lost" in panel.inner_text()
+    assert not page.evaluate("card.follow")
+    assert page.locator(".locked.historical").count() == 1
+    page.reload()
+    page.evaluate(setup, state)
+    assert "Signal lost" in panel.inner_text()
+    assert "2 reports" in panel.inner_text()
+    attrs["aircraft"].append(p)
+    attrs["last_seen"] = []
+    send()
+    assert "Signal lost" in panel.inner_text()  # stale replay
+    page.clock.fast_forward(210000)
+    attrs["updated"] = p["observed"] = "2026-12-16T12:45:14Z"
+    p.update(altitude_ft=3500, speed_kt=200, approach=None, vertical_fpm=600)
+    send()
+    assert "Contact restored" in panel.inner_text()
+    assert "Climbing" in panel.inner_text()
+    assert page.evaluate("card.follow") == p["id"]
+    assert page.locator(".series.alt path").get_attribute("d").count("M") == 1
+    sensor["state"] = "unavailable"
+    send()
+    assert "Signal lost" in panel.inner_text()
+    page.clock.fast_forward(901000)
+    assert not panel.count()
+    assert page.evaluate("sessionStorage.length") == 0
+    assert not errors
+    page.close()
+
+
+def test_follow_identity_and_cancel(browser):
+    page, errors = open_dashboard(browser, 960)
+    state = snapshot()
+    p = state["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"][0]
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',trails:false});
+        card.hass=h;
+    }""",
+        state,
+    )
+    for action in ("stop", "select", "identity", "account"):
+        page.locator(".traffic").first.click()
+        page.locator("[data-action=follow]").click()
+        assert page.locator(".tracker").count()
+        if action == "stop":
+            page.locator(".tracker [data-action=stop-follow]").click()
+        elif action == "select":
+            page.locator(".traffic").nth(1).click()
+        elif action == "identity":
+            p["registration"] = "DIFFERENT"
+            page.evaluate("h=>card.hass=h", state)
+        else:
+            state["user"] = {"id": "another-user"}
+            page.evaluate("h=>card.hass=h", state)
+        assert not page.locator(".tracker").count()
+        assert not page.evaluate("card.follow")
     assert not errors
     page.close()
 

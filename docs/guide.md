@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.12.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.13.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -88,7 +88,7 @@ The expanded panel shows the recognised airline, its home-country flag and logo,
 | **Airborne**, **On ground**, **Overhead** | Filter the map and the traffic list. Counts refer to the configured circles, independent of zoom. |
 | **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the next qualifying approach. Once a calculated ETA passes, **Awaiting update** replaces the expired time until another observation arrives. The selected flight can have a different ETA. |
 | **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. The mouse wheel zooms around the pointer. Drag the map to pan. Tap the multiplier to reset zoom and position and end Follow. |
-| **Follow** | Keep the selected live aircraft in the centre on each radar update. Drag to stop following. If contact is lost, the card stops following automatically. |
+| **Follow** | Keep a live aircraft centred, adjust the zoom automatically and chart its reported altitude and speed. [Recover a lost track](#smart-aircraft-follow). |
 | Layers | Toggle runway overlays, HA home, last seen rows, altitude labels, track lines and predictions. Changes here last for the current view. Use the card editor to save defaults. |
 | Fullscreen | Enlarge the radar. The selected aircraft’s model, available route, position age and basic flight data stay on screen. Tap the same button to exit. Some embedded browsers can only expand within the dashboard. |
 | **All traffic** | Select commercial, private / light, helicopters, approaching, departing, watched, uncertain or last seen. Tap the **Uncertain** count beside the selector to isolate those reports. Search works inside the selection. **Last seen** plots all matching historical positions and turns history back on. |
@@ -105,13 +105,25 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
   <img src="details.png" width="300" alt="Expanded aircraft details and METAR on a phone">
 </p>
 
+### Smart Aircraft Follow
+
+1. Select a live aircraft on the radar or in the list and tap **Follow**. The card clears the search and filters so a change of flight phase won't hide the aircraft.
+2. The radar stays centred on reported positions. **Auto zoom** uses speed, altitude and approach distance. The wheel and zoom buttons switch to manual zoom. Tap **Auto zoom** to resume it.
+3. Read the flight phase and report age below the radar. **Aging report** appears after 90 seconds, which is normal between 210-second polls. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available. These phases are estimates.
+4. The altitude and ground speed graphs use observation times in SAST. They omit uncertain readings and break across missed reports. Hover over a point for its value. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
+5. Tap **Stop**, **Following** or the zoom multiplier to finish. Panning, selecting a different aircraft, filtering or typing a new search also ends Follow. Use **Watch** separately for Home Assistant notifications.
+
+**Signal lost** means the radar no longer has a usable report. The card waits for a newer position with the same aircraft ID and refuses a conflicting registration. The deadline is 15 minutes after the last position, or two polling intervals plus 150 seconds if longer. Signal loss cannot confirm a landing. Tracking is limited to the configured radar and its available reports.
+
+The tab keeps up to 120 reports for one followed aircraft per user and airport sensor. Browser session storage lets a reload resume Follow. If storage is blocked, tracking works in memory. Closing the tab ends collection. No background requests, new credentials or settings are required. Expand **Free radar quota** to check the dashboard and integration versions after an update.
+
 ### Optional radar layers
 
 | Layer | What it shows |
 | --- | --- |
 | **Altitude** | Reported feet below each visible live aircraft label when available. Turn labels on to see other aircraft. |
 | **Track lines** | A short arrow pointing along the last reported ground track. Its length is fixed. |
-| **Predictions** | A dashed one-minute projection from the reported fix at constant speed and track. A hollow dot shows estimated progress. It disappears 60 seconds after the position report, even if the next radar update is further away. |
+| **Predictions** | A dashed projection from the reported fix at constant speed and track. A hollow dot shows estimated progress for up to 60 seconds from observation. Follow shortens this to 30 seconds after a track change over 30° and skips speeds below 10 kt. |
 | **HA home** | A marker and the selected aircraft’s approximate distance and compass direction from the configured HA location, calculated locally in your browser when coordinates are available. |
 
 The aircraft icon remains at its reported fix or connects to it by a fine line in a cluster. Predictions skip ground, uncertain and historical tracks, missing speeds or directions, and older reports. They never change counts, ETAs, alerts or the radar request interval. These estimates are for general interest only.
@@ -121,13 +133,13 @@ The aircraft icon remains at its reported fix or connects to it by a fine line i
 - **Green** shows approaches, **blue** climbing aircraft, **orange** delays, **purple** your watched flights, **yellow** helicopters and **white** other traffic. **Turquoise** highlights the selected live aircraft and **grey** marks historical positions. When categories overlap, watch status takes priority over delays, then helicopter type, then movement. The list icon keeps its category colour when selected.
 - Delays require a unique timetable match and either a reported delay or a difference of at least 15 minutes. Scheduled watches appear on matching aircraft once the timetable has linked them to radar. The card reads your own watch list from Home Assistant on radar updates. No extra calls go to flight providers.
 - Commercial and private / light are hints based on recognised operators, timetable matches and aircraft types. Departing requires a detected departure climb. Approaching includes possible approaches. A marker can belong to more than one category.
-- **Uncertain** covers missing altitude or ambiguous low, slow reports. A numeric zero in ADS-B alone cannot confirm ground status. The tracker checks subsequent reports for movement. Uncertain tracks remain selectable and detectable but cannot trigger overhead alerts or count as airborne, on ground or nearest.
+- **Uncertain** covers missing altitude, ambiguous low and slow reports, and speeds below 10 kt on selected fixed-wing types pending movement evidence. A numeric zero in ADS-B alone cannot confirm ground status. Uncertain tracks remain selectable and detectable but cannot trigger overhead alerts or count as airborne, on ground or nearest.
 - Zoom in to see runway numbers. Dashed lines extend 10 km past each end and do not identify the active runway. The airport diamond gives way to runway detail as you zoom in. Use this display for general interest only. Never use it for navigation.
 - A fine line links a displaced marker to its actual reported position. Panning moves the range rings with the view. The dotted coverage boundary stays at the original radar centre. The map controls never change provider coverage or overhead alerts.
 - **HA home** is off by default. Enabling it displays the home coordinates available to the browser when in view. Anyone viewing the card can see this marker. This is separate from centring the radar on home.
 - North is up. The range badge gives the outer ring’s radius. The three inner rings divide that radius into quarters. Zoom changes the map while the traffic list keeps its configured range.
 - The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. The default setup requests radar and weather readings. Enabling the public Cape Town timetable adds hourly web requests by default.
-- Trails join up to 12 reported positions while the dashboard is open. They clear on reload, lost contact or a long gap. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
+- Ordinary trails join up to 12 reported positions and clear on reload, lost contact or a long gap. Follow keeps a separate trail for the selected aircraft. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
 - Header time is the last radar refresh. Position time belongs to a specific aircraft. Weather time is the airport observation time. Card times use South African Standard Time (UTC+2). Altitude is in feet, speed in knots and distance in kilometres.
 
 ### Track aircraft near home

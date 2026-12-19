@@ -14,7 +14,7 @@ from homeassistant.const import (
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import AIRPORTS, ATTRIBUTIONS, DOMAIN, NAME, links
+from .const import AIRPORTS, ATTRIBUTIONS, DOMAIN, NAME, VERSION, links
 from .feeds import RateLimited
 from .quota import DAILY_LIMIT
 
@@ -128,7 +128,7 @@ class AirportSensor(CoordinatorEntity, SensorEntity):
         attrs.update(airport_icao=self.icao, za_sensor=key)
         if key == "airborne":
             airport = AIRPORTS[self.icao]
-            attrs.update(airport=airport.name, iata=airport.iata)
+            attrs.update(airport=airport.name, iata=airport.iata, integration_version=VERSION)
             attrs["radar_interval_seconds"] = self.coordinator.update_interval.total_seconds()
             if self.quota:
                 attrs.update(radar_requests=self.quota.calls, radar_daily_limit=DAILY_LIMIT)

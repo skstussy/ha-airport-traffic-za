@@ -2,7 +2,7 @@
 import runways from "./runways.js";
 import geography from "./map.js";
 import { displayName, trackKnown } from "./aircraft.js";
-import { esc, neutral } from "./ui.js";
+import { esc, neutral, num } from "./ui.js";
 import { aircraftIcon } from "./tracking.js";
 
 function contrast(hex) {
@@ -169,15 +169,15 @@ function mapLabels(base, occupied) {
 
 // Anchor to the actual fix, never a displaced icon. The hollow dot estimates
 // travel since that report. Both expire after one minute.
-function vector(p, origin, scale, color) {
+function vector(p, origin, scale, color, seconds = 60) {
   const time = Date.parse(p.observed), elapsed = Date.now() - time;
   if (p.ground || p.uncertain || p.historical || !trackKnown(p.track) ||
-      !Number.isFinite(time) || elapsed < 0 || elapsed >= 60000 ||
+      !Number.isFinite(time) || elapsed < 0 || elapsed >= seconds * 1000 ||
       !Number.isFinite(p.speed_kt) || p.speed_kt < 1 || p.speed_kt > 750) return "";
-  const distance = p.speed_kt * 1.852 * scale / 60;
+  const distance = p.speed_kt * 1.852 * scale * seconds / 3600;
   return `<g class="vector" transform="translate(${point(...origin)}) rotate(${p.track})" stroke="${color}" fill="none">
     <path d="M0 0V-${distance}" stroke-dasharray="4 4" stroke-width="1.6"/>
-    <circle data-start="${time}" data-length="${distance}" cy="${-distance*elapsed/60000}" r="4" stroke-width="2"/>
+    <circle data-start="${time}" data-duration="${seconds*1000}" data-length="${distance}" cy="${-distance*elapsed/(seconds*1000)}" r="4" stroke-width="2"/>
   </g>`;
 }
 
@@ -241,7 +241,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
       const active = p.id === selected;
       const [kind, , plane] = aircraftIcon(p.aircraft_type);
       const color = p.historical ? colours.history : active ? colours.selected : p.colour;
-      if (vectors) tails.push(vector(p, origin, scale, color));
+      if (vectors) tails.push(vector(p, origin, scale, color, active ? options.projection : 60));
       const oriented = trackKnown(p.track);
       if (headings && oriented && !p.ground && !p.historical && !p.uncertain)
         tails.push(`<path class="heading" transform="translate(${point(...origin)}) rotate(${p.track})"
@@ -249,6 +249,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
       const name = esc(displayName(p));
       const trail = trails.get(p.id) || [];
       for (let j = 1; j < trail.length; j++) {
+        if (trail[j][2] || trail[j][3] || trail[j-1][3]) continue;
         const [a, b] = trail[j - 1],
           [c, d] = trail[j];
         tails.push(
@@ -259,7 +260,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
       if (active || (labelsOn && labels < 14)) {
         const text = String(displayName(p)).slice(0, 10);
         const altitude = altitudes && !p.historical && !p.ground && Number.isFinite(p.altitude_ft)
-          ? Math.round(p.altitude_ft) + " ft" : "";
+          ? num(p.altitude_ft, " ft") : "";
         const width = Math.max(text.length * 9.2, altitude.length * 8) + 15;
         const h = altitude ? 39 : 24;
         const side = x < 350 ? 1 : -1;

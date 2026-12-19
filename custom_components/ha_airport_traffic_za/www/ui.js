@@ -89,7 +89,7 @@ function profile(p, home, places) {
   const kind = aircraftIcon(p.aircraft_type)[0];
   const name = modelName(p.aircraft_type);
   const route = p.origin && p.destination ? `<div class="profile-route">
-    ${endpoint(p.origin, places)} → ${endpoint(p.destination, places)}</div>` : "";
+    ${endpoint(p.origin, places)} → ${endpoint(p.destination, places)}<small>${p.matchedRoute ? "Timetable match" : "Provider route"}</small></div>` : "";
   const bearing = fromHome(p, home);
   const metrics = [
     ["Registration", esc(p.registration)],
@@ -106,7 +106,7 @@ function profile(p, home, places) {
   return `<div class="extra">
     <div class="profile"><b>${esc(name || p.aircraft_type || "Unknown type")}</b>
       <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
-      ${p.airline ? `<div class="operator">${carrier}${esc(p.airline)} ${esc(p.booking_code || p.flight_number || "")}</div>` : ""}
+      ${p.airline ? `<div class="operator">${carrier}${esc(p.airline)} ${esc(p.booking_code || p.flight_number || "")}</div><small>Airline inferred from callsign · Aircraft type from radar</small>` : ""}
       ${route}
     </div>
     ${metrics.map(([name, value]) => `<div><small>${name}</small><b>${value}</b></div>`).join("")}
@@ -282,7 +282,7 @@ export function timetable(board, tab, planes, expanded) {
       day: "numeric",
       month: "short",
     });
-  const labels = { approaching: "ETA", landed: "Landed", departed: "Departed" };
+  const labels = { approaching: "Runway ETA", landed: "Landed", departed: "Departed" };
   return (
     '<small class="timing-note">Radar estimates use runway times. Gate times may vary.</small>' +
     rows

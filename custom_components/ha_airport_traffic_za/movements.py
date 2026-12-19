@@ -177,13 +177,21 @@ class MovementTracker:
             when = datetime.fromisoformat(p["observed"])
             east, north = offset(p["latitude"], p["longitude"], self.centre)
             distance = math.hypot(east, north)
+            p["airport_distance_km"] = round(distance, 2)
             ident = p["id"]
             # Numeric zero is not a ground flag. Low, slow reports need
             # corroboration, including at a high field or a user-centred radar.
             alt, speed = p["altitude_ft"], p["speed_kt"]
             fresh = now - when <= timedelta(seconds=90)
+            # A near-stationary fixed-wing report can also occur high above
+            # the field. Require position evidence before using it for alerts.
+            kind = (p.get("aircraft_type") or "").upper()
+            fixed_wing = kind.startswith(
+                ("PA", "P28", "C1", "C2", "SR2", "PC12", "A3", "B7", "E1", "E2")
+            )
             if not p["ground"] and (
                 alt is None
+                or (fixed_wing and speed is not None and speed < 10)
                 or (
                     (speed or 0) < 25
                     and (alt <= 150 or (distance <= 5 and alt <= self.elevation + 150))
