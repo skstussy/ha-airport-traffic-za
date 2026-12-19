@@ -3,6 +3,11 @@
 from typing import NamedTuple
 
 DOMAIN = "ha_airport_traffic_za"
+VERSION = "0.10.1"
+# Relative imports ignore a query string on their parent module. Put the whole
+# module graph and its assets under a new path on every upgrade.
+CARD_PATH = f"/{DOMAIN}/{VERSION}"
+USER_AGENT = f"HA-Airport-Traffic-ZA/{VERSION} (+https://github.com/skstussy/ha-airport-traffic-za)"
 NAME = "HA Airport Traffic ZA"
 DEFAULT_AIRPORT = "FACT"
 FREE_RADAR_SECONDS = 210  # About 412 scheduled calls/day out of 500 per public IP.

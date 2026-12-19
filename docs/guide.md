@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.10.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.10.1** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -326,7 +326,8 @@ En route means the provider reported takeoff but has yet to report landing. Grou
 | Flight triggers missing | Check that **HA Airport Traffic ZA** is at least 0.5.0, restart Home Assistant, then select the airport device under **Add trigger → Device**. |
 | Airport missing from settings | Wait for Home Assistant to finish loading. Check **Devices & services** for the airport and confirm that its **Airborne** sensor is enabled. If you renamed the sensor, choose the airport again and save. |
 | Editor missing after an update | Restart Home Assistant and reload the dashboard with a hard refresh, or fully reopen the companion app. Check that Marketplace or HACS shows version 0.4.1 or newer. |
-| Card missing | Refresh your browser after restart. Confirm that the integration loaded and search for **Airport Traffic ZA** in **Add card**. The bundled module is served at `/ha_airport_traffic_za/airport-traffic-za.js`. |
+| Configuration error after upgrading to 0.10.0 | Install 0.10.1 or later, restart Home Assistant and reload the dashboard. Every card module now uses a versioned URL. There is no need to recreate the card or clear browser data. |
+| Card missing | Refresh your browser after restart. Confirm that the integration loaded and search for **Airport Traffic ZA** in **Add card**. The integration registers its own module under `/ha_airport_traffic_za/<version>/`. |
 | Map or icon looks outdated | Restart Home Assistant after the upgrade. Hard-refresh the browser or reopen the companion app. Check that the latest `www` files installed together. |
 | No aircraft after filtering | Tap **Traffic** to clear the filter, then tap the zoom multiplier to reset the view. |
 | No arrivals or departures | Confirm that the movement sensors are enabled. Allow time for a qualifying track. The ground receiver may miss a landing. |

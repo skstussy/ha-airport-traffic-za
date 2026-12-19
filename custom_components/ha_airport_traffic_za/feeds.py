@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
-from .const import AIRPORTS, links
+from .const import AIRPORTS, USER_AGENT, links
 
 if TYPE_CHECKING:
     from .movements import MovementTracker
@@ -57,7 +57,7 @@ async def fetch(session: ClientSession, url: str, headers: dict | None = None, *
             params=params,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "HA-Airport-Traffic-ZA/0.10.0 (+https://github.com/skstussy/ha-airport-traffic-za)",
+                "User-Agent": USER_AGENT,
                 **(headers or {}),
             },
             timeout=ClientTimeout(total=15),

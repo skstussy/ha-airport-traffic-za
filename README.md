@@ -20,6 +20,10 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## Upgrade fix in 0.10.1
+
+If the dashboard shows **Configuration error** after updating, install 0.10.1, restart Home Assistant and reload the dashboard. The card now loads all scripts and assets from the same versioned folder, so a cached copy of an older module cannot block startup. Your existing card settings and radar allowance stay the same.
+
 ## What’s new in 0.10.0
 
 **Find a flight and keep its last position in view.** Search the current board and radar by callsign, flight number, registration, aircraft type, airline or route. Try `SA327`, `SAA327` or `helicopter`. The card uses the data already in Home Assistant. No extra requests, keys or setup are needed.

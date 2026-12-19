@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import ClientError, ClientTimeout
 
+from .const import USER_AGENT
 from .feeds import FeedError, timestamp
 from .flight_events import flight_code
 
@@ -125,9 +126,7 @@ async def _read_html(session, page, params):
         async with session.get(
             f"https://{CPT}/{page}.php",
             params=params,
-            headers={
-                "User-Agent": "HA-Airport-Traffic-ZA/0.10.0 (+https://github.com/skstussy/ha-airport-traffic-za)"
-            },
+            headers={"User-Agent": USER_AGENT},
             allow_redirects=False,
             timeout=ClientTimeout(total=10),
         ) as response:

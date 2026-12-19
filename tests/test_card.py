@@ -1,10 +1,13 @@
 """Render the actual card against a small synthetic Home Assistant state."""
 
+import json
 import math
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import sync_playwright
+
+from custom_components.ha_airport_traffic_za.const import CARD_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / "custom_components/ha_airport_traffic_za/www"
@@ -140,15 +143,23 @@ def browser():
         chrome.close()
 
 
-def open_dashboard(browser, width):
+def open_dashboard(browser, width, *, requests=None):
     page = browser.new_page(viewport={"width": width, "height": 1100}, device_scale_factor=1.5)
     errors = []
     page.set_default_timeout(5000)
     page.on("pageerror", lambda exc: errors.append(str(exc)))
 
     def serve(route):
+        if requests is not None:
+            requests.add(route.request.url)
         if not route.request.url.startswith("http://test.local/"):
             errors.append("Unexpected network request")
+            route.abort()
+            return
+        if route.request.url != "http://test.local/" and not route.request.url.startswith(
+            f"http://test.local{CARD_PATH}/"
+        ):
+            errors.append("Unversioned card dependency: " + route.request.url)
             route.abort()
             return
         name = route.request.url.split("/")[-1]
@@ -178,7 +189,9 @@ def open_dashboard(browser, width):
                 body="""<!doctype html><meta charset="utf-8">
             <style>body{margin:0;background:#071522}</style>
             <airport-traffic-za></airport-traffic-za>
-            <script type="module" src="/airport-traffic-za.js"></script>""",
+            <script type="module" src="CARD_PATH/airport-traffic-za.js"></script>""".replace(
+                    "CARD_PATH", CARD_PATH
+                ),
             )
 
     page.route("**/*", serve)
@@ -186,6 +199,23 @@ def open_dashboard(browser, width):
     page.clock.install(time=1797424602)  # 12:36:42 UTC, 42 s after snapshot()
     page.goto("http://test.local/")
     return page, errors
+
+
+def test_upgrade_uses_versioned_modules(browser):
+    """Existing browser caches may still hold ui.js without lastPosition."""
+    manifest = json.loads((WWW.parent / "manifest.json").read_text(encoding="utf-8"))
+    assert CARD_PATH == f"/{manifest['domain']}/{manifest['version']}"
+    resources = set()
+    page, errors = open_dashboard(browser, 960, requests=resources)
+    for reload_page in (False, True):
+        if reload_page:
+            resources.clear()
+            page.reload()
+        assert page.evaluate("!!customElements.get('airport-traffic-za')")
+        for module in ("ui", "scope", "tracking", "map", "styles", "alerts", "editor"):
+            assert f"http://test.local{CARD_PATH}/{module}.js" in resources
+    assert not errors
+    page.close()
 
 
 @pytest.mark.parametrize("width", [300, 360, 420, 600, 768, 960, 1280])

@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .const import AIRPORTS, DOMAIN, free_interval
+from .const import AIRPORTS, CARD_PATH, DOMAIN, free_interval
 from .feeds import FeedError, RateLimited, operations, radar, weather
 from .movements import MovementTracker
 from .quota import RadarQuota
@@ -34,10 +34,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     store = Store(hass, 1, f"{DOMAIN}.quota")
     hass.data[DOMAIN] = RadarQuota(store, await store.async_load() or {})
     await setup(hass)
-    url = f"/{DOMAIN}"
     path = Path(__file__).parent / "www"
-    await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
-    add_extra_js_url(hass, f"{url}/airport-traffic-za.js?v=0.10.0")
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_PATH, str(path), False)])
+    add_extra_js_url(hass, f"{CARD_PATH}/airport-traffic-za.js")
     return True
 
 
