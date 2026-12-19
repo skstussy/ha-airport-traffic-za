@@ -57,3 +57,44 @@ export function searchFlights(query, board, planes) {
   const matches = new Set([...routes, ...planes].filter((r) => r.id && fields(r)).map((r) => r.id));
   return (r) => matches.has(r.id) || fields(r);
 }
+
+export const palette = {
+  approach: ["Approach", "#78ed9e"],
+  climb: ["Climbing", "#70b7ff"],
+  delayed: ["Delayed", "#ffab59"],
+  watched: ["Watched", "#cd9cff"],
+  helicopter: ["Helicopter", "#ffe365"],
+  other: ["Other", "#e4f6ff"],
+  history: ["Last seen", "#a4b8cf"],
+  selected: ["Selected", "#64ffe1"],
+};
+
+export const categories = {
+  all: "All traffic", commercial: "Commercial", light: "Private / light",
+  helicopter: "Helicopters", approach: "Approaching", departing: "Departing",
+  watched: "Watched", history: "Last seen",
+};
+
+// Use only an exact, unique timetable match for service-specific indicators.
+export function classify(planes, timing, watches, colours) {
+  const services = ["arrivals", "departures"].flatMap((direction) =>
+    (timing?.[direction] || []).map((r) => ({ ...r, key: `${direction}|${r.flight}|${r.scheduled}` })));
+  return planes.map((p) => {
+    const matches = services.filter((r) => r.id && r.id === p.id && r.callsign === p.callsign && !r.cancelled);
+    const row = matches.length === 1 ? matches[0] : null;
+    const kind = aircraftIcon(p.aircraft_type)[0];
+    const helicopter = kind === "Helicopter";
+    const light = ["Light aircraft", "Business jet"].includes(kind);
+    const commercial = !!(p.airline || row || ["Wide-body", "Freighter"].includes(kind) ||
+      /^(A(31[89]|32[01]|2[01]N|19N|22[013])|B73.|B3[789]M|E(1[79].|2[09].)|AT[47].|DH8.|CRJ.)$/i.test(p.aircraft_type));
+    const watched = watches.has(`traffic|${p.id}|${p.callsign}`) || !!(row && watches.has(row.key));
+    const delayed = row?.delay_min >= 15 || /^delayed\b/i.test(row?.reported_status || "");
+    const air = !p.ground && !p.uncertain && p.altitude_ft != null;
+    const approach = air && !!p.approach;
+    const departing = air && p.movement === "Climbing";
+    const colour = watched ? "watched" : delayed ? "delayed" : helicopter ? "helicopter"
+      : approach ? "approach" : departing || (air && p.vertical_fpm > 125) ? "climb" : "other";
+    return { ...p, tags: { commercial, light, helicopter, approach, departing, watched },
+      colour: colours[colour], colourLabel: palette[colour][0] };
+  });
+}

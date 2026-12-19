@@ -145,6 +145,8 @@ export function openWatches(card, key) {
         ...fields,
       });
       if (!dialog.isConnected) return;
+      card.watchToken = null;
+      card.watches = new Set(data.watches.map((w) => w.key));
       if (action === "list" && key) showForm(data);
       else
         showList(

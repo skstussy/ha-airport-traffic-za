@@ -2,7 +2,7 @@
 
 import re
 
-from .feeds import Record
+from .feeds import Record, is_airborne
 
 # ICAO callsign prefix -> (IATA booking code, display name). No network lookup.
 AIRLINES = {
@@ -100,11 +100,7 @@ def observations(data: Record):
     traffic = data["traffic"]
     for plane in traffic["aircraft"]:
         yield "detected", plane
-        if (
-            not plane["ground"]
-            and plane["altitude_ft"] is not None
-            and plane["distance_km"] <= traffic["overhead_km"]
-        ):
+        if is_airborne(plane) and plane["distance_km"] <= traffic["overhead_km"]:
             yield "overhead", plane
     board = data["movements"]
     for row in board["arrivals"] + board["departures"]:

@@ -108,6 +108,13 @@ def offset(lat, lon, centre):
     )
 
 
+def is_airborne(plane: Record) -> bool:
+    """Use one definition for sensors, events and personal watches."""
+    return (
+        not plane["ground"] and not plane.get("uncertain") and plane.get("altitude_ft") is not None
+    )
+
+
 def aircraft(rows: list, centre, radius: int, fr24: bool, now: datetime) -> list[Record]:
     """Filter a bounding box to a circle and discard stale/invalid positions."""
     found = {}
@@ -201,7 +208,7 @@ async def radar(
     all_planes = aircraft(rows, centre, coverage, bool(token), snapshot)
     movements = tracker.update(all_planes, now, interval) if tracker else {}
     planes = [p for p in all_planes if p["distance_km"] <= radius]
-    flying = [p for p in planes if not p["ground"] and p["altitude_ft"] is not None]
+    flying = [p for p in planes if is_airborne(p)]
     return {
         **movements,
         "airborne": len(flying),

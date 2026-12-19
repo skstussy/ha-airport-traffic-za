@@ -153,6 +153,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         @callback
         def compare():
             if not schedule.last_update_success or not schedule.data:
+                tracker.scheduled_arrivals = []
                 if timing.last_update_success:
                     timing.async_set_update_error(UpdateFailed("Timetable unavailable"))
                 return
@@ -161,6 +162,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if radar_feed.last_update_success
                 else {}
             )
+            tracker.scheduled_arrivals = schedule.data["arrivals"]
             data = comparisons(schedule.data, movements, datetime.now(UTC), AIRPORTS[icao].iata)
             initial = timing.data is None
             timing.async_set_updated_data(data)

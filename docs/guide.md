@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.10.1** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
+**Version 0.11.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -44,7 +44,8 @@ Open **Edit dashboard** and tap the pencil on an Airport Traffic ZA card. Change
 | Opening tab | Start on **Traffic**, **Arrivals** or **Departures**. |
 | Starting zoom | Choose 1×, 2×, 4× or 8×. The monitored area stays the same. |
 | Layout | **Automatic** puts the list beside the radar when space allows. **Radar above flight list** always stacks them. |
-| Radar | Toggle aircraft labels, flight trails, shaded terrain and range rings independently. The selected aircraft keeps its label. |
+| Radar | Toggle aircraft labels, flight trails, shaded terrain and range rings independently. Choose whether to display runways, extended centrelines, the HA home marker and last seen positions. |
+| Aircraft colours | Expand the section to choose eight colours. Reset display settings restores the original palette. |
 | Card sections | Show or hide traffic counts, airport weather and airport links. Turn on **Open flight details** to start with the flight strip expanded. |
 | Reset display settings | Restore the default view and clear the custom title. The airport, dashboard layout and visibility rules are preserved. |
 
@@ -56,7 +57,7 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | --- | --- |
 | Open Configure | Both metered provider switches are off for a free installation. |
 | Look at the header | The airport name and codes match your choice. The time beside **RADAR** advances after a successful refresh, normally every 3½ minutes for one free airport. |
-| Tap **On ground** | The map and list show only ground reports. Tap the same counter or the filter name on the map to clear it. An empty filtered list is normal. |
+| Tap **On ground** | The map and list show only ground reports. Tap the same counter or the filter name beside the traffic selector to clear it. An empty filtered list is normal. |
 | Tap a plane or traffic row | The aircraft highlights in mint and the strip beneath the map shows its callsign. Tap the strip to expand its details. |
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
@@ -80,7 +81,11 @@ The radar uses distinct icons for recognised helicopter, light aircraft, busines
 | --- | --- |
 | **Airborne**, **On ground**, **Overhead** | Filter the map and the traffic list. Counts refer to the configured circles, independent of zoom. |
 | **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the earliest qualifying approach. The selected flight can have a different ETA. |
-| **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. Tap the multiplier to reset. |
+| **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. The mouse wheel zooms around the pointer. Drag the map to pan. Tap the multiplier to reset zoom and position and end Follow. |
+| **Follow** | Keep the selected live aircraft in the centre on each radar update. Drag to stop following. If contact is lost, the card stops following automatically. |
+| Layers | Show or hide runways, 10 km centreline extensions, HA home and last seen rows. Changes here last for the current view. Use the card editor to save defaults. |
+| Fullscreen | Enlarge the radar. Tap the same button to exit. Some embedded browsers can only expand within the dashboard. |
+| **All traffic** | Select commercial, private / light, helicopters, approaching, departing, watched or last seen. Search works inside the selection. **Last seen** plots all matching historical positions and turns history back on. |
 | Tag symbol | Hide or show callsigns. The selected aircraft keeps priority when labels overlap. |
 | Corner brackets | Put the radar above the flight list. Tap again to restore the default layout. |
 | Flight strip | Show registration, track in degrees, vertical speed, distance, movement and position time. A dash means a field was missing. |
@@ -96,7 +101,13 @@ On narrow cards the list sits below the radar. For a tablet or desktop, allow mo
 
 ### Reading the radar
 
-- **White** indicates an aircraft position, **amber** indicates a ground report and **mint** highlights the selection. The small central diamond marks the airport when it is in view. A marker can have an unknown altitude and be excluded from airborne and overhead counts.
+- **Green** shows approaches, **blue** climbing aircraft, **orange** delays, **purple** your watched flights, **yellow** helicopters and **white** other traffic. **Turquoise** highlights the selected live aircraft and **grey** marks historical positions. When categories overlap, watch status takes priority over delays, then helicopter type, then movement. The list icon keeps its category colour when selected.
+- Delays require a unique timetable match and either a reported delay or a difference of at least 15 minutes. Scheduled watches appear on matching aircraft once the timetable has linked them to radar. The card reads your own watch list from Home Assistant on radar updates. No extra calls go to flight providers.
+- Commercial and private / light are hints based on recognised operators, timetable matches and aircraft types. Departing requires a detected departure climb. Approaching includes possible approaches. A marker can belong to more than one category.
+- **Uncertain** covers missing altitude or ambiguous low, slow reports. A numeric zero in ADS-B alone cannot confirm ground status. The tracker checks subsequent reports for movement. Uncertain tracks remain selectable and detectable but cannot trigger overhead alerts or count as airborne, on ground or nearest.
+- Zoom in to see runway numbers. Dashed lines extend 10 km past each end and do not identify the active runway. The airport diamond gives way to runway detail as you zoom in. Use this display for general interest only. Never use it for navigation.
+- A fine line links a displaced marker to its actual reported position. Panning moves the range rings with the view. The dotted coverage boundary stays at the original radar centre. The map controls never change provider coverage or overhead alerts.
+- **HA home** is off by default. Enabling it displays the home coordinates available to the browser when in view. Anyone viewing the card can see this marker. This is separate from centring the radar on home.
 - North is up. The range badge gives the outer ring’s radius. The three inner rings divide that radius into quarters. Zoom changes the map while the traffic list keeps its configured range.
 - The shaded relief covers a 128 km square around each airport. A wide or offset view may switch to the vector map. All layers are bundled locally. The default setup requests radar and weather readings. Enabling the public Cape Town timetable adds hourly web requests by default.
 - Trails join up to 12 reported positions while the dashboard is open. They clear on reload, lost contact or a long gap. The card shows up to 100 aircraft. Use the list to find a plane in a crowded group.
@@ -294,7 +305,7 @@ For an alert near your house, [enable home centring](#track-aircraft-near-home) 
 
 The **Arrivals** and **Departures** tabs work as soon as the first radar report arrives. The default adsb.lol request covers both your chosen map radius and the area within 40 km of the airport. Changing the map centre to home leaves the airport as the reference for the board. A flight outside your map can still appear on the board. Brief movements may fall between polls. A landing requires a fresh ground report after an approach. The tracker allows one effective polling interval plus 90 seconds, with a minimum window of three minutes and a maximum of 20 minutes. Slower polling can still miss landings.
 
-The card labels a descending inbound track **Possible approach** when it is unusually low for its distance. These tracks stay in Traffic and do not qualify for arrival or approach alerts. **Likely approach** and **Final approach** generate calculated ETAs. Final requires a close, aligned track near the airport. These labels are estimates. Timetable delay calculations compare the same whole minutes shown on the card.
+A brief level segment after a measured descent can still show **Possible approach**. A unique nearby timetable arrival can also support that label when a descending track is closing on the field before turning onto the runway heading. These hints alone cannot trigger an approach alert or generate an ETA. The card also labels a descending inbound track **Possible approach** when it is unusually low for its distance. These tracks stay in Traffic and do not qualify for arrival or approach alerts. **Likely approach** and **Final approach** generate calculated ETAs. Final requires a close, aligned track near the airport. These labels are estimates. Timetable delay calculations compare the same whole minutes shown on the card.
 
 | Label | How to read it |
 | --- | --- |

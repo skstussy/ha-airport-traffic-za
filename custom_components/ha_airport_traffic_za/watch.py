@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 
 from .const import AIRPORTS
-from .feeds import timestamp
+from .feeds import is_airborne, timestamp
 from .timetable import DIRECTIONS, SAST
 
 EVENTS = ("delay", "reported", "approaching", "landed", "departed", "overhead")
@@ -34,11 +34,7 @@ def selection(key, radar, timing, now):
                 "expires": (scheduled + timedelta(hours=3)).isoformat(),
             }
     for p in radar.get("traffic", {}).get("aircraft", []):
-        if (
-            not p["ground"]
-            and p.get("altitude_ft") is not None
-            and key == f"traffic|{p['id']}|{p['callsign']}"
-        ):
+        if is_airborne(p) and key == f"traffic|{p['id']}|{p['callsign']}":
             return {
                 "key": key,
                 "flight": p["callsign"],
@@ -76,8 +72,7 @@ def evaluate(watch, radar, timing, now):
         for plane in traffic.get("aircraft", []):
             if (
                 same(plane, "callsign")
-                and not plane["ground"]
-                and plane.get("altitude_ft") is not None
+                and is_airborne(plane)
                 and plane["distance_km"] <= traffic["overhead_km"]
             ):
                 events["overhead"] = "Inside your overhead radius."

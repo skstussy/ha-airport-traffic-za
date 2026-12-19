@@ -169,6 +169,8 @@ def open_dashboard(browser, width, *, requests=None):
             "map.js",
             "ui.js",
             "scope.js",
+            "runways.js",
+            "navigation.js",
             "tracking.js",
             "styles.js",
             "editor.js",
@@ -212,7 +214,17 @@ def test_upgrade_uses_versioned_modules(browser):
             resources.clear()
             page.reload()
         assert page.evaluate("!!customElements.get('airport-traffic-za')")
-        for module in ("ui", "scope", "tracking", "map", "styles", "alerts", "editor"):
+        for module in (
+            "ui",
+            "scope",
+            "runways",
+            "navigation",
+            "tracking",
+            "map",
+            "styles",
+            "alerts",
+            "editor",
+        ):
             assert f"http://test.local{CARD_PATH}/{module}.js" in resources
     assert not errors
     page.close()
@@ -639,6 +651,16 @@ def test_tracking(browser, width):
 def test_local_assets():
     from custom_components.ha_airport_traffic_za.const import AIRPORTS
 
+    runways = json.loads((WWW / "runways.js").read_text().split("export default ")[1].strip(";\n"))
+    assert set(runways) == set(AIRPORTS)
+    for code, ends in runways.items():
+        apt = AIRPORTS[code]
+        assert ends
+        for a, x, y, b, u, v, width in ends:
+            assert a and b and a != b and width > 0
+            assert 0.004 < math.hypot(x - u, y - v) < 0.06
+            for lon, lat in ((x, y), (u, v)):
+                assert math.hypot(lon - apt.lon, lat - apt.lat) < 0.06
     terrain = WWW / "terrain"
     assert {p.stem for p in terrain.glob("*.webp")} == set(AIRPORTS)
     for airport in AIRPORTS:
@@ -731,7 +753,16 @@ def test_visual_editor(browser, width):
     assert page.locator(".target text").count() == 1
     assert page.locator(".extra").count() == 1
     assert page.evaluate("card.trails.size") == 0
-    assert page.evaluate("card.base.includes('stroke-dasharray')") is False
+    assert page.locator(".rings circle").count() == 0
+    assert page.locator(".extension").count() == 2
+    editor.locator("[name=extensions]").click()
+    assert page.locator(".extension").count() == 0
+    assert page.locator(".runway").count() == 2
+    editor.locator("summary").click()
+    editor.locator("[name=colour_selected]").evaluate("""el=>{
+        el.value='#d692ff';el.dispatchEvent(new Event('change',{bubbles:true}))
+    }""")
+    assert page.locator(".locked .jet").get_attribute("fill") == "#d692ff"
     page.evaluate("""()=>{
         window.saved=JSON.parse(JSON.stringify(changed.at(-1)));
         editor.remove();
@@ -742,6 +773,7 @@ def test_visual_editor(browser, width):
         card.setConfig(saved);
     }""")
     assert editor.locator("[name=zoom]").input_value() == "2"
+    assert editor.locator("[name=colour_selected]").input_value() == "#d692ff"
     assert not editor.locator("[name=weather]").is_checked()
     assert page.locator(".weather").count() == 0
     editor.get_by_text("Reset display settings").click()
@@ -804,6 +836,133 @@ def test_editor_radar_outage(browser):
         assert page.locator(".target").count() == (0 if hass is offline else 7)
         assert "21" in page.locator(".weather").inner_text()
         assert page.evaluate("changes") == 0
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1100])
+def test_navigation(browser, width):
+    page, errors = open_dashboard(browser, width)
+    state = snapshot()
+    state["config"] = {"latitude": -33.99, "longitude": 18.64}
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne'});
+        card.hass=h;
+    }""",
+        state,
+    )
+    assert page.locator(".rings circle").count() == 4
+    assert not page.locator(".home").count()
+    layers = page.locator("[data-action=layers]")
+    layers.click()
+    page.locator("[data-layer=home]").check()
+    assert page.locator(".home").count() == 1
+    page.locator("[data-layer=runways]").uncheck()
+    assert not page.locator(".runway,.extension").count()
+    assert page.locator(".rings circle").count() == 4
+    page.locator("[data-layer=runways]").check()
+    layers.click()
+    box = page.locator(".map").bounding_box()
+    x, y = box["x"] + box["width"] * 0.28, box["y"] + box["height"] * 0.59
+    page.mouse.move(x, y)
+    page.locator(".map").dispatch_event("wheel", dict(deltaY=-100, clientX=x, clientY=y))
+    assert page.evaluate("card.zoom") == 2
+    assert page.evaluate("card.view[0]") < 0
+    page.get_by_label("Reset zoom").click()
+    assert page.evaluate("card.view") == [0, 0]
+    page.get_by_label("Zoom in").click()
+    page.get_by_label("Zoom in").click()
+    assert sorted(page.locator(".runway-ends text").all_text_contents()) == ["01", "16", "19", "34"]
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 14, steps=4)
+    page.mouse.up()
+    assert page.evaluate("card.view[0]<0 && card.view[1]>0")
+    page.locator("[data-action=follow]").click()
+    assert page.locator(".locked").get_attribute("transform") == "translate(300.00,250.00)"
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    attrs["aircraft"][0]["east_km"] = 4
+    page.evaluate("h=>card.hass=h", state)
+    assert page.evaluate("card.view") == [4, -8]
+    assert page.locator(".locked").get_attribute("transform") == "translate(300.00,250.00)"
+    attrs["last_seen"] = [attrs["aircraft"].pop(0)]
+    page.evaluate("h=>card.hass=h", state)
+    assert not page.evaluate("card.follow")
+    page.get_by_label("Fullscreen radar").click()
+    page.get_by_label("Exit fullscreen").wait_for()
+    assert not page.locator("aside").is_visible()
+    assert page.locator(".scope").bounding_box()["height"] >= 1098
+    page.get_by_label("Exit fullscreen").click()
+    page.locator("aside").wait_for()
+    assert not errors
+    page.close()
+
+
+def test_categories(browser):
+    page, errors = open_dashboard(browser, 960)
+    state = snapshot()
+    attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
+    p = attrs["aircraft"]
+    p[1].update(aircraft_type="R44", east_km=-9, north_km=-8)
+    p[2].update(aircraft_type="C172", uncertain=True, movement="Uncertain")
+    attrs["last_seen"] = [dict(p[0], id="old", callsign="OLD")]
+    state["states"]["sensor.cpt_matched_flights"] = dict(
+        entity_id="sensor.cpt_matched_flights",
+        state="1",
+        attributes=dict(
+            airport_icao="FACT",
+            za_sensor="matched_flights",
+            arrivals=[
+                dict(
+                    id=p[5]["id"],
+                    callsign=p[5]["callsign"],
+                    flight="FA612",
+                    scheduled="t",
+                    delay_min=21,
+                )
+            ],
+            departures=[],
+        ),
+    )
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector('airport-traffic-za');
+        card.setConfig({entity:'sensor.cpt_airborne',colour_helicopter:'#ffff00',colour_selected:'bad'});
+        h.callWS=async()=>({watches:[{key:"traffic|ZS-YAE|LNK845"}]});
+        card.hass=h;
+    }""",
+        state,
+    )
+    assert page.locator(".leaders path").count() >= 1
+    for key, colour in [
+        ("ZS-FGB", "#ffff00"),
+        ("ZS-YAE", "#cd9cff"),
+        ("ZS-ZWA", "#ffab59"),
+        ("ZS-SZF", "#64ffe1"),
+    ]:
+        assert page.locator(f".target[data-id='{key}'] .jet").get_attribute("fill") == colour
+    select = page.locator(".category")
+    for key, count in [
+        ("commercial", 5),
+        ("light", 1),
+        ("helicopter", 1),
+        ("approach", 2),
+        ("departing", 1),
+        ("watched", 1),
+        ("history", 1),
+    ]:
+        select.select_option(key)
+        assert page.locator(".target").count() == count, key
+        if key == "light":
+            assert "Uncertain" in page.locator(".list").inner_text()
+            assert not page.locator(".chart .watch").count()
+    assert page.locator(".historical .jet").get_attribute("fill") == "#a4b8cf"
+    page.locator("[data-action=layers]").click()
+    page.locator("[data-layer=history]").uncheck()
+    assert select.input_value() == "all"
+    assert not page.locator(".history").count()
     assert not errors
     page.close()
 

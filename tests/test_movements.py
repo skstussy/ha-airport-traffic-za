@@ -185,3 +185,81 @@ async def test_stale_feed_not_reused():
     ):
         with pytest.raises(FeedError, match="out of date"):
             await radar(None, "FACT", (-33.97403, 18.60433), 40, 5, None, MovementTracker("FACT"))
+
+
+async def test_uncertain_report_does_not_fire_overhead_or_become_ground():
+    from custom_components.ha_airport_traffic_za.flight_events import observations
+    from custom_components.ha_airport_traffic_za.watch import evaluate, selection
+
+    tracker = MovementTracker("FACT")
+    slow = dict(GROUND, flight="ZSRGM", alt_baro=0, gs=1)
+
+    async def read(row):
+        with patch(
+            "custom_components.ha_airport_traffic_za.feeds.fetch", return_value={"ac": [row]}
+        ):
+            return await radar(None, "FACT", tracker.centre, 40, 5, None, tracker)
+
+    result = await read(slow)
+    p = result["traffic"]["aircraft"][0]
+    assert p["uncertain"] and p["movement"] == "Uncertain"
+    assert result["nearest"] is None
+    assert result["airborne"] == result["on_ground"] == result["overhead"] == 0
+    assert [name for name, _ in observations(result)] == ["detected"]
+    key = f"traffic|{p['id']}|ZSRGM"
+    with pytest.raises(ValueError):
+        selection(key, result, {}, T)
+    confirmed = await read(dict(slow, alt_baro=650, gs=77))
+    assert confirmed["airborne"] == confirmed["overhead"] == 1
+    assert confirmed["on_ground"] == confirmed["recent_landings"] == 0
+    watch = selection(key, confirmed, {}, T)
+    watch.update(events=["overhead"], sent=[], created=T.isoformat())
+    assert not evaluate(watch, result, {}, T)[0]
+    assert "overhead" in evaluate(watch, confirmed, {}, T)[0]
+
+
+def test_low_slow_track_needs_corroboration():
+    tracker = MovementTracker("FACT")
+
+    def sample(sec, lat):
+        now = T + timedelta(seconds=sec)
+        planes = aircraft(
+            [dict(GROUND, lat=lat, alt_baro=120, gs=None)], tracker.centre, 40, False, now
+        )
+        tracker.update(planes, now)
+        return planes[0]
+
+    assert sample(0, -33.97)["uncertain"]
+    assert sample(60, -33.9701)["uncertain"]
+    assert not sample(120, -33.95).get("uncertain")
+    assert sample(600, -33.93)["uncertain"]
+
+
+def test_level_segment_after_descent_is_only_possible():
+    tracker = MovementTracker("FACT")
+    replay(tracker, 0, dict(APPROACH, alt_baro=2450, lat=-33.86))
+    when = T + timedelta(seconds=60)
+    planes = aircraft([dict(APPROACH, baro_rate=0)], tracker.centre, 40, False, when)
+    result = tracker.update(planes, when)
+    assert planes[0]["approach"] == "possible"
+    assert result["calculated_eta"] is None
+    assert not result["movements"]["arrivals"]
+    assert replay(tracker, 100, GROUND)["recent_landings"] == 0
+
+
+def test_unaligned_descent_requires_unique_schedule_for_hint():
+    row = dict(flight="SA327", scheduled=T + timedelta(minutes=5), cancelled=False)
+    sample = dict(APPROACH, flight="SAA0327", lat=-33.974, lon=18.78, track=270)
+    for services, expected in [
+        ([], None),
+        ([row], "possible"),
+        ([row, row], None),
+        ([dict(row, cancelled=True)], None),
+        ([dict(row, scheduled=T + timedelta(hours=4))], None),
+    ]:
+        tracker = MovementTracker("FACT")
+        tracker.scheduled_arrivals = services
+        planes = aircraft([sample], tracker.centre, 40, False, T)
+        result = tracker.update(planes, T)
+        assert planes[0].get("approach") == expected
+        assert result["calculated_eta"] is None and result["live_arrivals"] == 0

@@ -20,9 +20,19 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.11.0
+
+**Explore the radar.** Drag to pan, zoom with the mouse wheel or buttons, and open fullscreen. Tap **Follow** to centre the map on a live aircraft as reports arrive. Tap the zoom multiplier to return to the original view.
+
+**See the runways.** Zoom in for numbered runway ends. Use the layers button for runway outlines, dashed 10 km extensions, an optional HA home marker and the colour key. Lines connect displaced aircraft icons to their reported positions in crowded areas. The map is for visual reference only.
+
+**Filter traffic.** Choose commercial, private or light aircraft, helicopters, approaches, departures, watched flights or last seen positions. Set your own aircraft colours in the visual editor. Low, slow reports with insufficient evidence now show **Uncertain** and stay out of airborne counts and overhead alerts.
+
+Update in HACS, restart Home Assistant and reload the dashboard. The card keeps the versioned assets introduced in 0.10.1. Existing settings and free provider polling stay the same. [Radar controls and colour guide](docs/guide.md#using-the-card)
+
 ## Upgrade fix in 0.10.1
 
-If the dashboard shows **Configuration error** after updating, install 0.10.1, restart Home Assistant and reload the dashboard. The card now loads all scripts and assets from the same versioned folder, so a cached copy of an older module cannot block startup. Your existing card settings and radar allowance stay the same.
+If the dashboard shows **Configuration error** after updating, install 0.10.1 or later, restart Home Assistant and reload the dashboard. The card now loads all scripts and assets from the same versioned folder, so a cached copy of an older module cannot block startup. Your existing card settings and radar allowance stay the same.
 
 ## What’s new in 0.10.0
 
@@ -138,7 +148,9 @@ If the integration has been useful, you can support development here.
 
 ## Credits
 
-Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway headings from [OurAirports](https://ourairports.com/data/).
+Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Airport weather from NOAA Aviation Weather Center. Public-domain map data from [Natural Earth](https://www.naturalearthdata.com/) and airport coordinates, elevations and runway data from [OurAirports](https://ourairports.com/data/).
+
+To regenerate the bundled runway outlines, run `python tools/build_runways.py path/to/runways.csv` with the OurAirports CSV. The generator fills missing runway endpoints from ATNS eAIP AD 2.12 for [King Shaka](https://cad.atns.co.za/SmartAIM/EAipPackages/15-JUL-22/2022-07-15-000000/html/eAIP/FA-AD-2-FALE-en-US.html) and [Upington](https://cad.atns.co.za/SmartAIM/EAipPackages/15-JUL-22/2022-07-15-000000/html/eAIP/FA-AD-2-FAUP-en-US.html). The existing Hoedspruit card key uses [HDS at the air force base](https://eastgateairport.co.za/aviation/) for the runway overlay. These static layers do not show closures, clearances or the active runway. Never use the radar for navigation.
 
 The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly by default. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
 

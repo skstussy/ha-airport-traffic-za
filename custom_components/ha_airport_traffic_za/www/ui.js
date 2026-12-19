@@ -25,6 +25,8 @@ const clock = (iso, seconds = false) => {
 export { esc, num, clock };
 
 const shapes = {
+  layers: "M2 8 12 3 22 8 12 13Z M2 12 12 17 22 12 M2 16 12 21 22 16",
+  fullscreen: "M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15 M8 8H16V16H8Z",
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0",
   flight:
     "M2 17h20M6 14l10.8-9.6c1.8-1.6 4.4-.2 3.2 1.9L9 15l-5-3 1-1z M12 8 6 7l2-2 7 1 M18 8l-2 6",
@@ -108,7 +110,7 @@ export function trafficRow(p, current) {
   const climb = Number(p.vertical_fpm) || 0;
   const status = p.ground ? "Ground" : num(p.altitude_ft, " ft");
   return `<button class="row traffic ${p === current ? "chosen" : ""}" data-id="${esc(p.id)}" aria-pressed="${p === current}">
-    <span class="badge ${p.ground ? "amber" : ""}">${jet(p.track ?? 45, 21, p.aircraft_type)}</span>
+    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track ?? 45, 21, p.aircraft_type)}</span>
     <div><b>${esc(p.callsign)}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small></div>
     <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
     <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(approachLabel[p.approach] || p.movement || (p.ground ? "On ground" : climb > 125 ? "Climbing" : climb < -125 ? "Descending" : "Airborne"))}</small></div>

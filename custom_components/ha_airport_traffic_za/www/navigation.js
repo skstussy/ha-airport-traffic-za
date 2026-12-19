@@ -1,0 +1,80 @@
+// View offsets are kilometres from the sensor centre. Never change the feed radius.
+export function resetView(card) {
+  card.follow = null;
+  card.view = [0, 0];
+  card.zoom = 1;
+}
+
+function pan(card, east, north) {
+  const ratio = Math.max(1, Math.hypot(east, north) / card.data.radius_km);
+  card.view = [east / ratio, north / ratio];
+}
+
+const position = (e, svg) =>
+  new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+
+export async function fullscreen(card) {
+  if (card.hasAttribute("wide-map")) {
+    card.removeAttribute("wide-map");
+  } else if (card.matches(":fullscreen")) {
+    await document.exitFullscreen();
+  } else {
+    try {
+      await card.requestFullscreen();
+    } catch {
+      // Mobile webviews and embedded dashboards may deny native fullscreen.
+      card.setAttribute("wide-map", "");
+    }
+  }
+  card.render();
+  card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
+}
+
+export function navigation(card) {
+  const root = card.shadowRoot;
+  card.addEventListener("fullscreenchange", () => card.render());
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && card.hasAttribute("wide-map")) fullscreen(card);
+  });
+  root.addEventListener("wheel", (e) => {
+    const map = e.target.closest(".map");
+    if (!map || !e.deltaY || e.ctrlKey || card.drag) return;
+    e.preventDefault();
+    const zoom = Math.min(8, Math.max(1, card.zoom * (e.deltaY < 0 ? 2 : 0.5)));
+    if (zoom === card.zoom) return;
+    const { x, y } = position(e, map);
+    const delta = (card.data.radius_km / 224) * (1 / card.zoom - 1 / zoom);
+    if (!card.follow) pan(card, card.view[0] + (x - 300) * delta, card.view[1] - (y - 250) * delta);
+    card.zoom = zoom;
+    card.render();
+  }, { passive: false });
+
+  root.addEventListener("pointerdown", (e) => {
+    const map = e.target.closest(".map");
+    if (!map || e.button !== 0 || !e.isPrimary || e.target.closest(".target")) return;
+    map.setPointerCapture(e.pointerId);
+    card.drag = { map, start: position(e, map), id: e.pointerId };
+  });
+  root.addEventListener("pointermove", (e) => {
+    const d = card.drag;
+    if (e.pointerId !== d?.id) return;
+    const p = position(e, d.map);
+    const x = p.x - d.start.x, y = p.y - d.start.y;
+    if (!d.moved && Math.hypot(x, y) < 4) return;
+    Object.assign(d, { x, y, moved: true });
+    d.map.querySelector(".world").setAttribute("transform", `translate(${x},${y})`);
+  });
+  function finish(e) {
+    const d = card.drag;
+    if (e.pointerId !== d?.id) return;
+    card.drag = null;
+    if (e.type === "pointerup" && d.moved) {
+      card.follow = null;
+      const unit = card.data.radius_km / (224 * card.zoom);
+      pan(card, card.view[0] - d.x * unit, card.view[1] + d.y * unit);
+    }
+    if (d.moved || d.pending) card.render();
+  }
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
+    root.addEventListener(name, finish);
+}

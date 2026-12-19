@@ -1,4 +1,5 @@
 // Card-local preferences only. Provider credentials belong to the integration.
+import { palette } from "./tracking.js";
 import { esc } from "./ui.js";
 
 const views = {
@@ -11,6 +12,10 @@ const radarOptions = {
   labels: ["Aircraft labels", true],
   trails: ["Flight trails", true],
   terrain: ["Shaded terrain", true],
+  runways: ["Runway outlines", true],
+  extensions: ["Extended centrelines", true],
+  home: ["Show HA home location", false],
+  history: ["Last seen positions", true],
   rings: ["Range rings", true],
 };
 const sections = {
@@ -26,6 +31,7 @@ const preferences = [
   "zoom",
   "stacked",
   ...Object.keys(toggles),
+  ...Object.keys(palette).map((k) => "colour_" + k),
 ];
 
 export function cardOptions(config) {
@@ -39,6 +45,11 @@ export function cardOptions(config) {
   };
   for (const [name, [, fallback]] of Object.entries(toggles)) {
     result[name] = typeof config[name] === "boolean" ? config[name] : fallback;
+  }
+  result.colours = {};
+  for (const [k, [, fallback]] of Object.entries(palette)) {
+    const value = config["colour_" + k];
+    result.colours[k] = typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
   }
   return result;
 }
@@ -96,6 +107,10 @@ class AirportTrafficEditor extends HTMLElement {
       <label>Layout<select name="stacked"><option value="auto">Automatic</option><option value="stacked">Radar above flight list</option></select></label>
       ${group("Radar", radarOptions)}
       ${group("Card sections", sections)}
+      <details><summary>Aircraft colours</summary><div class="pair">
+        ${Object.entries(palette).map(([k, [name]]) =>
+          `<label class="switch"><input type="color" name="colour_${k}">${name}</label>`).join("")}
+      </div></details>
       <div class="help">For another airport, radar radius or update interval, open <a href="/config/integrations" target="_blank" rel="noopener">Devices &amp; services ↗</a> and choose HA Airport Traffic ZA.</div>
       <button type="button">Reset display settings</button>
       </div>`;
@@ -131,6 +146,8 @@ class AirportTrafficEditor extends HTMLElement {
     const fields = this.fields;
     const title = typeof config.title === "string" ? config.title : "";
     if (fields.title.value !== title) fields.title.value = title;
+    for (const [key, value] of Object.entries(options.colours))
+      fields["colour_" + key].value = value;
     fields.default_tab.value = options.default_tab;
     fields.zoom.value = String(options.zoom);
     fields.stacked.value = options.stacked ? "stacked" : "auto";
@@ -204,6 +221,7 @@ const styles = `
   select,input[type=text]{font:inherit;font-weight:400;color:inherit;min-width:0;width:100%;height:44px;border:1px solid var(--divider-color,#bac7d3);border-radius:9px;padding:0 10px;background:var(--card-background-color,#fff);text-overflow:ellipsis}
   option{color:var(--primary-text-color,#1c3142);background:var(--card-background-color,#fff)}
   .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;row-gap:4px}
+  summary{cursor:pointer;font-weight:600} input[type=color]{width:32px;padding:0;background:none;border:0;cursor:pointer}
   fieldset{min-width:0;border:1px solid var(--divider-color,#bac7d3);border-radius:12px;margin:0;padding:4px 12px 10px}
   legend{font-weight:650;padding:0 6px}
   .switch{display:flex;align-items:center;gap:9px;line-height:1.3;font-weight:400;min-height:40px;cursor:pointer}

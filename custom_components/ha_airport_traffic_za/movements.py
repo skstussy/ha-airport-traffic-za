@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from .const import AIRPORTS
 from .feeds import Record, offset
-from .flight_events import AIRLINES, flight_code
+from .flight_events import AIRLINES, flight_code, identifiers
 
 # Airport elevation (ft) and true runway headings in either direction, from
 # OurAirports airports.csv and runways.csv. Hoedspruit lacks heading data.
@@ -99,7 +99,23 @@ class MovementTracker:
         self.last_approach: dict[str, datetime] = {}
         self.landings: dict[str, Record] = {}
         self.departures: dict[str, Record] = {}
+        self.scheduled_arrivals: list[Record] = []
+        self.slow: dict[str, tuple[datetime, float, float]] = {}
         self.tracks: dict[str, Record] = {}
+
+    def _scheduled(self, plane: Record, when: datetime) -> bool:
+        """A unique, nearby service can support a display hint only."""
+        numbers = identifiers(plane)["flight_number"]
+        return (
+            bool(numbers)
+            and sum(
+                not row["cancelled"]
+                and flight_code(row["flight"])[0] in numbers
+                and -timedelta(minutes=90) <= when - row["scheduled"] <= timedelta(hours=3)
+                for row in self.scheduled_arrivals
+            )
+            == 1
+        )
 
     def last_seen(self, planes: list[Record], now: datetime, radius: float) -> list[Record]:
         """Keep display-only positions separate from live data and movement events."""
@@ -108,7 +124,7 @@ class MovementTracker:
         for p in planes:
             ident = p["id"]
             missing.pop(ident, None)
-            if p["ground"] or p["distance_km"] > radius:
+            if p["ground"] or p.get("uncertain") or p["distance_km"] > radius:
                 continue
             current[ident] = {
                 key: p.get(key)
@@ -142,6 +158,7 @@ class MovementTracker:
         """Infer approaches and new departures. Signal loss never means landed."""
         # Allow one slower radar poll plus reporting lag. Never join long outages.
         gap = min(HISTORY, max(MAX_GAP, timedelta(seconds=interval + 90)))
+        self.slow = {k: v for k, v in self.slow.items() if now - v[0] <= gap}
         self.previous = {k: v for k, v in self.previous.items() if now - v.time <= gap}
         self.last_approach = {k: t for k, t in self.last_approach.items() if now - t <= gap}
         for events in (self.landings, self.departures):
@@ -157,13 +174,34 @@ class MovementTracker:
                 if code[3:].isdigit():
                     p["booking_code"] = prefix + code[3:]
             when = datetime.fromisoformat(p["observed"])
-            if now - when > timedelta(seconds=90):
-                continue
             east, north = offset(p["latitude"], p["longitude"], self.centre)
             distance = math.hypot(east, north)
-            if distance > 40:
-                continue
             ident = p["id"]
+            # Numeric zero is not a ground flag. Low, slow reports need
+            # corroboration, including at a high field or a user-centred radar.
+            alt, speed = p["altitude_ft"], p["speed_kt"]
+            fresh = now - when <= timedelta(seconds=90)
+            if not p["ground"] and (
+                alt is None
+                or (
+                    (speed or 0) < 25
+                    and (alt <= 150 or (distance <= 5 and alt <= self.elevation + 150))
+                )
+            ):
+                last = self.slow.get(ident)
+                moving = False
+                if last and fresh and (dt := (when - last[0]).total_seconds()) >= 10:
+                    knots = math.hypot(east - last[1], north - last[2]) * 3600 / (dt * 1.852)
+                    moving = 30 <= knots <= 220
+                if fresh and (not last or when > last[0]):
+                    self.slow[ident] = (when, east, north)
+                if not moving or alt is None or alt <= 0:
+                    p.update(uncertain=True, movement="Uncertain")
+                    continue
+            elif fresh:
+                self.slow.pop(ident, None)
+            if not fresh or distance > 40:
+                continue
             prev = self.previous.get(ident)
             if prev and when < prev.time:
                 continue
@@ -191,11 +229,7 @@ class MovementTracker:
                 )
                 continue
 
-            alt = p["altitude_ft"]
-            if alt is None:
-                continue
             height = alt - self.elevation
-            speed = p["speed_kt"]
             heading = p["track"]
             vertical = p["vertical_fpm"]
             # A missing vertical velocity can be recovered from two fresh samples.
@@ -220,13 +254,36 @@ class MovementTracker:
                 )
                 closing = -radial * speed
                 # Do not project level overflights or distant crossing traffic.
-                inbound = (
+                closing_on_field = (
                     radial < -0.70
                     and closing >= 30
                     and miss <= max(2.6, distance * 0.27)
                     and height <= 1200 + distance * 265
-                    and vertical <= -130
-                    and (aligned or (prev and prev.distance > distance + 0.3 and distance > 8))
+                )
+                descending = closing_on_field and vertical <= -130
+                inbound = descending and (
+                    aligned
+                    or (
+                        prev
+                        and prev.time < when
+                        and prev.distance > distance + 0.3
+                        and distance > 8
+                    )
+                )
+                scheduled_turn = (
+                    descending and not inbound and distance > 8 and self._scheduled(p, when)
+                )
+                # A brief level segment after a descent can remain visible
+                # without creating a new ETA, arrival or landing event.
+                levelling = (
+                    closing_on_field
+                    and -130 < vertical <= 0
+                    and prev
+                    and prev.approaching
+                    and when > prev.time
+                    and prev.distance > distance + 0.5
+                    and prev.altitude is not None
+                    and alt < prev.altitude - 100
                 )
                 outbound = (
                     prev and prev.ground and when > prev.time and distance <= 20 and vertical >= 120
@@ -242,7 +299,7 @@ class MovementTracker:
                 )
                 # A low circuit far from the airport can appear to point at a runway.
                 # Keep marginal tracks visible without creating airport events or ETAs.
-                if inbound and height < (distance - 6) * 65:
+                if scheduled_turn or levelling or (inbound and height < (distance - 6) * 65):
                     p.update(movement="Possible approach", approach="possible")
                 elif inbound:
                     final = distance <= 12 and aligned and miss <= 1.8 and height <= 3000
