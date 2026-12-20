@@ -100,7 +100,9 @@ def import_track(item, code, track):
 class Favourites:
     """Share favourites across a user's airports, never between users."""
 
-    def __init__(self, store, data, watches):
+    def __init__(self, store, data, watches, type_store=None, alerts=None):
+        self.type_store = type_store
+        self.alerts = alerts or {}
         self.store, self.users, self.watches = store, data, watches
 
     def save(self):
@@ -231,8 +233,91 @@ class Favourites:
             )[:10]
         return result
 
+    def configure_types(self, user, msg, devices, archive):
+        code = msg["icao"]
+        phone = msg.get("phone")
+        if not archive or msg.get("view", code) != code:
+            raise ValueError("Select a configured airport for type alerts.")
+        if phone and phone not in devices:
+            raise ValueError("Choose your own connected Companion App device.")
+        subscriptions = self.alerts.setdefault(user.id, {})
+        if phone:
+            archive.prune(datetime.now(UTC))
+            known = {
+                p["type"]
+                for t in archive.tracks.values()
+                for p in t["points"]
+                if p.get("type") and not p.get("uncertain")
+            }
+            known.update(subscriptions.get(code, {}).get("known", []))
+            subscriptions[code] = {
+                "phone": phone,
+                "known": sorted(known)[:4096],
+                "ready": bool(known),
+            }
+        else:
+            subscriptions.pop(code, None)
+            if not subscriptions:
+                self.alerts.pop(user.id, None)
+        self.type_store.async_delay_save(lambda: deepcopy(self.alerts), 1)
+
+    async def process_types(self, entry):
+        """Group a poll into one personal alert, only on a configured radar."""
+        code = entry.data["airport"]
+        radar, _ = feeds(entry)
+        planes = radar.get("traffic", {}).get("aircraft", [])
+        current = set()
+        for p in planes:
+            kind = p.get("aircraft_type")
+            if (
+                not kind
+                or p.get("uncertain")
+                or not re.fullmatch("[A-Z0-9]{2,4}", kind)
+                or kind in ("ZZZZ", "XXXX")
+            ):
+                continue
+            try:
+                age = (
+                    datetime.now(UTC).timestamp()
+                    - datetime.fromisoformat(p.get("observed")).timestamp()
+                )
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if -10 <= age <= 180:
+                current.add(kind)
+        if not current:
+            return
+        watches = self.watches
+        for uid, items in list(self.alerts.items()):
+            item = items.get(code)
+            if not item or not (fresh := sorted(current.difference(item["known"]))):
+                continue
+            user = await watches.hass.auth.async_get_user(uid)
+            if (
+                not user
+                or not user.is_active
+                or not watches.readable(watches.hass, user, code, "airborne")
+            ):
+                continue
+            device = watches.phones(watches.hass, uid).get(item["phone"])
+            if not device or self.alerts.get(uid, {}).get(code) is not item:
+                continue
+            fresh = fresh[: 4096 - len(item["known"])]
+            if not fresh:
+                continue
+            if item["ready"]:
+                message = {
+                    "title": f"New aircraft types · {AIRPORTS[code].iata}",
+                    "message": "First local sighting since baseline · " + ", ".join(fresh),
+                }
+                if not await watches.deliver(watches.hass, device[1], message):
+                    continue
+            item["known"].extend(fresh)
+            item["ready"] = True
+            self.type_store.async_delay_save(lambda: deepcopy(self.alerts), 1)
+
     def enabled(self):
-        return any(
+        return bool(self.alerts) or any(
             not item.get("manual") for entries in self.users.values() for item in entries.values()
         )
 
@@ -240,6 +325,8 @@ class Favourites:
         """Run under the existing airport lock. Re-arm after 30 minutes without a sighting."""
         code = entry.data["airport"]
         watches = self.watches
+        if self.alerts:
+            await self.process_types(entry)
         for uid, entries in list(self.users.items()):
             if not entries:
                 continue

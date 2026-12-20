@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.27.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.28.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,24 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.28.0
+
+[Appearance panel](display28.png) · [Spotting gallery](collection28.png) · Both examples use simulated traffic.
+
+**Appearance and layout.** Select the sliders beside the bell. Choose **Compact**, **Standard** or **Detailed** and adjust the radar/list split on desktop. Switch between the native Home Assistant theme, Midnight, Light and Dark. **HA sunrise / sunset** uses the HA location’s `sun.sun` state and falls back to the display theme if unavailable. Display choices are local to this browser, user and card entity. **Use card settings** resets them. Hide traffic totals for the current view. The expanded forecast and Follow panel scroll separately on desktop. In fullscreen, select **Show instruments**.
+
+**Runway and movement evidence.** An estimated runway uses heading and lateral distance from a runway centreline. Close matches to parallel runways are omitted. Two descending, aligned approach reports ending very low near the field followed by signal loss may show **Probable landing**. Weaker final evidence may show **Possible landing**. Neither increments arrivals. Ground confirmation still requires a qualifying approach and a subsequent nearby ground report. A climb along the runway after a low approach can indicate a go-around. An intervening ground report supports a possible touch-and-go. Check the sampled reports in Activity. Sparse coverage can miss movements. These estimates cannot establish runway clearance or pilot intentions.
+
+**Follow and replay.** In single-flight replay, show the full path and select a dot to move both instrument charts. Between-report vertical speed uses two reliable consecutive airborne readings. A possible holding pattern shows a north-up sketch of the sampled turn. Session time starts when Follow starts. Report span can include earlier retained positions. The estimated coverage exit assumes constant course and speed. **Export GPX** saves the full selected track to this device, omitting uncertain points and breaking segments at gaps. Positions are reconstructed from radar offsets. Elevation is reported altitude converted to metres, omitted on the ground. Review location data before sharing. Stopping Follow or reaching the tracking timeout shows a dismissible summary.
+
+**Weather.** The animated dashes show airflow across the runway diagram. The arrow remains available with reduced motion. Hourly changes are graded by size and newly detected risks. A trace below 0.5 mm alone is minor. Precipitation amount covers the preceding hour and probability is shown separately. With a model layer enabled, individual replay offers up to eight selectable surface weather estimates along the recorded track where the grid covers the time and location.
+
+Open **Airport forecast → Runway wind history & forecast accuracy** for the most recent eight local wind reports with one reference end per runway. For a configured airport with weather access, the first available next-hour forecast loaded during the preceding hour is saved. Wind speed and temperature are compared separately with the first available METAR from the target time through 30 minutes later. The mean absolute error averages the size of the differences. Counts can differ if fields are missing. Results follow flight history retention. No older forecasts are backfilled, and no extra polling is needed.
+
+**Spotting.** Open **★ Aircraft → My collection** after logging a sighting. Rankings count merged visits. A type is new for 24 hours after the first logged visit. A rarity highlight means a single aircraft of that type in the configured airport’s retained radar history. Model examples and searches open Wikimedia Commons on request. Photographs are illustrative and the source page gives the author and reuse terms. Registration and private notes are excluded from the search.
+
+**First-time type alerts** are off by default. Select your own connected Companion App device and choose **Apply alerts** at a configured airport. Retained reliable types form the initial list. If empty, the first reliable scan establishes it silently. New type codes are grouped per scan, up to 4,096 remembered codes per user and airport. Turning the alert off clears that list. These alerts run in HA with the dashboard closed.
 
 ## New controls in 0.27.0
 

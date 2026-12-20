@@ -53,7 +53,15 @@ def readable(hass, user, icao, sensor):
         vol.Required("type"): f"{DOMAIN}/watches",
         vol.Required("icao"): vol.In(AIRPORTS),
         vol.Required("action"): vol.In(
-            ("list", "add", "remove", "favourites", "save_favourite", "remove_favourite")
+            (
+                "list",
+                "add",
+                "remove",
+                "favourites",
+                "save_favourite",
+                "remove_favourite",
+                "type_alert",
+            )
         ),
         vol.Optional("key"): str,
         vol.Optional("kind"): vol.In(("flight", "registration")),
@@ -84,7 +92,7 @@ def handle(hass, connection, msg):
         return
     try:
         watches = hass.data[WATCHES]
-        if msg["action"] in ("favourites", "save_favourite", "remove_favourite"):
+        if msg["action"] in ("favourites", "save_favourite", "remove_favourite", "type_alert"):
             archives = {
                 code: archive
                 for code, archive in hass.data[HISTORY].items()
@@ -94,7 +102,24 @@ def handle(hass, connection, msg):
             if view and view != icao and view in hass.data[VIEWS].history:
                 archives[view] = hass.data[VIEWS].history[view]
             devices = phones(hass, connection.user.id)
+            if msg["action"] == "type_alert":
+                watches.favourites.configure_types(
+                    connection.user, msg, devices, archives.get(icao)
+                )
+            archive = archives.get(icao)
+            types = {}
+            if archive:
+                archive.prune(datetime.now(UTC))
+                for track in archive.tracks.values():
+                    for p in reversed(track["points"]):
+                        if p.get("type") and not p.get("uncertain"):
+                            types.setdefault(p["type"], set()).add(track["id"])
+                            break
             result = {
+                "local_types": {k: len(v) for k, v in types.items()},
+                "type_phone": watches.favourites.alerts.get(connection.user.id, {})
+                .get(icao, {})
+                .get("phone"),
                 "favourites": watches.favourites.command(connection.user, msg, archives, devices),
                 "phones": [{"id": k, "name": v[0]} for k, v in devices.items()],
             }
@@ -123,6 +148,9 @@ async def weather_grid(hass, connection, msg):
         connection.send_error(msg["id"], "unavailable", "Airport unavailable.")
         return
     result = await hass.data[GRIDS].read(async_get_clientsession(hass), msg["icao"])
+    archive = hass.data.get(HISTORY, {}).get(source)
+    if archive and source == msg["icao"] and readable(hass, connection.user, source, "temperature"):
+        result = {**result, "verification": archive.verify_forecast(result)}
     connection.send_result(msg["id"], result)
 
 
@@ -231,6 +259,7 @@ async def start_history(hass, entry, centre):
             "tracks": archive.snapshot(),
             "batches": list(archive.batches),
             "weather": list(archive.weather),
+            "forecasts": list(archive.forecasts),
         }
 
     @callback
@@ -250,7 +279,10 @@ async def start_history(hass, entry, centre):
         if isinstance(saved, dict):
             if saved.get("scope") == scope:
                 archive.restore(
-                    saved.get("tracks"), batches=saved.get("batches"), weather=saved.get("weather")
+                    saved.get("tracks"),
+                    batches=saved.get("batches"),
+                    weather=saved.get("weather"),
+                    forecasts=saved.get("forecasts"),
                 )
             if archive.snapshot() != saved.get("tracks") or archive.batches != saved.get("batches"):
                 changed()
@@ -296,7 +328,10 @@ async def setup(hass):
         hass, store, await store.async_load() or {}, phones, readable, deliver
     )
     saved = Store(hass, 1, f"{DOMAIN}.favourites", private=True)
-    watches.favourites = Favourites(saved, await saved.async_load() or {}, watches)
+    alerts = Store(hass, 1, f"{DOMAIN}.type_alerts", private=True)
+    watches.favourites = Favourites(
+        saved, await saved.async_load() or {}, watches, alerts, await alerts.async_load()
+    )
     watches.clean(datetime.now(UTC))
     websocket_api.async_register_command(hass, handle)
 

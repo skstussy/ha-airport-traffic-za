@@ -16,6 +16,7 @@ export async function refreshModel(card) {
     if (card.model!==model) return;
     model.frames=r.frames || [];
     model.spacing=r.spacing;
+    model.verification=r.verification;
     model.next=Date.now()+1000*Math.max(r.retry||600,5);
   } catch {
     model.frames=[];

@@ -418,6 +418,18 @@ def test_favourites_history_and_instruments(browser, width):
     assert page.evaluate("card.view") == [5, 2]
     assert page.locator(".flight-path path").get_attribute("d").count("M") == 2
     assert page.locator(".flight-path circle").count() == 3
+    page.locator(".flight-path circle").nth(1).click()
+    assert page.evaluate("card.replay.index===1 && card.replay.overview")
+    assert "Between reports" in page.locator(".tracker").inner_text()
+    assert page.locator(".tracker [data-chart]").evaluate_all(
+        "els=>els.length===2 && els.every(e=>e.getAttribute('aria-valuenow')==='2')"
+    )
+    page.locator(".flight-path circle").first.press("Enter")
+    with page.expect_download() as transfer:
+        page.locator(".tracker [data-action=export-track]").click()
+    xml = transfer.value.path().read_text()
+    assert xml.count("<trkseg>") == 2 and xml.count("<trkpt ") == 3
+    assert "<ele>1371.6</ele>" in xml
     page.locator("[data-action=overview]").click()
     assert page.evaluate("card.view") == [3, 0]
     assert page.locator(".target").count() == 1
@@ -1049,6 +1061,7 @@ def test_timed_graph_replay_across_weather_hours(browser, width):
     speed = page.locator('.tracker [data-chart="speed"]')
     speed.press("ArrowRight")
     assert "Replay model · 14:00" in page.locator(".model-legend").inner_text()
+    assert page.locator(".tracker .route-weather button").count() >= 2
     assert graph.get_attribute("aria-valuenow") == "2"
     assert "850 hPa" in page.locator(".tracker .nearest").inner_text()
     assert page.locator(".series .significant").count() == 2
@@ -2239,6 +2252,9 @@ def test_follow_replay(browser, width):
     page.locator(".tracker [data-action=stop-follow]").click()
     assert not page.locator(".tracker,.timeline,.replay-mark").count()
     assert not page.evaluate("card.replay || card.session")
+    assert "Follow ended" in page.locator(".ended-flight").inner_text()
+    page.locator("[data-action=dismiss-summary]").click()
+    assert not page.locator(".ended-flight").count()
     assert all(u.startswith("http://test.local/") for u in resources)
     assert not errors
     page.close()
@@ -2961,7 +2977,9 @@ def test_spotting_collection_and_replay(browser, width):
               id:"AB5",registration:"ET-AZY",callsign:"SKK071",airline:"ASKY Airlines",
               icao:"FACT",aircraft_type:"B738",first:stamp,last:stamp,track:"jet",count:1},
               {id:"AB5",registration:"ET-AZY",icao:"FAOR",aircraft_type:"B738",first:stamp-86400000,last:stamp-86400000}]}];
-            return {watches:[],phones:[],favourites:saved};
+            if(m.action==="type_alert")window.typeAlert=m.phone;
+            return {watches:[],phones:[{id:"own",name:"My phone"}],type_phone:window.typeAlert||null,
+              local_types:{B738:1},favourites:saved};
           };
           card.setConfig({entity:"sensor.cpt_airborne",details:true});
           card.hass=h;
@@ -2979,6 +2997,14 @@ def test_spotting_collection_and_replay(browser, width):
     page.locator(".favourites button[type=submit]").click()
     assert page.locator(".private-note").inner_text() == "<b>My first</b>"
     assert not page.locator(".private-note b").count()
+    page.locator(".type-alert summary").click()
+    page.locator("[data-type-phone]").select_option("own")
+    page.locator("[data-set-type]").click()
+    assert page.evaluate("window.typeAlert==='own'")
+    page.locator(".spot-gallery summary").click()
+    assert "Rare at FACT" in page.locator(".spot-gallery").inner_text()
+    assert "Boeing 737-800" in page.locator(".spot-gallery").inner_text()
+    assert "commons.wikimedia.org" in page.locator(".spot-gallery a").get_attribute("href")
     page.locator(".months summary").click()
     page.locator(".collection summary").click()
     assert page.evaluate("saved[0].sighting==='jet' && !saved[0].phone")
@@ -3198,5 +3224,47 @@ def test_live_spot_requires_matching_position(browser):
     page.evaluate("matching=true")
     page.locator(".star-flight").click()
     page.locator("[data-once]:enabled").wait_for()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1100])
+def test_display_shortcut_and_hourly_verification(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const t=Math.floor(Date.now()/3600000)*3600;
+      h.states["sun.sun"]={state:"above_horizon"};
+      h.themes={darkMode:true};
+      h.callWS=async m=>{
+        if(!m.type.endsWith("/weather_grid"))return {watches:[]};
+        return {retry:1800,spacing:24,verification:{winds:[{wind:30,speed_kt:12,time:t*1000}],
+        matches:[{time:t*1000,lead:31,speed_kt:2,temperature_c:.5}]},
+        frames:[0,1,2].map(i=>({time:t+i*3600,cells:Array(25).fill([i*.1,40,12,30,{prob:14,gust:12.6,code:1}])}))};
+      };
+      card.setConfig({entity:"sensor.cpt_airborne",weather:true});
+      card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.get_by_label("Appearance and layout").click()
+    for key, value in [("split", "even"), ("density", "compact"), ("radar_theme", "sun")]:
+        page.locator(f"[data-appearance={key}]").select_option(value)
+    assert page.evaluate("card.matches('[day-map][density=compact][split=even]')")
+    page.evaluate("""card._hass.states['sun.sun'].state='below_horizon';card.hass=card._hass""")
+    assert not page.evaluate("card.hasAttribute('day-map')")
+    page.locator("[data-action=collapse-stats]").click()
+    assert not page.locator(".stats").count()
+    page.locator("[data-action=appearance-reset]").click()
+    page.get_by_text("Done", exact=True).click()
+    page.locator("[data-action=forecast-panel]").click()
+    row = page.locator('[data-change="1"]')
+    assert "Minor" in row.inner_text() and "Worsening" not in row.inner_text()
+    assert "14%" in row.inner_text()
+    page.locator("[data-action=verify-weather]").click()
+    assert "2 kt (n=1)" in page.locator(".verification").inner_text()
+    assert "RWY" in page.locator(".verification").inner_text()
+    assert page.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     assert not errors
     page.close()

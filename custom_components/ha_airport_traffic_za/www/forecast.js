@@ -1,7 +1,7 @@
 // Forecasts are hourly model samples. Keep them separate from airport observations.
 import {clock,esc,icon} from "./ui.js";
 import {compass,trackKnown} from "./aircraft.js";
-import {stationComparison,crosswinds,runwayWinds} from "./weather.js";
+import {windHistory,stationComparison,crosswinds,runwayWinds} from "./weather.js";
 export function modelEnabled(card) {
   const o=card.options;
   return o.weather && (o.modelWind || o.modelRain || o.modelCloud || o.modelRisk);
@@ -172,10 +172,16 @@ function changePanel(card,frames,cells) {
   const events=frames.map((f,i)=>{
     const labels=changesAt(frames[i-1],f);
     const previous=frames[i-1]?.cells[12],sample=f?.cells[12];
-    const worse=labels.length && (risks(sample).some(flag=>!risks(previous).includes(flag)) ||
+    if (!labels.length) return "";
+    const rain=labels.includes("Precipitation starts");
+    const trace=rain && sample[0]<.5 && labels.length===1;
+    const newRisk=risks(sample).some(flag=>!risks(previous).includes(flag));
+    const severity=trace || labels.every(l=>l.includes("eases"))?"Minor":newRisk?"Significant":"Moderate";
+    if (rain) labels.push(fmt(sample[0]," mm",2)+" in 1 h · Chance "+fmt(sample[4]?.prob,"%"));
+    const worse=severity!=="Minor" && (newRisk ||
       (labels.some(v=>v.startsWith("Visibility")) && sample[4].vis<previous[4].vis) ||
       labels.includes("Precipitation starts"));
-    return labels.length?`<button class="${worse?"deterioration":""}" data-action="forecast-pick" data-change="${i}" aria-pressed="${card.modelHour===i}" ${card.online?"":"disabled"}><b>${clock(f.time*1000)}${worse?" · Worsening":""}</b> ${labels.join(" · ")}</button>`:"";
+    return labels.length?`<button class="${worse?"deterioration":""}" data-action="forecast-pick" data-change="${i}" aria-pressed="${card.modelHour===i}" ${card.online?"":"disabled"}><b>${clock(f.time*1000)} · ${severity}${worse?" · Worsening":""}</b> ${labels.join(" · ")}</button>`:"";
   }).join("");
   const i=card.modelHour || 0,a=frames[i],b=frames[i+1];
   const drift=[];
@@ -209,6 +215,24 @@ function changePanel(card,frames,cells) {
   </section>`;
 }
 
+function verification(card) {
+  const data=card.model?.verification;
+  if (!data) return "";
+  const {winds,matches}=data;
+  const mean=(key,unit)=>{
+    const values=matches.map(m=>m[key]).filter(finite);
+    return values.length?fmt(values.reduce((a,b)=>a+b,0)/values.length,unit,1)+" (n="+values.length+")":"—";
+  };
+  const date=t=>new Date(t+7200000).toISOString().slice(5,10)+" "+clock(t);
+  return `<button class="trend-toggle" data-action="verify-weather" aria-expanded="${!!card.showVerification}">Runway wind history &amp; forecast accuracy ${icon("chevron",13)}</button>
+    ${card.showVerification?`<div class="verification">
+    <b>Next-hour forecasts · Mean absolute error</b>
+    <small>${matches.length?"Wind speed "+mean("speed_kt"," kt")+" · Temperature "+mean("temperature_c","°C"):"Awaiting the first matching METAR"}</small>
+    <small>First forecast viewed before each hour vs first report within 30 min after the hour · SAST</small>
+    ${matches.slice(-6).reverse().map(m=>`<small>${date(m.time)} · ${m.lead} min ahead · Δ ${fmt(m.speed_kt," kt",1)} / ${fmt(m.temperature_c,"°C",1)}</small>`).join("")}
+    <b>Recent METAR · One end per runway</b>${windHistory(card.icao,winds)||"<small>Waiting for wind observations</small>"}</div>`:""}`;
+}
+
 export function forecastPanel(card) {
   if (!card.options.weather || card.replay || !card.data) return "";
   const open=card.forecastOpen, span=card.horizon || 6;
@@ -233,10 +257,10 @@ export function forecastPanel(card) {
     return `<button class="outlook-hour" data-action="forecast-pick" data-offset="${i}" aria-pressed="${i===card.modelHour}" ${row && card.online?"":"disabled"}>
       ${glyph(d.code,d.day)}<b>${time} <small>${i===0?"Now":nextDay?"Tomorrow":"+"+i+"h"}</small></b>
       <strong>${fmt(d.temp,"°C",1)}</strong><span>${condition(d.code)}</span>
-      <span>${wind(speed,dir)}</span><span>Gust ${fmt(d.gust," kt")}</span>
+      <span>${wind(speed,dir)}</span><span>Gust ${fmt(d.gust," kt",1)}</span>
       <span class="chance">Precip. ${fmt(d.prob,"%")}</span>
       ${finite(d.prob)?`<i class="chance-bar" style="--chance:${d.prob}%"></i>`:""}
-      <span>${fmt(mm," mm",2)} · 1 h</span><span>RH ${fmt(d.humidity,"%")}</span>
+      <span>${fmt(mm," mm",2)} · 1 h${mm>0?(mm<.5?" · Trace/light":mm<4?" · Moderate":" · Heavy"):""}</span><span>RH ${fmt(d.humidity,"%")}</span>
       <span>Vis ${vis(d.vis)}</span>
       ${flags.length?`<em>${flags.join(" · ")}</em>`:""}
     </button>`;
@@ -253,7 +277,7 @@ export function forecastPanel(card) {
       ${stationComparison(card,frames[0],condition(cells[0]?.[4]?.code))}
       <button class="trend-toggle" data-action="toggle-trends" aria-expanded="${!hideTrends}">${hideTrends?"Show":"Hide"} trends ${icon("chevron",13)}</button>
       ${hideTrends?"":trends(cells,frames)}
-      ${changePanel(card,frames,cells)}`:
+      ${changePanel(card,frames,cells)}${verification(card)}`:
       `<small role="status">${card.model?.frames?"Forecast unavailable · retries automatically":"Loading forecast…"}</small>`}
     </div></section>`;
 }
@@ -404,6 +428,21 @@ function ahead(card,frame,fix,seconds,row) {
   const leg=halfway && halfway!==next?`<br>+${seconds/2}s · ${wind(halfway[2],halfway[3])} surface · ${fmt(halfway[0]," mm",2)} · ${fmt(halfway[1],"%")} cloud ${risks(halfway).join(" · ")}`:"";
   const forecast=outlook?`<br>Forecast at that location · ${clock(later.time*1000)} SAST · Surface ${wind(outlook[2],outlook[3])} · ${fmt(outlook[0]," mm",2)} · ${fmt(outlook[1],"%")} cloud`:"";
   return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}${leg}${forecast}</small>`;
+}
+
+export function routeWeather(card) {
+  if (!card.replay || card.session.airport || !modelEnabled(card) || !card.model?.frames || !card.base) return "";
+  const {points,index}=card.replay;
+  const samples=points.flatMap((p,i)=>{
+    if (p.uncertain) return [];
+    const frame=card.model.frames.findLast(f=>p.time>=f.time*1000 && p.time-f.time*1000<HOUR);
+    const cell=frame && cellAt(card,frame,relative(card,p));
+    if (!cell) return [];
+    return [`<button data-action="fix-pick" data-index="${i}" aria-pressed="${i===index}">${clock(p.time)} · ${wind(cell[2],cell[3])} · ${fmt(cell[0]," mm",2)}</button>`];
+  });
+  if (samples.length<2) return "";
+  const stops=samples.length<=8?samples:Array.from({length:8},(_,i)=>samples[Math.round(i*(samples.length-1)/7)]);
+  return `<small>Along track · Hourly surface model where available · Wind and precipitation</small><div class="route-weather">${stops.join("")}</div>`;
 }
 
 export function followModel(card,fix,seconds) {

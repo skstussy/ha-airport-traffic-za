@@ -126,7 +126,7 @@ export function openLibrary(card, action, filter=null) {
           if (!star.parentNode) row.append(star);
         } else row.children[1]?.remove();
         const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,t.type,t.registration].filter(Boolean).join(" · "))}</small>
-          <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":""}</small></span>
+          <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
           <span><small>${sastDate(t.start)}${sastDate(t.start)!==sastDate(t.end)?" → "+sastDate(t.end):""}</small>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
           <small>${t.expired?"Expired":t.count > 1 ? "Replay · " + t.count + " reports" : "View · 1 report"}</small></span>`;
         if (html!==button.innerHTML) button.innerHTML=html;
@@ -336,6 +336,7 @@ function activitySummary(a,trend,hours,week,report) {
   };
   return `<div class="activity-stats">${stat("Aircraft",a.aircraft)}${stat("Arrivals",a.arrivals)}${stat("Departures",a.departures)}</div>
     ${a.possible!=null?`<small>${a.arrivals} ground-confirmed arrivals · ${a.possible?`<button data-group="totals" data-label="Possible landings">${a.possible} possible landing${a.possible===1?"":"s"} ›</button>`:"0 possible landings"} · Unconfirmed excluded from arrivals</small>`:""}
+    ${Object.entries(a.estimates||{}).filter(([,n])=>n).map(([label,n])=>`<button class="rank" data-group="totals" data-label="${esc(label)}">${esc(label)} · Unconfirmed <b>${n} ›</b></button>`).join("")}
     ${trendChart(trend)}
     <div class="activity-title">Aircraft per hour · SAST</div>
     <div class="hour-bars">${a.hourly.map((count,i)=>`<button data-hour-index="${i}" class="${missing(i)?"missing":""}" title="${stamp(i)} · ${missing(i)?"No observations":count+" aircraft"}"

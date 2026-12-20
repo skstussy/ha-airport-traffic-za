@@ -193,6 +193,14 @@ async def test_companion_watch_websocket(hass, hass_ws_client, hass_admin_user):
         assert len(messages) == 1
         await client.send_json({**fav, "id": 7, "action": "remove_favourite"})
         assert (await client.receive_json())["result"]["favourites"] == []
+        alert = {**command, "action": "type_alert", "phone": phone.entry_id}
+        await client.send_json({**alert, "id": 8, "view": "FAOR"})
+        assert not (await client.receive_json())["success"]
+        await client.send_json({**alert, "id": 9})
+        assert (await client.receive_json())["result"]["type_phone"] == phone.entry_id
+        await client.send_json({**alert, "id": 10, "phone": ""})
+        assert (await client.receive_json())["result"]["type_phone"] is None
+        assert len(messages) == 1
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
 

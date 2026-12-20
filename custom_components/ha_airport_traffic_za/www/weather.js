@@ -130,6 +130,9 @@ function runwayDiagram(icao,w) {
   const coords=points.map(([name,x,y])=>[name,70+(x-cx)*scale,70+(y-cy)*scale]);
   return `<svg class="wind-plan" viewBox="0 0 220 140" role="img" aria-label="North-up ${esc(icao)} runways · wind from ${w.wind} degrees">
     <circle cx="70" cy="70" r="68" fill="none" stroke="var(--line)"/>
+    <g transform="rotate(${w.wind} 70 70)" stroke="var(--mint)" stroke-width="1.6" opacity=".65" stroke-linecap="round" stroke-dasharray="7 17">
+      <path class="runway-flow" style="--flow-period:${Math.max(.4,12/Math.max(1,w.speed_kt))}s" d="M30 20V120M50 8V132M70 5V135M90 8V132M110 20V120"/>
+    </g>
     ${strips.map((_,i)=>{
       const [,x,y]=coords[2*i], [,u,v]=coords[2*i+1];
       return `<path d="M${x} ${y}L${u} ${v}" stroke="currentColor" stroke-width="6" stroke-linecap="round" opacity=".7"/>
@@ -146,6 +149,18 @@ function runwayDiagram(icao,w) {
     <circle cx="179" cy="67" r="36" fill="none" stroke="var(--line)"/>
     <path d="M179 40V94M168 81L179 94L190 81" transform="rotate(${w.wind} 179 67)" fill="none" stroke="var(--mint)" stroke-width="4" stroke-linecap="round"/>
   </svg><small>North up · Arrow shows airflow · Components relative to each runway</small>`;
+}
+
+export function windHistory(icao,reports) {
+  const strips=runways[icao] || [];
+  return reports.slice().reverse().map(w=>{
+    const ends=strips.map(row=>{
+      if (w.speed_kt===0) return "Calm";
+      if (!direction(w)) return "Variable or missing direction";
+      return "RWY "+esc(row[0])+" · "+components(w,bearingOf(row)).join(" · ");
+    });
+    return `<small>${new Date(w.time+7200000).toISOString().slice(5,10)} ${clock(w.time)} · ${w.speed_kt} kt · ${[...new Set(ends)].join(" / ")}</small>`;
+  }).join("");
 }
 
 export function runwayWinds(icao,w) {

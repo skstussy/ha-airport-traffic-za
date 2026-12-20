@@ -4,7 +4,7 @@ import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from 
 import { favourite, starButton } from "./favourites.js";
 import { phase, refreshStatus, readingWarning } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
-import { followModel, airportProgress, localWind } from "./forecast.js";
+import { routeWeather, followModel, airportProgress, localWind } from "./forecast.js";
 import { followWeather } from "./weather.js";
 
 const limit = 120;
@@ -51,6 +51,7 @@ function restore(card) {
 }
 
 export function startFollow(card, id) {
+  card.endedFlight=null;
   const p = card.planes.find(p => p.id === id);
   if (!p || !Number.isFinite(Date.parse(p.observed))) return;
   card.query = "";
@@ -175,7 +176,7 @@ export function pathOverview(card,scale) {
     const start=!i || p.gap || p.uncertain || points[i-1].uncertain;
     const name=i===0?"Start":i===points.length-1?"End":"";
     const dy=i===0?-21:30;
-    const dot=`<circle cx="${x}" cy="${y}" r="${name?5:3}" stroke="#071322" fill="${p.uncertain?"#ffc67d":"#8acaff"}"><title>${sampleLabel(p)}</title></circle>`;
+    const dot=`<circle role="button" tabindex="0" pointer-events="all" data-action="fix-pick" data-index="${i}" aria-label="${esc(sampleLabel(p))}" aria-pressed="${i===card.replay.index}" cx="${x}" cy="${y}" r="${i===card.replay.index?7:name?5:4}" stroke="#071322" fill="${p.uncertain?"#ffc67d":"#8acaff"}"><title>${sampleLabel(p)}</title></circle>`;
     const label=name?`<text x="${x}" y="${y+dy}" fill="#fff" stroke="#071322" stroke-width="3" paint-order="stroke" text-anchor="middle" font-size="11">${name} · ${clock(p.time)}</text>`:"";
     return {cmd:(start?"M":"L")+x+" "+y,mark:dot+label};
   });
@@ -200,6 +201,7 @@ export function updateFollow(card) {
   const time = Date.parse(p?.observed);
   if ((prev && (prev.time > now + 10000 || now >= prev.time + timeout(card))) ||
       (p && s.registration && p.registration && p.registration !== s.registration)) {
+    rememberFlight(card);
     stopFollow(card);
     card.view = [0,0];
     card.zoom = card.options.zoom;
@@ -211,7 +213,7 @@ export function updateFollow(card) {
     s.name = displayName(p);
     s.registration ||= p.registration;
     s.started ??= prev?.time ?? now;
-    s.points.push({ time, station:stationAtFix(card.weather,time), x: p.east_km, y: p.north_km, alt: p.altitude_ft,
+    s.points.push({ time, maneuver:p.maneuver, runway_hint:p.runway_hint, station:stationAtFix(card.weather,time), x: p.east_km, y: p.north_km, alt: p.altitude_ft,
       name: s.name, type: p.aircraft_type, airline: p.airline, vertical: p.vertical_fpm,
       ground: !!p.ground, phase: phase(p), approach: !!p.approach, event:p.airport_event,
       speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
@@ -651,11 +653,53 @@ function phaseText(card, p) {
   if (!card.lost) return phase(p);
   const outcome=card.history.find(row=>row.id===card.session.id &&
     Date.parse(row.observed)===card.session.points.at(-1).time)?.outcome;
-  return outcome==="Possible landing" ? "Possible landing · Unconfirmed" : outcome || "Last seen";
+  return ["Possible landing","Probable landing"].includes(outcome) ? outcome+" · Unconfirmed" : outcome || "Last seen";
 }
 
-function summary(card,points) {
-  if ((!card.lost && !card.session.archived) || (card.replay && card.replay.index!==card.replay.points.length-1)) return "";
+// GPX tracks use the inverse of the radar offset calculation. Never bridge
+// uncertain positions, gaps or missing reports with an invented leg.
+export function trackGPX(points,[lat0,lon0]) {
+  const segments=[];
+  let start=true;
+  for (const p of points) {
+    if (p.uncertain || ![p.x,p.y,p.time].every(Number.isFinite)) { start=true; continue; }
+    const lat=lat0+p.y/111.195;
+    const lon=lon0+p.x/(111.195*Math.cos((lat+lat0)*Math.PI/360));
+    if (start || p.gap) segments.push([]);
+    start=false;
+    const elevation=!p.ground && Number.isFinite(p.alt)?`<ele>${(p.alt*.3048).toFixed(1)}</ele>`:"";
+    segments.at(-1).push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}">${elevation}<time>${new Date(p.time).toISOString()}</time></trkpt>`);
+  }
+  if (!segments.length) return "";
+  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Airport Traffic ZA" xmlns="http://www.topografix.com/GPX/1/1"><trk>${segments.map(s=>`<trkseg>${s.join("")}</trkseg>`).join("")}</trk></gpx>`;
+}
+
+export function downloadTrack(card) {
+  const xml=trackGPX(card.replay?.points || card.session.points,card.data.centre);
+  if (!xml) return;
+  const link=document.createElement("a");
+  link.download=`${card.icao}-${String(card.session.name || "flight").replace(/[^a-z0-9_-]/gi,"_")}.gpx`;
+  link.href=URL.createObjectURL(new Blob([xml],{type:"application/gpx+xml"}));
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+
+function trackTools(card) {
+  const samples=card.replay?.points || card.session.points;
+  if (!samples.some(p=>!p.uncertain)) return "";
+  return `<button class="instrument-toggle" data-action="export-track" title="All reliable recorded points · altitude as reported">Export GPX</button>`;
+}
+
+export function rememberFlight(card) {
+  const s=card.session;
+  if (!s?.archived && s?.points?.length && s.points.at(-1).time<=Date.now()+10000) {
+    card.endedFlight=`<div class="ended-flight"><button data-action="dismiss-summary" aria-label="Dismiss flight summary">×</button>
+      <b>Follow ended · ${esc(s.name)}</b>${summary(card,s.points,true)}</div>`;
+  }
+}
+
+function summary(card,points,ended=false) {
+  if (!ended && ((!card.lost && !card.session.archived) || (card.replay && card.replay.index!==card.replay.points.length-1))) return "";
   const valid=points.filter(p=>!p.uncertain);
   const first=points[0], last=points.at(-1);
   let up=0,down=0,legs=0;
@@ -672,12 +716,16 @@ function summary(card,points) {
     approach?"Possible arrival · unconfirmed":valid.some(p=>p.phase==="Taking off")?"Probable departure":
     legs>=2 && !points.some(p=>p.gap || p.ground || p.uncertain) && valid.every(p=>p.alt>=10000) &&
       Math.hypot(first.x-last.x,first.y-last.y)>=card.data.radius_km?"Possible overflight":"Movement undetermined";
+  const stats=distanceStats(points);
+  const maneuver=valid.findLast(p=>p.maneuver);
   const stamp=p=>new Date(p.time+7200000).toISOString().slice(0,10)+" "+clock(p.time,true);
   return `<div class="flight-summary"><b>Flight summary · ${label}</b>
     <small>${stamp(first)}${first.time===last.time?"":" → "+stamp(last)} SAST</small>
+    ${stats.legs?`<small>Recorded distance ${stats.km.toFixed(1)} km · Peak ${peakReading(points,"alt"," ft")}</small>`:""}
+    ${maneuver?`<small>${esc(maneuver.maneuver)}</small>`:""}
     ${outcome?`<small>${esc(outcome)}</small>`:""}
     <small>${points.every(p=>p.ground)?"Ground reports only":legs?`Climb ${num(up," ft")} · Descent ${num(down," ft")}`:"Insufficient altitude samples"} · ${points.length} report${points.length===1?"":"s"}</small>
-    ${!card.replay && points.length>1?'<button class="instrument-toggle" data-action="summary-replay">Replay track</button>':""}</div>`;
+    ${!ended && !card.replay && points.length>1?'<button class="instrument-toggle" data-action="summary-replay">Replay track</button>':""}</div>`;
 }
 
 const validFix = p => !p.uncertain;
@@ -728,6 +776,19 @@ export function flightTrend(points) {
   return "Level segment";
 }
 
+function circuit(points) {
+  let run=[];
+  for (const p of points.slice(-8)) {
+    if (p.gap) run=[];
+    if (p.uncertain || p.ground || !Number.isFinite(p.alt)) run=[];
+    else run.push(p);
+  }
+  const x=run.map(p=>p.x),y=run.map(p=>p.y);
+  const left=Math.min(...x),top=Math.max(...y);
+  const scale=60/Math.max(.01,Math.max(...x)-left,top-Math.min(...y));
+  return `<svg width="72" height="72" role="img" aria-label="North-up sampled turn" style="float:right"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${run.map(p=>[6+(p.x-left)*scale,6+(top-p.y)*scale].join(",")).join(" ")}"/></svg>`;
+}
+
 function observation(points) {
   if (points.length<2) return "";
   let covered=0,airborne=0;
@@ -739,7 +800,10 @@ function observation(points) {
     if (!p.ground && !prev.ground) airborne+=dt;
   }
   const trend=flightTrend(points);
-  return `<small class="observation">${trend?`<b>${trend} · Estimated</b><br>`:""}Report span ${elapsedTime(points[0].time,points.at(-1).time)} · Observed ${elapsedTime(0,covered)} · Airborne ${elapsedTime(0,airborne)}<br>Distance joins recorded positions. Gaps and uncertain legs excluded from distance and observed time.</small>`;
+  const [a,b]=points.slice(-2);
+  const rate=trend && !b.gap && !a.ground && !a.uncertain && [a.alt,b.alt].every(Number.isFinite) && b.time>a.time ?
+    `Between reports ${num(Math.round((b.alt-a.alt)*60000/(b.time-a.time))," ft/min")}<br>`:"";
+  return `<small class="observation">${trend==="Possible holding pattern"?circuit(points):""}${rate}${trend?`<b>${trend} · Estimated</b><br>`:""}Report span ${elapsedTime(points[0].time,points.at(-1).time)} · Observed ${elapsedTime(0,covered)} · Airborne ${elapsedTime(0,airborne)}<br>Distance joins recorded positions. Gaps and uncertain legs excluded from distance and observed time.</small>`;
 }
 
 function progress(points) {
@@ -814,7 +878,11 @@ export function seekChart(card, event, chart) {
 }
 
 function projectionLabel(card, points) {
-  if (card.replay || card.lost || !card.options.vectors) return "";
+  if (card.replay || card.lost) return "";
+  if (!card.options.vectors) {
+    const edge=points.length>1 && projectionSeconds(points)===60 && boundary(points.at(-1),card.data.radius_km);
+    return edge?`<small class="edge-note" data-exit-label="true" data-edge="${edge.exit}">${exitLabel(edge.exit)}</small>`:"";
+  }
   const seconds = projectionSeconds(points);
   if (!seconds) return "";
   const end = points.at(-1).time + seconds * 1000;
@@ -823,7 +891,7 @@ function projectionLabel(card, points) {
 }
 
 function weatherInstruments(card,fix,points) {
-  const weather=recordedWeather(card,card.replay?.points)+followWeather(card,fix)+followModel(card,fix,projectionSeconds(points));
+  const weather=routeWeather(card)+recordedWeather(card,card.replay?.points)+followWeather(card,fix)+followModel(card,fix,projectionSeconds(points));
   if (card.browsingWeather) return '<small class="weather-note">Live aircraft weather paused · Select Now to restore</small>';
   if (!weather) return "";
   return `<button class="weather-toggle" data-action="toggle-weather" aria-expanded="${!card.weatherCollapsed}">
@@ -924,7 +992,7 @@ export function compactFollow(card, p) {
     ${timeline(card,true)}${saveRecorded(card)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
     ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${airportProgress(card,fix)}
-      ${autoReplay(card)}${summary(card,points)}${graphs(card)}${weatherInstruments(card,fix,points)}${progress(points)}</div>` : ""}
+      ${trackTools(card)}${observation(points)}${autoReplay(card)}${summary(card,points)}${graphs(card)}${weatherInstruments(card,fix,points)}${progress(points)}</div>` : ""}
   </div>`;
 }
 
@@ -961,7 +1029,8 @@ export function followPanel(card, p, home) {
   return header + `
     ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
-      <small>${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
+      <small>${r?"Recorded span":"Session"} ${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
+    ${last.runway_hint||last.maneuver?`<small class="amber">${esc([last.runway_hint && "Estimated RWY "+last.runway_hint,last.maneuver].filter(Boolean).join(" · "))}</small>`:""}
     ${provenance(card,points)}${contactNote(card,last)}${saveRecorded(card)}
     ${last.ground?strip(card,points):`<div class="instruments">
       ${metric("Altitude",num(last.alt," ft"))}
@@ -980,7 +1049,7 @@ export function followPanel(card, p, home) {
     ${graphs(card)}
     ${note && (!last.ground || card.lost || last.gap || last.uncertain)?`<small>${note}</small>`:""}
     ${progress(points)}${observation(points)}
-    ${projectionLabel(card,points)}${autoReplay(card)}
+    ${projectionLabel(card,points)}${autoReplay(card)}${trackTools(card)}
 
   </section>`;
 }

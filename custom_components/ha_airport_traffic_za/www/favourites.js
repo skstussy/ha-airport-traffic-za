@@ -1,4 +1,6 @@
-import {clock, esc} from "./ui.js";
+import {modelName} from "./aircraft.js";
+import {aircraftIcon} from "./tracking.js";
+import {clock, esc, illustration} from "./ui.js";
 
 const normal = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const flight = p => p?.booking_code || p?.flight_number || (p?.callsign!==p?.id && p?.callsign) || "";
@@ -30,6 +32,7 @@ function logRows(items) {
     if (old && v.first-old.last<1800000) {
       old.last=Math.max(old.last,v.last);
       if ((v.track_end || 0) > (old.track_end || 0)) Object.assign(old,{track:v.track,track_end:v.track_end,count:v.count});
+      old.aircraft_type ||= v.aircraft_type;
       old.airline ||= v.airline;
       old.registration ||= v.registration;
       old.callsign ||= v.callsign;
@@ -116,7 +119,51 @@ function bindCollection(spotter,rows,icao) {
   draw();
 }
 
-function logbook(rows) {
+// Open the original Commons page with its author and licence only on request.
+// No registration, position or logbook data is sent in a model search.
+const examples=new Map([
+  ["B738","20190618_-_Boeing_737-85P_ZS-SJW.jpg"],
+  ["A320","South_African_Airways,_ZS-SZG,_Airbus_A320-232_(50125000598).jpg"],
+  ["A346","Airbus_A340-642_'ZS-SNC'_South_African_Airways_(16145593745).jpg"]
+]);
+
+function manufacturer(type) {
+  const name=modelName(type);
+  if (/^(Dash |Twin Otter)/.test(name)) return "De Havilland Canada";
+  if (/^Jetstream/.test(name)) return "British Aerospace";
+  if (/^Kodiak/.test(name)) return "Quest / Daher";
+  if (/^Savannah/.test(name)) return "ICP";
+  if (/^HondaJet/.test(name)) return "Honda";
+  return name.split(" ")[0] || "Unidentified";
+}
+
+function gallery(rows,local,icao) {
+  const typed=rows.filter(v=>v.aircraft_type);
+  const types=counts(typed,v=>v.aircraft_type);
+  const ranking=pairs=>pairs.slice(0,6).map(([key,n])=>esc(key)+" × "+n).join(" · ") || "—";
+  const record=len=>ranking(counts(rows,v=>stamp(v.first).slice(0,len)).slice(0,1));
+  const olderTypes=new Set();
+  for (const row of typed) {
+    if (Date.now()-row.first>=86400000) olderTypes.add(row.aircraft_type);
+  }
+  return `<details class="spot-gallery"><summary>My collection · ${types.length} types</summary>
+    <small>Best day · ${record(10)} visits<br>Best month · ${record(7)} visits</small>
+    <small>Manufacturers · ${ranking(counts(typed,v=>manufacturer(v.aircraft_type)))}</small>
+    <small>Frequent registrations · ${ranking(counts(rows.filter(v=>v.registration),v=>v.registration))}</small>
+    <small>New = first logged in 24 h. Rare at ${esc(icao)} = only one aircraft of this type in retained radar history. Photos show examples of the model.</small>
+    <div>${types.map(([type,n])=>{
+      const name=modelName(type), file=examples.get(type);
+      const url="https://commons.wikimedia.org/wiki/"+(file?"File:"+encodeURIComponent(file):"Special:MediaSearch?type=image&search="+encodeURIComponent(name+" aircraft"));
+      return `<article>${illustration(aircraftIcon(type)[0],type,name || type)}
+        <b>${esc(name || type)}</b><small>${esc(type)} · ${n} visit${n===1?"":"s"}</small>
+        ${olderTypes.has(type)?"":"<strong>New to log</strong>"}
+        ${local?.[type]===1?`<strong>Rare at ${esc(icao)}</strong>`:""}
+        ${name?`<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${file?"Example photo":"Find photos"} ↗</a>`:""}</article>`;
+    }).join("")}</div>
+  </details>`;
+}
+
+function logbook(rows,local,icao) {
   const ports=counts(rows,v=>v.icao);
   const planes=counts(rows,v=>v.id);
   const totals=ports.map(([id,n])=>esc(id)+" · "+n).join("  /  ");
@@ -130,7 +177,7 @@ function logbook(rows) {
       <small>First · ${stamp(first)}<br>Latest · ${stamp(rows[0].last)}</small>
       <small>Visits by airport · ${totals}</small><small>Most seen · ${top}</small>
       <button type="button" data-export>Export CSV</button>
-      ${collection(rows)}`:
+      ${gallery(rows,local,icao)}${collection(rows)}`:
       "<small>New sightings of favourites will appear here from the next radar update. Alerts can stay off.</small>"}
     </section>`;
 }
@@ -176,6 +223,10 @@ export function openFavourites(card,plane,openHistory) {
         </div>
         <small class="duplicate amber" aria-live="polite"></small>
       </form>
+      ${card.preview?"":`<details class="type-alert"><summary>First-time type alerts · ${esc(card.icao)}</summary>
+        <small>Starts with retained aircraft types, or the first reliable scan if empty. One notification per new type while enabled. Turning off clears this list.</small>
+        <label>Notify on new type<select disabled data-type-phone></select></label><button disabled data-set-type>Apply alerts</button>
+      </details>`}
       <small role="status">Loading your favourites…</small>
       <div class="spotter"></div><div class="saved"></div>
     </div>`;
@@ -235,7 +286,7 @@ export function openFavourites(card,plane,openHistory) {
       card.stars=items.filter(item=>!item.manual);
       const rows=logRows(items);
       const spotter=dialog.querySelector(".spotter");
-      spotter.innerHTML=logbook(rows);
+      spotter.innerHTML=logbook(rows,card.preview?null:data.local_types,card.icao);
       bindCollection(spotter,rows,card.icao);
       spotter.onclick=async e=>{
         const button=e.target.closest("[data-visit]");
@@ -255,10 +306,18 @@ export function openFavourites(card,plane,openHistory) {
       const download=spotter.querySelector("[data-export]");
       if(download) download.onclick=()=>exportLog(rows);
       phone.innerHTML='<option value="">Off</option>'+data.phones.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+      const typePhone=dialog.querySelector("[data-type-phone]");
+      if (typePhone && Object.hasOwn(data,"type_phone")) {
+        const apply=dialog.querySelector("[data-set-type]");
+        typePhone.innerHTML=phone.innerHTML;
+        typePhone.value=data.type_phone || "";
+        typePhone.disabled=apply.disabled=false;
+        apply.onclick=()=>request("type_alert",{phone:typePhone.value});
+      }
       if (action==="save_favourite") {input.value="";plane=null;form.querySelector(".verify")?.remove();form.querySelector(".save-visit")?.remove();}
       loadSaved();
       input.disabled=note.disabled=kind.disabled=false;
-      status.textContent=fields.manual?(action==="remove_favourite"?"Manual sightings removed":"Sighting logged · No alerts or automatic tracking"):action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":fields.sighting?"Favourite saved · Sighting added to logbook":"Favourite saved";
+      status.textContent=action==="type_alert"?(data.type_phone?"First-time type alerts enabled":"Type alerts off"):fields.manual?(action==="remove_favourite"?"Manual sightings removed":"Sighting logged · No alerts or automatic tracking"):action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":fields.sighting?"Favourite saved · Sighting added to logbook":"Favourite saved";
       list.innerHTML=items.map((item,i)=>{
         const device=data.phones.find(d=>d.id===item.phone);
         const sightings=item.sightings || [];

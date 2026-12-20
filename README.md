@@ -20,6 +20,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.28.0
+
+- **Movements** now show estimated runway ends where the track supports them. Activity separates probable landings, possible go-arounds and touch-and-goes from ground-confirmed arrivals.
+- **Follow** lets you select recorded points on the full path, compare altitude and speed, check the climb or descent between reports, and download the track as GPX. A summary appears when tracking ends.
+- **Weather** adds animated runway airflow, a replay weather strip, recent runway wind components and next-hour forecast errors measured against later METAR reports. Light drizzle gets a minor change label.
+- **Spotting** adds a collection gallery, manufacturer and registration rankings, personal records, optional model photo links and opt-in first-time aircraft type alerts for configured airports.
+- **Appearance** is a button beside the bell. Choose density, adjust the desktop split, collapse traffic totals or have the radar follow HA sunrise and sunset. Forecast and Follow scroll independently on desktop. The card still follows Home Assistant by default and includes Midnight.
+
+[How to use the new controls](docs/guide.md#new-controls-in-0280)
+
 ## What’s new in 0.27.0
 
 **Follow Home Assistant** is the new default. Choose **Midnight**, **Light** or **Dark** in the card editor or open the radar layers menu to change the appearance on this device. The radar map has its own Automatic, Day and Night settings.

@@ -266,3 +266,29 @@ def test_restart_gap_and_local_profile():
     assert data["activity"]["groups"]["totals"]["Possible landings"] == [track["key"]]
     profile = resumed.profile("zsabc")
     assert profile["sample"] == 21 and profile["type_count"] == 1
+
+
+def test_future_forecast_verified_only_after_matching_report():
+    archive = FlightHistory(1)
+    target = NOW + timedelta(hours=1)
+    cells = [None] * 25
+    cells[12] = [0, 5, 7, 20, {"temp": 21}]
+    grid = {"frames": [{"time": int(target.timestamp()), "cells": cells}]}
+    assert not archive.verify_forecast(grid, NOW)["matches"]
+    cells[12][2] = 12
+    archive.verify_forecast(grid, NOW + timedelta(minutes=30))
+    assert len(archive.forecasts) == 1
+    other = FlightHistory(1)
+    other.restore([], target, forecasts=archive.forecasts + [{}, None])
+    report = dict(wind=25, speed_kt=12, temperature_c=20)
+    other.record_weather(dict(report, observed=NOW.isoformat()), target)
+    assert not other.verify_forecast(grid, target)["matches"]
+    later = target + timedelta(minutes=15)
+    other.record_weather(dict(report, observed=later.isoformat()), later)
+    result = other.verify_forecast(grid, later)
+    assert len(result["winds"]) == 2
+    assert result["matches"] == [
+        dict(time=int(target.timestamp() * 1000), lead=60, speed_kt=5, temperature_c=1)
+    ]
+    other.prune(later + timedelta(days=2))
+    assert not other.forecasts

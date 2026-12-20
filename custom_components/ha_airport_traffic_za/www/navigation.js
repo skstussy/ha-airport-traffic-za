@@ -88,7 +88,7 @@ export function navigation(card) {
 
   root.addEventListener("pointerdown", (e) => {
     const map = e.target.closest(".map");
-    if (!map || e.button !== 0 || !e.isPrimary || e.target.closest(".target,.windsock")) return;
+    if (!map || e.button !== 0 || !e.isPrimary || e.target.closest(".target,.windsock,[data-action=fix-pick]")) return;
     map.setPointerCapture(e.pointerId);
     card.drag = { map, start: position(e, map), id: e.pointerId };
   });

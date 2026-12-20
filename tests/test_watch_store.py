@@ -350,3 +350,46 @@ def test_one_off_sighting_is_private_and_never_subscribes(environment):
     fav.command(user, {**msg, "action": "remove_favourite"}, archives, {})
     assert len(fav.list(user)) == 1 and fav.enabled()
     book.deliver.assert_not_called()
+
+
+async def test_first_local_type_alert(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+    from custom_components.ha_airport_traffic_za.history import FlightHistory
+
+    book, entry, user, _, _ = environment
+    store = Mock()
+    fav = book.favourites = Favourites(Mock(), {}, book, store)
+    archive = FlightHistory(1)
+    phones = {"a": ("My phone", "my_phone")}
+    cmd = dict(icao="FACT", phone="a")
+    with pytest.raises(ValueError):
+        fav.configure_types(user, dict(cmd, phone="b"), phones, archive)
+    with pytest.raises(ValueError):
+        fav.configure_types(user, dict(cmd, view="FAOR"), phones, archive)
+    fav.configure_types(user, cmd, phones, archive)
+    plane = dict(id="a", aircraft_type="B738", observed=datetime.now(UTC).isoformat())
+    planes = [plane]
+    entry.runtime_data["radar"] = SimpleNamespace(
+        last_update_success=True, data={"traffic": {"aircraft": planes}}
+    )
+    await book.process(entry)
+    book.deliver.assert_not_called()
+    planes.extend(
+        [dict(plane, aircraft_type="C172", uncertain=True), dict(plane, aircraft_type="A320")]
+    )
+    book.readable.return_value = False
+    await book.process(entry)
+    book.deliver.assert_not_called()
+    book.readable.return_value = True
+    book.deliver.side_effect = [False, True]
+    await book.process(entry)
+    await book.process(entry)
+    message = book.deliver.await_args.args[2]["message"]
+    assert "A320" in message and "B738" not in message and "C172" not in message
+    fav = book.favourites = Favourites(
+        Mock(), {}, book, store, store.async_delay_save.call_args.args[0]()
+    )
+    await book.process(entry)
+    assert book.deliver.await_count == 2
+    fav.configure_types(user, dict(cmd, phone=""), phones, archive)
+    assert not fav.enabled()

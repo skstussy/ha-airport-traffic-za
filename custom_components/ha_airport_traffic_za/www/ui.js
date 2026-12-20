@@ -84,7 +84,7 @@ function trend(value, unit) {
 }
 
 // Local side profiles illustrate the airframe class. Never imply a specific livery.
-function illustration(kind,type,name) {
+export function illustration(kind,type,name) {
   if (!name || kind==="Aircraft" || kind==="Military aircraft") return jet(0,42,type);
   const heli=kind==="Helicopter",prop=["Light aircraft","Turboprop","Twin turboprop"].includes(kind);
   const wide=kind==="Wide-body";
@@ -123,7 +123,7 @@ function profile(p, home, places) {
     ["Track", trackKnown(p.track) ? Math.round(p.track) % 360 + "° " + compass(p.track) : "Unknown"],
     ["Vertical speed", num(p.vertical_fpm, " ft/min")],
     ["Radar distance", esc(p.distance_km.toFixed(1)) + " km"],
-    ["Movement", esc(phase(p))],
+    ["Movement", esc([phase(p),p.maneuver,p.runway_hint && "Est. RWY "+p.runway_hint].filter(Boolean).join(" · "))],
     ["Position time", clock(p.observed, true) + " · " + positionAge(p)],
   ];
   if (bearing) metrics.push(["From home", bearing]);
@@ -209,7 +209,7 @@ export function lastPosition(p, selectable = true) {
   return `<${tag} class="history" ${selectable ? `data-id="${esc(p.id)}"` : ""}>
     ${jet(p.track, 22, p.aircraft_type)}
     <span><b>${esc(displayName(p))}${number && number !== p.callsign ? " · " + esc(number) : ""}</b>
-    <small>${p.outcome ? esc(p.outcome)+(p.outcome==="Possible landing"?" · Unconfirmed":"") : inbound ? approachLabel[p.approach] + " · Landing unconfirmed" : "Last known position"}</small></span>
+    <small>${p.outcome ? esc(p.outcome)+(["Possible landing","Probable landing"].includes(p.outcome)?" · Unconfirmed":"") : inbound ? approachLabel[p.approach] + " · Landing unconfirmed" : "Last known position"}</small></span>
     <span>Last seen<small>${clock(p.observed)} SAST</small></span>
   </${tag}>`;
 }
@@ -255,7 +255,7 @@ export function liveBoard(rows, tab, planes) {
         : "";
       return `<${tag} class="row movement" ${action}>
       <span class="badge ${eta ? "mint" : ""}">${icon(eta ? "ground" : tab === "arrivals" ? "check" : "flight", 20)}</span>
-      <div><b>${esc(displayName(r))}</b><small>${esc(r.aircraft_type || r.registration)}</small></div>
+      <div><b>${esc(displayName(r))}</b><small>${esc(r.aircraft_type || r.registration)}${r.runway_hint?" · Est. RWY "+esc(r.runway_hint):""}</small></div>
       <div class="${eta ? "mint" : ""}">${esc(approachLabel[r.approach] || r.status)}<small>${eta ? num(r.airport_distance_km, " km") : esc(r.registration)}</small></div>
       <div><b>${eta ? estimate(r.time) : clock(r.time)}</b><small>${eta ? "Calc. ETA" : "Observed"}</small></div></${tag}>`;
     })

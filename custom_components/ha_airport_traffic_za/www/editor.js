@@ -40,13 +40,16 @@ const sections = {
 };
 const toggles = { ...radarOptions, ...sections };
 const appearances={ha:"Follow Home Assistant",midnight:"Midnight",light:"Light",dark:"Dark"};
-const maps={auto:"Automatic",day:"Day",night:"Night"};
+const maps={auto:"Automatic",day:"Day",night:"Night",sun:"HA sunrise / sunset"};
+const densities={compact:"Compact",standard:"Standard",detailed:"Detailed"};
+const splits={even:"Balanced",default:"Standard",radar:"Larger radar"};
 const choices=(items,current)=>Object.entries(items).map(([key,label])=>
   `<option value="${key}" ${key===current?"selected":""}>${label}</option>`).join("");
 
 export function appearanceFields(options,local=false) {
   const field=(key,label,items)=>`<label>${label}<select ${local?"data-appearance":"name"}="${key}">${choices(items,options[key])}</select></label>`;
-  return field("appearance","Appearance",appearances)+field("radar_theme","Radar map",maps);
+  return field("appearance","Appearance",appearances)+field("radar_theme","Radar map",maps)+
+    (local?field("density","Density",densities)+field("split","Desktop layout",splits):"");
 }
 
 export function applyAppearance(card,field,value) {
@@ -55,18 +58,22 @@ export function applyAppearance(card,field,value) {
   const defaults=cardOptions(config);
   const dark=hass.themes?.darkMode ?? matchMedia("(prefers-color-scheme: dark)").matches;
   const key="airport-appearance:"+JSON.stringify([hass.user?.id,config.entity,defaults.appearance,defaults.radar_theme]);
-  if (!field && key===card.appearanceKey && dark===card.appearanceDark) return;
+  const sun=hass.states?.["sun.sun"]?.state;
+  if (!field && card.sunState===sun && key===card.appearanceKey && dark===card.appearanceDark) return;
+  card.sunState=sun;
   card.appearanceKey=key;
   card.appearanceDark=dark;
   let saved;
   try { saved=JSON.parse(localStorage.getItem(key)); } catch { /* Storage may be disabled. */ }
   const options=card.appearance={
+    density:Object.hasOwn(densities,saved?.density)?saved.density:"standard",
+    split:Object.hasOwn(splits,saved?.split)?saved.split:"default",
     appearance:Object.hasOwn(appearances,saved?.appearance)?saved.appearance:defaults.appearance,
     radar_theme:Object.hasOwn(maps,saved?.radar_theme)?saved.radar_theme:defaults.radar_theme,
   };
   if (field) {
-    if (field==="reset") Object.assign(options,{appearance:defaults.appearance,radar_theme:defaults.radar_theme});
-    else if (field==="appearance" || field==="radar_theme") options[field]=value;
+    if (field==="reset") Object.assign(options,{density:"standard",split:"default",appearance:defaults.appearance,radar_theme:defaults.radar_theme});
+    else if (Object.hasOwn(options,field)) options[field]=value;
     try {
       if (field==="reset") localStorage.removeItem(key);
       else localStorage.setItem(key,JSON.stringify(options));
@@ -75,7 +82,14 @@ export function applyAppearance(card,field,value) {
   const light=options.appearance==="ha"?!dark:options.appearance==="light";
   card.setAttribute("appearance",options.appearance);
   card.setAttribute("scheme",light?"light":"dark");
-  card.toggleAttribute("day-map",options.radar_theme==="auto"?light:options.radar_theme==="day");
+  card.setAttribute("density",options.density);
+  card.setAttribute("split",options.split);
+  const day=toDaylight(sun,light);
+  card.toggleAttribute("day-map",options.radar_theme==="sun"?day:options.radar_theme==="auto"?light:options.radar_theme==="day");
+}
+
+function toDaylight(sun,fallback) {
+  return sun==="above_horizon" || (sun!=="below_horizon" && fallback);
 }
 
 const preferences = [

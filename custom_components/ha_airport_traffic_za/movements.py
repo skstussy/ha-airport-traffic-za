@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from .const import AIRPORTS
 from .feeds import Record, offset
 from .flight_events import AIRLINES, flight_code, identifiers
+from .runway_data import RUNWAYS
 
 # Airport elevation (ft) and true runway headings in either direction, from
 # OurAirports airports.csv and runways.csv. Hoedspruit lacks heading data.
@@ -48,6 +49,34 @@ class Observation:
     ground: bool
     approaching: bool
     identity: tuple[str, str | None, str | None]
+    runway: str | None = None
+    touchdown: bool = False
+
+
+def runway_hint(code, plane, inbound):
+    """Estimate a runway end from heading and cross-track distance. Reject ties."""
+    heading = plane.get("track")
+    if heading is None or not 0 <= heading <= 360 or plane.get("uncertain"):
+        return None
+    matches = []
+    for a, x, y, b, u, v, _ in RUNWAYS.get(code, ()):
+        for name, lon, lat, end_lon, end_lat in ((a, x, y, u, v), (b, u, v, x, y)):
+            dx, dy = offset(end_lat, end_lon, (lat, lon))
+            angle = math.atan2(dx, dy)
+            error = abs((heading - math.degrees(angle) + 180) % 360 - 180)
+            if error > 16:
+                continue
+            e, n = offset(plane["latitude"], plane["longitude"], (lat, lon))
+            along = e * math.sin(angle) + n * math.cos(angle)
+            lateral = abs(e * math.cos(angle) - n * math.sin(angle))
+            if (inbound and not -16 <= along <= 0.6) or (not inbound and not 0 <= along <= 18):
+                continue
+            if lateral <= min(1.2, 0.45 + abs(along) * 0.055):
+                matches.append((lateral + error / 35, name))
+    matches.sort()
+    if not matches or (len(matches) > 1 and matches[1][0] - matches[0][0] < 0.25):
+        return None
+    return matches[0][1]
 
 
 def _row(p: Record, distance: float, status: str, when: datetime) -> Record:
@@ -59,6 +88,7 @@ def _row(p: Record, distance: float, status: str, when: datetime) -> Record:
         "aircraft_type": p["aircraft_type"],
         "airport_distance_km": round(distance, 1),
         "status": status,
+        **({"runway_hint": p["runway_hint"]} if p.get("runway_hint") else {}),
         "time": when.isoformat(),
         "time_source": "calculated" if status == "Approaching" else "observed",
     }
@@ -93,6 +123,7 @@ class MovementTracker:
 
     def __init__(self, icao: str):
         airport = AIRPORTS[icao]
+        self.icao = icao
         self.centre = (airport.lat, airport.lon)
         self.elevation, self.headings = FIELDS[icao]
         self.previous: dict[str, Observation] = {}
@@ -147,6 +178,8 @@ class MovementTracker:
                     "track",
                     "observed",
                     "approach",
+                    "runway_hint",
+                    "maneuver",
                 )
             }
             # A low aligned final can support a hint only after the signal goes
@@ -158,7 +191,9 @@ class MovementTracker:
                 and (p.get("vertical_fpm") or 0) <= -130
                 and 35 <= p["speed_kt"] <= 210
             ):
-                current[ident]["outcome"] = "Possible landing"
+                current[ident]["outcome"] = (
+                    "Probable landing" if p.get("supported_final") else "Possible landing"
+                )
             elif (
                 p["distance_km"] >= radius * 0.85
                 and (p.get("speed_kt") or 0) >= 60
@@ -258,6 +293,8 @@ class MovementTracker:
                     and prev.distance <= 16
                     and when > prev.time
                 ):
+                    if prev.runway:
+                        p["runway_hint"] = prev.runway
                     self.landings[ident] = _row(p, distance, "Landed", when)
                     p.update(airport_event="arrival", flight_phase="Confirmed on ground")
                 if distance <= 4:
@@ -267,7 +304,14 @@ class MovementTracker:
                         "Taxiing" if p["movement"] == "Taxiing" else "Confirmed on ground",
                     )
                 self.previous[ident] = Observation(
-                    when, distance, None, distance <= 4, False, identity
+                    when,
+                    distance,
+                    None,
+                    distance <= 4,
+                    False,
+                    identity,
+                    p.get("runway_hint"),
+                    p.get("airport_event") == "arrival",
                 )
                 continue
 
@@ -347,6 +391,21 @@ class MovementTracker:
                     final = distance <= 12 and aligned and miss <= 1.8 and height <= 3000
                     p["approach"] = "final" if final else "likely"
                     p["flight_phase"] = "Final approach" if final else "Likely approach"
+                    if runway := runway_hint(self.icao, p, True):
+                        p["runway_hint"] = runway
+                        if (
+                            final
+                            and prev
+                            and prev.approaching
+                            and prev.runway == runway
+                            and prev.time < when
+                            and prev.distance > distance
+                            and prev.altitude is not None
+                            and prev.altitude > alt
+                            and height <= 350
+                            and distance <= 2.6
+                        ):
+                            p["supported_final"] = True
                     self.last_approach[ident] = when
                     eta = _eta(now, when, distance, closing, height, vertical)
                     p.update(movement="Approaching", calculated_eta=eta.isoformat())
@@ -356,6 +415,8 @@ class MovementTracker:
                     approaching_now = True
                 elif outbound or (initial_climb and ident not in self.landings):
                     p["movement"] = "Climbing"
+                    if runway := runway_hint(self.icao, p, False):
+                        p["runway_hint"] = runway
                     if ident not in self.departures:
                         p["airport_event"] = "departure"
                         self.departures[ident] = _row(p, distance, "Departed", when)
@@ -364,8 +425,31 @@ class MovementTracker:
                 elif ident in self.departures and vertical > 0:
                     p["movement"] = "Climbing"
 
+                # An uninterrupted climb back along the approach axis is only
+                # a display clue. A touch requires an intervening ground fix.
+                if (
+                    prev
+                    and prev.runway
+                    and prev.time < when
+                    and (when - prev.time).total_seconds() <= 240
+                    and (prev.touchdown or prev.approaching)
+                    and vertical >= 300
+                    and height >= 150
+                    and distance <= 15
+                    and runway_hint(self.icao, p, False) == prev.runway
+                ):
+                    if prev.touchdown:
+                        p["maneuver"] = "Possible touch-and-go"
+                    elif (
+                        prev.distance <= 6
+                        and prev.altitude is not None
+                        and alt > prev.altitude + 100
+                    ):
+                        p["maneuver"] = "Possible go-around"
+                    if p.get("maneuver"):
+                        p["runway_hint"] = prev.runway
             self.previous[ident] = Observation(
-                when, distance, alt, False, approaching_now, identity
+                when, distance, alt, False, approaching_now, identity, p.get("runway_hint")
             )
 
         approaching.sort(key=lambda r: r["time"])

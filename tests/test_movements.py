@@ -317,3 +317,29 @@ def test_different_registration_does_not_confirm_landing():
     replay(tracker, 0, dict(APPROACH, r="ZS-ABC"))
     replay(tracker, 30, dict(GROUND, r="ZS-XYZ"))
     assert not tracker.landings
+
+
+@pytest.mark.parametrize("touch", [True, False])
+def test_runway_and_missed_approach(touch):
+    tracker = MovementTracker("FACT")
+
+    def observe(seconds, row):
+        now = T + timedelta(seconds=seconds)
+        planes = aircraft([row], tracker.centre, 80, False, now)
+        tracker.update(planes, now)
+        tracker.last_seen(planes, now, 80)
+        return planes[0]
+
+    first = observe(0, dict(APPROACH, lat=-33.94, lon=18.594, alt_baro=900))
+    assert first["runway_hint"] == "19"
+    last = observe(25, dict(APPROACH, lat=-33.954, lon=18.5985, alt_baro=390))
+    assert last["supported_final"]
+    assert tracker.last_seen([], T + timedelta(seconds=45), 80)[0]["outcome"] == "Probable landing"
+    assert not tracker.landings
+    if touch:
+        assert observe(55, GROUND)["airport_event"] == "arrival"
+    climb = observe(128, CLIMB)
+    assert climb["runway_hint"] == "19"
+    assert climb["maneuver"] == ("Possible touch-and-go" if touch else "Possible go-around")
+    assert bool(tracker.landings) == touch
+    assert bool(tracker.departures) == touch
