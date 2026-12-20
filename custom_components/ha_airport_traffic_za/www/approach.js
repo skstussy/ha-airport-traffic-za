@@ -1,0 +1,84 @@
+// Geometric estimates for hobby viewing. ADS-B reports ground track,
+// not aircraft pitch, bank, indicated airspeed or a published glide slope.
+import { ageLabel } from "./aircraft.js";
+import { strip } from "./runway-evidence.js";
+import { identityCheck } from "./tracking.js";
+import { esc, num } from "./ui.js";
+
+const valid=Number.isFinite;
+const delta=(a,b)=>(a-b+540)%360-180;
+const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x));
+const course=v=>valid(v) && v>=0 && v<=360;
+
+export function geometry(card,p,end=p.runway_hint) {
+  const axis=strip(card,end);
+  const elevation=card.data?.airport_elevation_ft;
+  const height=valid(elevation) && valid(p.alt)?p.alt-elevation:null;
+  const angle=valid(p.vertical) && valid(p.speed) && p.speed>=35?
+    Math.atan2(p.vertical*60,p.speed*6076)*180/Math.PI:null;
+  if (!axis || !course(p.track)) return {height,angle};
+  const start=axis.at(0), a=axis.angle*Math.PI/180;
+  const offset=(p.x-start.x)*Math.cos(a)-(p.y-start.y)*Math.sin(a);
+  const km=-axis.along(p)*axis.len;
+  const deviation=valid(height) && km>0?height-(50+km*3280.84*Math.tan(Math.PI/60)):null;
+  return {axis,km,offset,angle,height,deviation,heading:delta(p.track,axis.angle)};
+}
+
+// A second descending observation is essential on longer finals. A turn
+// onto final is allowed, but never extrapolate across a gap or go-around.
+export function extendedEvidence(card,p,prior,end) {
+  const g=geometry(card,p,end);
+  const r=Math.hypot(p.x,p.y);
+  if (!(g.km>0 && g.km<=16 && r<=16)) return "Outside 16 km";
+  if (!prior || prior.ground || prior.uncertain || prior.maneuver || identityCheck(prior).warning ||
+      p.gap || prior.gap || !(p.time>prior.time && p.time-prior.time<=330000) ||
+      !valid(prior.alt) || prior.alt-p.alt<150 || Math.hypot(prior.x,prior.y)<r+.5 ||
+      prior.runway_hint && prior.runway_hint!==end) return "Need two consistent descending reports";
+  if (!(p.final || p.likely) || !p.runway_hint || Math.abs(g.heading)>8 || Math.abs(g.offset)>.4)
+    return "Need closer runway alignment";
+  if (!valid(g.height) || !valid(g.angle) || g.height<250 || g.height>3500 ||
+      Math.abs(g.deviation)>Math.max(300,g.km*42) || g.angle< -4.5 || g.angle> -1.7 ||
+      !(p.speed>=70 && p.speed<=220)) return "Height, speed or descent outside preview range";
+  return "";
+}
+
+export function approachDisplay(card,p) {
+  if (p.ground || p.uncertain) return "";
+  const {height,angle,km,offset,heading,deviation}=geometry(card,p);
+  const aligned=p.approach && !p.maneuver && !p.gap && km>0 && km<=16 && Math.abs(heading)<=25 && Math.abs(offset)<2;
+  const w=p.station,age=p.time-Date.parse(w?.observed);
+  const wind=age>=0 && age<=5400000 && course(w.wind) && course(p.track) && valid(w.speed_kt) && w.speed_kt>0;
+  const relative=wind?Math.round(delta(w.wind,p.track)):null;
+  const vsi=valid(p.vertical);
+  const rate=vsi?clamp(p.vertical/4000,1):0;
+  const y=valid(angle)?clamp(angle*3,19):0;
+  const offsetText=Math.abs(offset)<.005?"On centreline":Math.round(Math.abs(offset)*1000)+" m "+(offset<0?"left":"right");
+  const slopeText=Math.abs(deviation)<5?"On reference":num(Math.round(Math.abs(deviation))," ft")+(deviation<0?" below":" above");
+  const label=card.replay?"Recorded fix":card.lost?"Last fix":"Report age";
+  return `<section class="flight-guidance">
+    <small>${label} · ${card.replay || card.lost?"Recorded":`<span data-age="${p.time}">${ageLabel(p.time)}</span>`} · ${p.gap?"Gap before fix":p.warning?"Check identity":"Reported data"}</small>
+    <svg viewBox="0 0 278 84" role="img" aria-label="Estimated flight path against a level reference, vertical speed and wind relative to track">
+      <defs><clipPath id="horizon-mask"><circle cx="46" cy="41" r="37"/></clipPath></defs>
+      <g clip-path="url(#horizon-mask)">
+        <path fill="#295976" d="M6 0H86V82H6Z"/>
+        <g transform="translate(0 ${y})"><path d="M6 41H86V103H6Z" fill="#604c3c"/>
+        <path d="M6 41H86M34 26H58M34 56H58" stroke="#fff" opacity=".8"/></g>
+        ${valid(angle)?'<path d="M20 40H38L46 45L54 40H72" stroke="#ffdc80" fill="none" stroke-width="3"/>':""}
+        <text x="46" y="67" fill="white">${valid(angle)?angle.toFixed(1)+"°":"—"}</text>
+      </g>
+      <g stroke="currentColor" opacity=".6"><path d="M105 9V75M100 9H110M100 25H110M97 42H113M100 59H110M100 75H110"/></g>
+      ${vsi?`<path fill="var(--mint)" transform="translate(105 ${42-33*rate})" d="M0 0L-11 -5V5Z"/>`:""}
+      <g fill="currentColor"><text x="127" y="13">+4k</text><text x="127" y="46">0</text><text x="127" y="78">−4k</text>
+      <text x="171" y="30">V/S</text><text x="171" y="46">${vsi?Math.round(p.vertical):"—"}</text><text x="171" y="60">ft/min</text></g>
+      <circle cx="240" cy="40" r="31" stroke="currentColor" fill="none" opacity=".4"/>
+      <path fill="currentColor" d="M240 27l4 11 10 7v3l-12 -3v8h-4v-8l-12 3v-3l10 -7Z"/>
+      ${wind?`<path transform="rotate(${relative} 240 40)" d="M240 4v18m-5 -6 5 6 5 -6" stroke="var(--mint)" stroke-width="3" fill="none"/>`:""}
+    </svg>
+    <small>Est. flight path · Attitude unavailable · ${wind?"Wind from "+(Math.abs(relative)<1?"ahead":Math.abs(relative)+"° "+(relative<0?"left":"right")):"No directional wind"}</small>
+    ${valid(height)?`<small>${num(Math.round(height)," ft")} relative to airport elevation</small>`:""}
+    ${aligned?`<div class="path-guide"><small>RWY ${esc(p.runway_hint)} · ${offsetText}</small>
+      <div><i style="left:${50+clamp(offset*90,48)}%"></i></div>
+      ${valid(deviation)?`<small>3° reference · ${slopeText} · 50 ft at threshold</small>
+      <div><i style="left:${50+clamp(deviation/10,48)}%"></i></div>`:""}</div>`:""}
+  </section>`;
+}

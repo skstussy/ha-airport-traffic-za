@@ -177,6 +177,8 @@ def open_dashboard(browser, width, *, requests=None):
             "airport-motion.js",
             "director.js",
             "live-director.js",
+            "approach.js",
+            "identification.js",
             "runway-evidence.js",
             "airports.js",
             "library.js",
@@ -3948,6 +3950,202 @@ def test_native_fullscreen_exit_with_open_clips(browser):
     assert page.evaluate("card.hasAttribute('wide-map') && !!card.replay")
     page.keyboard.press("Escape")
     assert page.evaluate("!card.hasAttribute('wide-map') && !!card.replay")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_extended_final_director(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 840})
+    page.evaluate(
+        """async ([h,path])=>{
+        window.card=document.querySelector("airport-traffic-za");
+        card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<400?"ha":"midnight"});
+        const {strip}=await import(path+"/runway-evidence.js");
+        const a=h.states["sensor.cpt_airborne"].attributes;
+        a.airport_elevation_ft=151;
+        const axis=strip({icao:"FACT",data:a},"01");
+        const p=a.aircraft[0];
+        window.scan=(km,alt,visible=true,climb=-960)=>{
+          const pos=axis.at(-km/axis.len);
+          const time=new Date(Date.now()-1500).toISOString();
+          const flight={...p,callsign:"LNK929T",aircraft_type:"E190",track:(axis.angle+360)%360,
+             approach:km>16?"likely":"final",runway_hint:"01",east_km:pos.x,north_km:pos.y,
+             vertical_fpm:climb,altitude_ft:alt,speed_kt:180,observed:time};
+          card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],
+             attributes:{...a,updated:time,aircraft:visible?[flight]:[]}}}};
+        };
+        scan(22,5925);
+        card.setAttribute("wide-map","");card.render();
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    page.get_by_label("Automatic airport director").click()
+    assert not loc(".final-projection").count()
+    page.clock.fast_forward(210000)
+    page.evaluate("scan(9.9,1800)")
+    assert loc(".final-projection").count() == 1
+    assert "Extended final" in loc(".compact-follow").inner_text()
+    loc(".compact-follow [data-action=instruments]").click()
+    assert "Aligned" in loc(".compact-follow .gauges").inner_text()
+    assert "3° reference" in loc(".compact-follow .flight-guidance").inner_text()
+    assert "649 ft relative" in loc(".compact-follow .flight-guidance").inner_text()
+    assert loc(".compact-follow").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    assert page.evaluate(
+        """async path=>{
+        const {finalLeg}=await import(path+"/airport-motion.js");
+        const s=card.session, p=s.points.at(-1);
+        return [{gap:true},{vertical:300},{speed:300},{alt:5900},{maneuver:"Go-around"},
+          {track:220},{uncertain:true},{runway_hint:"19"}].every(change=>
+          !finalLeg({...card,session:{...s,points:[s.points[0],{...p,...change}]}}));
+    }""",
+        CARD_PATH,
+    )
+    page.clock.fast_forward(210000)
+    page.evaluate("scan(0,0,false)")
+    assert loc(".landing-preview").count() == 1
+    assert "Unconfirmed" in loc(".compact-follow").inner_text()
+    page.clock.fast_forward(3000)
+    page.evaluate("scan(7,2050,true,650)")
+    assert not loc(".landing-preview,.final-projection").count()
+    assert not errors
+    page.close()
+
+
+def test_quiet_director_preferences_and_return(browser):
+    page, errors = open_dashboard(browser, 1200)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      window.queries=[];
+      card.setConfig({entity:"sensor.cpt_airborne"});
+      const a=h.states["sensor.cpt_airborne"].attributes;
+      const p={id:"a",key:"a",name:"TEST01",type:"B789",x:-1.8,y:7,event:"departure",
+        time:Date.now(),runway_hint:"01",track:345,alt:3000,speed:190};
+      h.callWS=async msg=>{
+        queries.push(msg.type);
+        if(msg.from_minute===0)return {frames:[{time:p.time,planes:[{...p}]}]};
+        return {};
+      };
+      window.report=visible=>{
+        const time=new Date().toISOString();
+        const planes=visible?[{...a.aircraft[0],observed:time},{...a.aircraft[1],observed:time,
+          airport_event:"departure",flight_phase:"Taking off",runway_hint:"01"}]:[];
+        card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],
+          attributes:{...a,updated:time,aircraft:planes}}}};
+      };
+      report(false);
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    page.get_by_label("Automatic airport director").click()
+    assert "No aircraft" in loc(".director-box").inner_text()
+    page.get_by_label("Director settings").click()
+    loc(".director-dialog select[name=priority]").select_option("Departures")
+    loc(".director-dialog select[name=seconds]").select_option("12")
+    loc(".director-dialog input").check()
+    loc(".director-dialog .watch").click()
+    loc(".quiet-reel .roll-plane").wait_for()
+    assert page.evaluate("!card.replay && !card.session")
+    page.evaluate("report(true)")
+    assert not loc(".quiet-reel").count()
+    assert page.evaluate("card.follow==='ZS-FGB' && card.director.seconds===12")
+    assert "SAA327" in loc(".director-box").inner_text()
+    page.clock.fast_forward(13000)
+    page.evaluate("card.tick()")
+    assert page.evaluate("card.follow==='ZS-SZF'")
+    assert not page.evaluate("queries.some(q=>q.endsWith('/follow_refresh'))")
+    assert not errors
+    page.close()
+
+
+def test_visit_conflict_and_local_type(browser):
+    page, errors = open_dashboard(browser, 1220)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        card.setConfig({entity:"sensor.cpt_airborne"});
+        const a=h.states["sensor.cpt_airborne"].attributes;
+        window.fix=speed=>{
+          const time=new Date().toISOString();
+          card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],
+             attributes:{...a,updated:time,aircraft:[{...a.aircraft[0],aircraft_type:"PA18",observed:time,speed_kt:speed}]}}}};
+        };
+        fix(325);
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    page.clock.fast_forward(210000)
+    page.evaluate("fix(168)")
+    assert "Check aircraft type and speed" in loc(".quality").inner_text()
+    loc("[data-action=edit-type]").click()
+    loc(".edit-type input").fill("B738")
+    loc(".edit-type .watch").click()
+    loc(".edit-type").wait_for(state="detached")
+    assert "Local type" in loc(".type-edit").inner_text()
+    assert page.evaluate(
+        "card.planes[0].aircraft_type==='B738' && card.data.aircraft[0].aircraft_type==='PA18'"
+    )
+    loc(".type-edit").click()
+    loc(".edit-type .undo").click()
+    assert page.evaluate("card.planes[0].aircraft_type==='PA18'")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width,height", [(355, 810), (840, 420), (1240, 810)])
+def test_cinema_band_and_slow_motion(browser, width, height):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": height})
+    page.evaluate(
+        """async ([h,path])=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const {showHistory}=await import(path+"/follow.js");
+      card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<400?"ha":"midnight"});card.hass=h;
+      const time=Date.parse("2026-12-15T22:30:00Z");
+      const p={id:"a",key:"a",name:"TEST01",type:"B789",x:1.4,y:-5,outcome:"Probable landing",
+          approach:true,time,runway_hint:"01",track:345,alt:900,speed:140};
+      card.setAttribute("wide-map","");
+      showHistory(card,{id:"airport",name:"FACT",airport:true,day:"2026-12-16",
+        points:[{time,planes:[p],station:{observed:new Date(time-300000).toISOString(),visibility_km:4}}]});
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc("[data-action=step-movement]").last.click()
+    loc("[data-clip-position]").fill("510")
+    loc("[data-action=side-size]").click()
+    loc("[data-action=slow-focus]").click()
+    assert page.evaluate("card.replay.slow && card.replay.progress===.51")
+    for item in (
+        ".roll-flap",
+        ".roll-spoiler",
+        ".tyre",
+        ".tyre-smoke",
+        ".edge-lights",
+        ".strip-haze",
+    ):
+        assert loc(".large-side " + item).count() == 1
+    assert loc(".large-side").evaluate("""el=>{
+      const a=el.getBoundingClientRect(),b=el.closest(".plot").querySelector(".map").getBoundingClientRect();
+      return a.top>=b.bottom-1 && a.height>40 && a.bottom<=innerHeight;
+    }""")
+    assert loc(".roll-plane").evaluate(
+        "el=>Math.abs(el.getAnimations()[0].effect.getComputedTiming().progress-.51)<.001"
+    )
+    loc(".queue-controls [data-action=play-follow]").click()
+    page.clock.fast_forward(900)
+    assert page.evaluate(
+        """async path=>{
+      const {clipPosition}=await import(path+"/director.js");
+      const t=clipPosition(card.replay);return t>.54 && t<.60;
+    }""",
+        CARD_PATH,
+    )
     assert not errors
     page.close()
 

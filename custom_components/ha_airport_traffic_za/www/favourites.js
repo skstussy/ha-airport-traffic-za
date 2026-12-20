@@ -261,6 +261,24 @@ function bindDiscovery(dialog,data,request) {
   draw();
 }
 
+function records(rows) {
+  const days=new Map(), first=new Map();
+  for (const v of rows) {
+    const key=stamp(v.first).slice(0,10);
+    if (!days.has(key)) days.set(key,new Set());
+    days.get(key).add(v.id);
+    if (!first.has(v.id) || first.get(v.id)>key) first.set(v.id,key);
+  }
+  const today=stamp(Date.now()).slice(0,10);
+  const count=days.get(today)?.size||0;
+  const best=[...days].sort((a,b)=>b[1].size-a[1].size)[0];
+  const fresh=[...first.values()].filter(day=>day===today).length;
+  const badge=count>=10?"Double digits":count>=5?"Five aircraft":fresh?"New discovery":count?"First spot":"Awaiting a sighting";
+  return `<div class="daily-records"><b>Today · ${badge}</b>
+    <small>${count} distinct aircraft · ${fresh} first sightings · SAST</small>
+    <small>Personal best · ${best[1].size} on ${best[0]} · Retained logbook</small></div>`;
+}
+
 function logbook(rows,local,icao) {
   const ports=counts(rows,v=>v.icao);
   const planes=counts(rows,v=>v.id);
@@ -269,7 +287,7 @@ function logbook(rows,local,icao) {
   const first=Math.min(...rows.map(v=>v.first));
   return `<section class="logbook"><b>Spotting logbook</b>
     <small>Configured airports · A visit ends after 30 minutes without a sighting. Up to 100 visits per favourite, stored locally. SAST.</small>
-    ${rows.length?`<div class="log-totals"><span><b>${rows.length}</b>Visits</span><span><b>${planes.length}</b>Aircraft</span><span><b>${ports.length}</b>Airports</span></div>
+    ${rows.length?`${records(rows)}<div class="log-totals"><span><b>${rows.length}</b>Visits</span><span><b>${planes.length}</b>Aircraft</span><span><b>${ports.length}</b>Airports</span></div>
       <small class="milestone">${planes.length} unique aircraft · ${planes.filter(([,n])=>n>1).length} returning · ${counts(rows.filter(v=>v.aircraft_type),v=>v.aircraft_type).length} types<br>
         Next milestone · ${[5,10,25,50,100,250,500,1000].find(n=>n>planes.length) || (Math.floor(planes.length/1000)+1)*1000} aircraft</small>
       <small>First · ${stamp(first)}<br>Latest · ${stamp(rows[0].last)}</small>

@@ -557,6 +557,85 @@ class FlightHistory:
             if self.changed:
                 self.changed()
 
+    def match_routes(self, board):
+        """Retain unambiguous endpoints from already matched local services."""
+        modified = False
+        for direction, field in (("arrivals", "origin"), ("departures", "destination")):
+            candidates = defaultdict(set)
+            for row in board.get(direction, []):
+                if (
+                    not row.get("id")
+                    or not row.get("time")
+                    or row.get("cancelled")
+                    or row.get(field) not in PLACES
+                ):
+                    continue
+                when = int(datetime.fromisoformat(row["time"]).timestamp() * 1000)
+                visits = [
+                    t
+                    for t in self.tracks.values()
+                    if t["id"] == row["id"]
+                    and (not row.get("registration") or row["registration"] == t["registration"])
+                    and (not row.get("callsign") or row["callsign"] == t["name"])
+                    and t["points"][0]["time"] - 300000 <= when <= t["points"][-1]["time"] + 900000
+                ]
+                if len(visits) == 1:
+                    candidates[visits[0]["key"]].add(row[field])
+            for key, codes in candidates.items():
+                t = self.tracks[key]
+                code = next(iter(codes))
+                if len(codes) != 1 or any(p.get(field) and p[field] != code for p in t["points"]):
+                    if t.pop("matched_" + field, None):
+                        modified = True
+                    continue
+                if t.get("matched_" + field) != code:
+                    t["matched_" + field] = code
+                    modified = True
+        if modified and self.changed:
+            self.changed()
+
+    def identity_context(self):
+        """Bounded visit evidence for display. Never rewrite a received observation."""
+        types = defaultdict(set)
+        addresses = defaultdict(set)
+        peaks = {}
+        for t in self.tracks.values():
+            reg = t.get("registration")
+            if reg:
+                addresses[t["id"]].add(reg)
+            for p in t["points"]:
+                if p.get("uncertain"):
+                    continue
+                if reg and p.get("type"):
+                    types[reg].add(p["type"])
+                if not p.get("ground") and isinstance(p.get("speed"), (int, float)):
+                    peaks[t["key"]] = max(peaks.get(t["key"], 0), p["speed"])
+        return {
+            t["key"]: {
+                "peak": peaks.get(t["key"]),
+                "type_changed": len(types[t.get("registration")]) > 1,
+                "registration_changed": len(addresses[t["id"]]) > 1,
+            }
+            for t in self.tracks.values()
+        }
+
+    def with_identity(self, aircraft):
+        """Only attach context to a visit containing the exact live fix."""
+        context = self.identity_context()
+        latest = {t["id"]: t for t in self.tracks.values()}
+        result = []
+        for plane in aircraft:
+            t = latest.get(plane.get("id"))
+            if (
+                t
+                and plane.get("observed")
+                and t["points"][-1]["time"]
+                == int(datetime.fromisoformat(plane["observed"]).timestamp() * 1000)
+            ):
+                plane = {**plane, "identity_context": context[t["key"]]}
+            result.append(plane)
+        return result
+
     def trends(self, start, interval, now=None):
         """Include empty polls. Never turn a missing day into zero traffic."""
         days = []
@@ -787,6 +866,7 @@ class FlightHistory:
                 # forward or manufacture positions between radar snapshots.
                 # Compare against the entire retained window, even if the
                 # viewer has selected only a few minutes for replay.
+                context = self.identity_context()
                 first = {}
                 types = defaultdict(set)
                 for t in self.tracks.values():
@@ -804,18 +884,23 @@ class FlightHistory:
                 for t in self.tracks.values():
                     for p in t["points"]:
                         if lo <= p["batch"] < hi:
-                            route = p.get(
-                                "destination" if p.get("event") == "departure" else "origin"
-                            )
+                            endpoint = "destination" if p.get("event") == "departure" else "origin"
+                            route = p.get(endpoint) or t.get("matched_" + endpoint)
                             batches[p["batch"]].append(
                                 {
                                     **p,
                                     "id": t["id"],
                                     "key": t["key"],
                                     "booking": t.get("booking_code"),
+                                    "identity_context": context[t["key"]],
                                     "first_visit": first.get(t.get("registration"), (None, None))[1]
                                     == t["key"],
                                     "rare_type": len(types.get(p.get("type"), ())) == 1,
+                                    **(
+                                        {"route_match": route}
+                                        if route and not p.get(endpoint)
+                                        else {}
+                                    ),
                                     "international": route in PLACES and PLACES[route][2] != "ZA",
                                     **(
                                         {"outcome": t["outcome"]}

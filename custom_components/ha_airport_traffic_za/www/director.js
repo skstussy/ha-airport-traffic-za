@@ -27,10 +27,10 @@ const highlight=c=>c.leg && ["Matched","Strong estimate"].includes(c.confidence)
 // by HA to this aircraft and movement. Never infer a country from a callsign.
 function international(card,{takeoff,p}) {
   if (p.international) return true;
-  if (takeoff?p.destination:p.origin) return false;
+  if (p.route_match || (takeoff?p.destination:p.origin)) return false;
   const board=card.timing;
   const rows=(board?.[takeoff?"departures":"arrivals"]||[]).filter(row=>
-    row.id===p.id && (!row.registration || !p.registration || row.registration===p.registration) &&
+    !row.cancelled && row.id===p.id && (!row.callsign || row.callsign===p.name) && (!row.registration || !p.registration || row.registration===p.registration) &&
     Math.abs(Date.parse(row.time)-p.time)<=300000);
   const country=rows.length===1 && board.places?.[rows[0].airport]?.country;
   return !!country && country!=="ZA";
@@ -48,17 +48,52 @@ function topicsFor(card,c,airline) {
   return tags;
 }
 
+// Greedy selection rewards varied directions, types and airlines, with a
+// strong penalty for repeating the same aircraft. Preserve playback order.
+export function pickHighlights(card,list) {
+  const airline=read(card,"airline");
+  const pool=list.filter(highlight).map(c=>({c,score:topicsFor(card,c,airline).length}));
+  const chosen=[];
+  while (pool.length && chosen.length<10) {
+    pool.sort((a,b)=>b.score-a.score);
+    const {c}=pool.shift();
+    chosen.push(c);
+    for (const item of pool) {
+      const x=item.c;
+      if (x.p.id===c.p.id) item.score-=8;
+      if (x.takeoff===c.takeoff) item.score-=1;
+      if (x.p.type && x.p.type===c.p.type) item.score-=.7;
+      if (x.p.airline && x.p.airline===c.p.airline) item.score-=.7;
+    }
+  }
+  return chosen.sort((a,b)=>a.index-b.index);
+}
+
 // One clock drives the camera, map, phase label and side elevation. Store a
 // fraction while paused so changing speed never moves the playhead.
+// Spend three times as long over rotation or flare. The public cursor
+// always measures path progress, so a bookmark has the same meaning at any rate.
+function focusStart(r) {
+  return r.queue?.[r.cursor]?.takeoff ? .48 : .36;
+}
+function elapsedFraction(r,t) {
+  if (!r.slow) return t;
+  return (t+2*Math.max(0,Math.min(.22,t-focusStart(r))))/1.44;
+}
+
 export function clipPosition(r) {
-  return r.playing ? Math.max(0,Math.min(1,1-(r.next-Date.now())/r.duration)) : r.progress??0;
+  if (!r.playing) return r.progress??0;
+  const t=Math.max(0,Math.min(1,1-(r.next-Date.now())/r.duration));
+  if (!r.slow) return t;
+  const u=t*1.44, start=focusStart(r);
+  return Math.min(1,u<=start?u:u<=start+.66?start+(u-start)/3:u-.44);
 }
 
 export function cue(r,rate,play,progress=clipPosition(r)) {
   r.progress=progress;
   r.playing=play;
-  r.duration=6400/rate;
-  r.next=Date.now()+(1-progress)*r.duration;
+  r.duration=6400/rate*(r.slow?1.44:1);
+  r.next=Date.now()+(1-elapsedFraction(r,progress))*r.duration;
 }
 
 export function selectMovement(r,cursor,play,rate) {
@@ -84,6 +119,7 @@ export function advanceMovement(r,rate) {
 }
 
 function phaseAt(clip,t) {
+  if (clip.leg?.exit && t>.87) return "Runway exit";
   if (clip.takeoff) return t<.5?"Takeoff roll":t<.65?"Rotation":"Climb";
   return t<.34?"Approach":t<.47?"Flare":t<.57?"Touchdown":"Rollout";
 }
@@ -101,7 +137,7 @@ export function updateProgress(card,position) {
   const t=position??clipPosition(r);
   const label=phaseAt(r.queue[r.cursor],t)+" · "+Math.round(t*100)+"%";
   slider.value=Math.round(t*1000);
-  if (label!==slider.getAttribute("aria-valuetext") || position!=null || !r.playing) {
+  if (label!==slider.getAttribute("aria-valuetext") || !r.playing) {
     slider.setAttribute("aria-valuetext",label);
     const mark=root.querySelector("[data-action=bookmark]");
     if (mark) mark.textContent=bookmarkLabel(r,t);
@@ -131,7 +167,11 @@ export function seekClip(card,input) {
 export function directorAction(card,action,button) {
   const r=card.replay;
   if (!card.session?.airport || !r) return;
-  if (action==="side-size") r.largeSide=!r.largeSide;
+  if (action==="slow-focus" && r.queue) {
+    const at=clipPosition(r);
+    r.slow=!r.slow;
+    cue(r,card.rate,r.playing,at);
+  } else if (action==="side-size") r.largeSide=!r.largeSide;
   else if (action==="bookmark") {
     const event=r.queue?.[r.cursor];
     if (!event) return;
@@ -193,7 +233,8 @@ export function movementRail(card) {
       <button data-action="loop" aria-pressed="${!!r.loop}">Loop</button>
       <button data-action="camera" aria-pressed="${r.camera!==false}" title="Automatically frame illustrated runway movements">Camera</button>
       <button data-action="camera-mode" aria-label="Camera angle · ${r.cameraMode||"Track"}" title="Switch between aircraft tracking, fixed runway and overview">${r.cameraMode||"Track"} ↻</button>
-      ${event?`<button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
+      ${event?`<button data-action="slow-focus" aria-pressed="${!!r.slow}" title="Slow rotation or touchdown to one third speed">Slow motion</button>
+        <button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
         <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>`:""}
       ${event?'<button data-action="all-scans">All scans</button>':""}
     </div>
@@ -292,7 +333,7 @@ export function openClips(card) {
       stage.textContent="No matching movements. Try a different runway or flight.";
       return;
     }
-    stage.innerHTML=rollStrip([clip])+`<small>${esc([clip.p.airline,clip.p.type,clip.p.registration].filter(Boolean).join(" · "))}${clip.leg?"":" · Side view only"}</small>`;
+    stage.innerHTML=rollStrip([clip],card)+`<small>${esc([clip.p.airline,clip.p.type,clip.p.registration,clip.p.route_match && "Timetable · "+clip.p.route_match].filter(Boolean).join(" · "))}${clip.leg?"":" · Side view only"}</small>`;
     const labels=topicsFor(card,clip,airline.value.trim());
     if (labels.length) stage.insertAdjacentHTML("beforeend",`<small class="mint">${labels.join(" · ")}</small>`);
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
@@ -354,10 +395,7 @@ export function openClips(card) {
   get(".next").onclick=()=>step(1);
   get(".loop").onclick=()=>get(".loop").setAttribute("aria-pressed",String(r.loop=!r.loop));
   get(".highlights").onclick=()=>{
-    // Rank supported clips by spotting interest, then play in time order.
-    const score=c=>topicsFor(card,c,airline.value.trim()).length;
-    const good=list.filter(highlight).sort((a,b)=>score(b)-score(a));
-    watch(good.slice(0,10).sort((a,b)=>a.index-b.index));
+    watch(pickHighlights(card,list));
   };
   get(".watch").onclick=()=>watch(list);
   function watch(queue) {

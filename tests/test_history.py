@@ -53,6 +53,37 @@ def test_replay_spotting_context():
     assert all("rare_type" not in p for t in h.tracks.values() for p in t["points"])
 
 
+def test_identity_and_route_evidence_stays_local_to_visit():
+    h = FlightHistory()
+    a = sample(aircraft_type="PA18", speed_kt=325)
+    b = sample(210, aircraft_type="PA18", speed_kt=168, airport_event="arrival")
+    h.record([a], 210, NOW)
+    h.record([b], 210, NOW + timedelta(seconds=210))
+    displayed = h.with_identity([b])[0]
+    assert displayed["identity_context"]["peak"] == 325 and "identity_context" not in b
+    row = {"id": b["id"], "callsign": "TEST1", "time": b["observed"], "origin": "LHR"}
+
+    def frames():
+        return h.read(now=NOW + timedelta(seconds=220), day="2026-12-19", minutes=(0, 1440))[
+            "frames"
+        ]
+
+    h.match_routes({"arrivals": [row, {**row, "origin": "JNB"}]})
+    assert not frames()[-1]["planes"][0]["international"]
+    h.match_routes({"arrivals": [row]})
+    p = frames()[-1]["planes"][0]
+    assert p["route_match"] == "LHR" and p["international"] and "origin" not in p
+    h.match_routes({"arrivals": [row, {**row, "origin": "JNB"}]})
+    assert not frames()[-1]["planes"][0]["international"]
+    c = sample(420, aircraft_type="B738", speed_kt=140, callsign="OTHER")
+    h.record([c], 210, NOW + timedelta(seconds=420))
+    context = h.with_identity([c])[0]["identity_context"]
+    assert context["peak"] == 140 and context["type_changed"]
+    d = sample(630, registration="ZS-XYZ")
+    h.record([d], 210, NOW + timedelta(seconds=630))
+    assert h.with_identity([d])[0]["identity_context"]["registration_changed"]
+
+
 def test_history_gaps_and_expiry():
     h = FlightHistory()
     h.record([sample()], 210, NOW)

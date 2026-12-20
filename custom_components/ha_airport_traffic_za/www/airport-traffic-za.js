@@ -1,5 +1,6 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
-import { directLive, toggleDirector } from "./live-director.js";
+import { identify, editType } from "./identification.js";
+import { directLive, toggleDirector, directorSettings, directorBadge, animateDirector } from "./live-director.js";
 import { openClips, directorAction, seekClip } from "./director.js";
 import { animateContinuation } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
@@ -47,11 +48,12 @@ const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 function upgradeNotice(card,version) {
   if (!version || version===cardVersion) return "";
   const key="airport-upgrade:"+version;
-  if (card.checkedUpgrade!==version && card.isConnected && /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname)
+  if ((card.checkedUpgrade!==version || card.retryUpgrade) && card.isConnected && /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname)
       && /^\d+\.\d+\.\d+$/.test(version) && version.localeCompare(cardVersion,"en",{numeric:true})>0) {
     card.checkedUpgrade=version;
+    card.retryUpgrade=false;
     try {
-      if (!sessionStorage.getItem(key) && !document.hidden && !card.session && !card.layers &&
+      if (!sessionStorage.getItem(key) && !document.hidden && !card.session && !card.director && !card.layers &&
           !card.preview && !card.query && !card.shadowRoot.activeElement && !location.search) {
         card.upgradeDue=Date.now()+10000;
       }
@@ -82,6 +84,13 @@ class AirportTrafficZA extends HTMLElement {
       this.upgradeDue=null;
       const hint=this.shadowRoot.querySelector("[data-upgrade]");
       if (hint) hint.textContent="Reload to use the installed version.";
+    };
+    this.resumeUpgrade=()=>{
+      if (document.hidden || !this.checkedUpgrade || this.checkedUpgrade===cardVersion ||
+          this.session || this.director || this.layers || this.preview || this.query ||
+          this.matches(":fullscreen,[wide-map]") || this.shadowRoot.querySelector("dialog[open]")) return;
+      this.retryUpgrade=true;
+      this.render();
     };
     this.motion=matchMedia("(prefers-reduced-motion: reduce)");
     this.motionChanged=()=>{ if (this.data) this.render(); };
@@ -291,10 +300,12 @@ class AirportTrafficZA extends HTMLElement {
           this.render();
           return;
         }
+        if (action==="edit-type") return editType(this,el.dataset.plane);
+        if (action==="director-options") return directorSettings(this);
         if (action==="live-director") return toggleDirector(this);
         if (["follow","play-follow","auto-replay","previous","next","boost"].includes(action)) this.director=null;
         if (action==="runway-clips") return openClips(this);
-        if (["loop","camera","camera-mode","side-size","bookmark","movement","step-movement","all-scans"].includes(action))
+        if (["loop","camera","camera-mode","side-size","slow-focus","bookmark","movement","step-movement","all-scans"].includes(action))
           return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
           this.boost=this.boost?.left?null:{session:this.session,left:3,note:"Early scans complete"};
@@ -531,6 +542,7 @@ class AirportTrafficZA extends HTMLElement {
   connectedCallback() {
     for (const event of ["pointerdown","keydown","wheel","visibilitychange"])
       document.addEventListener(event,this.cancelUpgrade,true);
+    document.addEventListener("visibilitychange",this.resumeUpgrade);
     this.motion.addEventListener("change",this.motionChanged);
     this.visibility.observe(this);
     if (this.data) this.render();
@@ -542,6 +554,7 @@ class AirportTrafficZA extends HTMLElement {
     this.cancelUpgrade();
     for (const event of ["pointerdown","keydown","wheel","visibilitychange"])
       document.removeEventListener(event,this.cancelUpgrade,true);
+    document.removeEventListener("visibilitychange",this.resumeUpgrade);
     this.motion.removeEventListener("change",this.motionChanged);
     stopWind(this);
     this.rainView = null;
@@ -587,7 +600,7 @@ class AirportTrafficZA extends HTMLElement {
     this.recoverIfStale(Date.now());
     if (this.upgradeDue && Date.now()>=this.upgradeDue) {
       this.cancelUpgrade();
-      if (!document.hidden && !this.session && !this.layers && !this.shadowRoot.activeElement &&
+      if (!document.hidden && !this.session && !this.director && !this.query && !this.preview && !this.layers && !this.shadowRoot.activeElement &&
           !this.shadowRoot.querySelector("dialog[open]") && !this.matches(":fullscreen,[wide-map]") &&
           this.last[0]?.attributes?.integration_version===this.checkedUpgrade &&
           /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname) && !location.search) {
@@ -757,7 +770,7 @@ class AirportTrafficZA extends HTMLElement {
       this.rainLoop=false;
       loadWeather(this,cardOptions(this.config));
     }
-    if (userChanged) { this.budget = null; this.endedFlight=this.finished=null; }
+    if (userChanged) { this.idVisits=null; this.budget = null; this.endedFlight=this.finished=null; }
     this.observeQuota(radar?.attributes);
     if (userChanged) {
       this.model = null;
@@ -805,7 +818,7 @@ class AirportTrafficZA extends HTMLElement {
       this.previous.clear();
       this.trails.clear();
     }
-    this.planes = this.online ? attrs.aircraft : [];
+    this.planes = this.online ? identify(this,attrs.aircraft) : [];
     this.history = this.online ? (attrs.last_seen || []) : [];
     this.movements = {
       arrivals:
@@ -1089,14 +1102,14 @@ class AirportTrafficZA extends HTMLElement {
        ${pathOverview(this,scale)}${exitMarker(this,scale)}
        ${markers}${this.estimatePosition && this.follow && !frame?`<g class="position-estimate" data-scale="${scale}" pointer-events="none" stroke="#ffd28a" stroke-width="2" fill="none"></g>`:""}</g></svg>
        ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : miniPanel(this)}
-       ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
+       ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay · Scan" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${this.away?esc(d.iata)+" · ":""}${+range.toFixed(1)} km</div>
        ${wide?this.displayTools():""}
-       ${this.director?`<button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${this.director.reason}</button>`:""}
+       ${directorBadge(this)}
        <div class="maptools">
-         ${this.replay?"":`<button data-action="live-director" aria-label="Automatic airport director" title="Automatic airport director · Follow arrivals and departures" aria-pressed="${!!this.director}">▶︎</button>`}
+         ${this.replay?"":`<button data-action="live-director" aria-label="Automatic airport director" title="Automatic airport director · Follow arrivals and departures" aria-pressed="${!!this.director}"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8L13 12L7 16ZM17 9L22 6V18L17 15Z" fill="currentColor"/></svg></button>`}
          <button data-action="layers" aria-label="Radar layers and colour key" title="Radar layers and colour key" aria-expanded="${this.layers}">${icon("layers")}</button>
          <button data-action="labels" aria-label="Aircraft labels" title="Aircraft labels" aria-pressed="${this.labels}">${icon("labels")}</button>
          <button data-action="fullscreen" aria-label="${wide ? "Exit fullscreen" : "Fullscreen radar"}" title="${wide ? "Exit fullscreen" : "Fullscreen radar"}">${icon(wide ? "shrink" : "fullscreen")}</button>
@@ -1207,6 +1220,7 @@ class AirportTrafficZA extends HTMLElement {
           ${frame ? "" : details(selected, this.detail, home, this.timing?.places)}
           ${!this.session && selected && !selected.historical?localWind(this,{x:selected.east_km,y:selected.north_km,alt:selected.altitude_ft,ground:selected.ground,uncertain:selected.uncertain}):""}
           ${frame ? "" : starButton(this,current)}
+          ${!frame && current?.registration && !current.historical && !this.session?`<button class="type-edit" data-action="edit-type" data-plane="${esc(current.id)}">${current.corrected?"Local type · "+esc(current.aircraft_type):"Correct type"}</button>`:""}
           ${!this.preview && !frame && current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
         </div>
         ${wide && this.session?.airport ? "" : followPanel(this, selected, home)}
@@ -1311,6 +1325,7 @@ class AirportTrafficZA extends HTMLElement {
     drawRain(this, scale);
     drawField(this,fieldFrame,scale,cloudTransition(this,fieldFrame));
     refreshModel(this);
+    if (this.director) animateDirector(this);
     if (wide) positionPanel(this);
     animateReplay(this, scale);
     if (this.lost || this.follow) animateContinuation(this,scale);

@@ -1079,14 +1079,40 @@ main.expanded{display:block}
 .playlists .moments:not(:empty){margin-top:8px}
 .playlists .moments button{overflow-wrap:anywhere}
 .playlists [data-topic]{min-width:min(129px,100%)}
-.runway-inset.large-side{display:grid;top:auto;bottom:15%;width:min(90%,690px)}
-.large-side .roll-strip svg{max-height:155px}
-@media(min-width:900px){:host(:is(:fullscreen,[wide-map])) .large-side{left:32%;width:56%}}
-@media(max-width:899px){.runway-inset.large-side{top:78px;bottom:auto}}
-.plot:has(.director-status)+.wx-hud{top:90px}
-.plot:has(.director-status) .forecast{top:91px}
-.plot:has(.director-status):has(.forecast)+.wx-hud{top:120px}
-.director-status{position:absolute;top:56px;left:12px;background:var(--surface);color:var(--mint);font-size:12px;padding:6px 10px;border-radius:8px;border:1px solid var(--line)}
+/* The enlarged strip owns a separate band. The map never extends behind it. */
+.plot:has(.large-side){--side-h:clamp(90px,21dvh,184px)}
+.runway-inset.large-side{position:static;transform:none;display:grid;width:100%;height:var(--side-h);padding:0 6px;box-sizing:border-box}
+.large-side .roll-strip{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+.large-side .roll-strip svg{height:100%;max-height:none}
+.large-side small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+:host(:not(:fullscreen,[wide-map])) .plot:has(.large-side) .zoom{bottom:calc(var(--side-h) + 10px)}
+:host(:is(:fullscreen,[wide-map]):not([map-only],[panels-hidden])) .plot:has(.compact-follow):not(:has(.flight-path)):has(.large-side) .map{height:calc(100% - var(--side-h) - 64px)}
+:host(:is(:fullscreen,[wide-map])) .large-side{position:absolute;inset:auto auto 58px 0;width:calc(100% - var(--flightwidth,min(420px,33vw)) - 20px)}
+@media(max-width:899px) and (min-height:481px),(max-width:609px){
+  :host(:is(:fullscreen,[wide-map])) .plot:has(.large-side){--side-h:clamp(66px,13dvh,120px)}
+  :host(:is(:fullscreen,[wide-map])) .large-side{width:100%;bottom:46%}
+  :host(:is(:fullscreen,[wide-map]):not([map-only],[panels-hidden])) .plot:has(.compact-follow):not(:has(.flight-path)):has(.large-side) .map{height:calc(54% - var(--side-h) - 60px)}
+}
+:host(:is([map-only],[panels-hidden])) .runway-inset.large-side{display:none}
+.type-edit{color:var(--mint);padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;margin:5px}
+.edit-type input{display:block;padding:9px;background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:8px;width:100%;box-sizing:border-box}
+.director-box{position:absolute;top:56px;left:12px;max-width:min(340px,90%);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px 6px}
+.director-box button{color:var(--mint);font-size:12px;padding:4px 6px}
+.director-box small{display:block;font-size:11px;color:var(--sub);max-width:100%;padding:0 4px 4px;overflow-wrap:anywhere}
+.quiet-reel{width:min(290px,80vw)}
+.quiet-reel .runway-reason{display:none}
+.plot:has(.director-box)+.wx-hud{top:118px}
+.plot:has(.director-box) .forecast{top:118px}
+.plot:has(.director-box):has(.forecast)+.wx-hud{top:148px}
+.plot:has(.quiet-reel)+.wx-hud{top:252px}
+@container(max-width:580px){.director-box{top:47px;max-width:88%}.director-box small{font-size:10px}.director-box button{font-size:11px}}
+.plot:has(.quiet-reel) .forecast{top:228px}
+.plot:has(.quiet-reel):has(.forecast)+.wx-hud{top:264px}
+.flight-guidance{margin:8px 0;padding:8px;background:var(--raised);color:var(--ink);border-radius:9px;font-size:12px;text-align:left}
+.flight-guidance svg{display:block;width:100%;max-height:96px;margin:5px auto;font:600 10px system-ui;text-anchor:middle}
+.flight-guidance small{display:block;line-height:1.45}
+.path-guide>div{height:6px;position:relative;border-radius:4px;background:linear-gradient(to right,var(--line) 49.5%,var(--sub) 49.5% 50.5%,var(--line) 50.5%);margin:6px 3px}
+.path-guide i{position:absolute;top:-2px;height:10px;width:4px;margin-left:-2px;background:var(--mint);border-radius:3px}
 .gauges{padding:7px 0;margin:6px 0;border-block:1px solid var(--line);text-align:left}
 .gauges>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:4px;margin:6px 0}
 .gauges svg{display:block;width:min(100%,75px);margin:auto}
@@ -1103,5 +1129,5 @@ main.expanded{display:block}
   :host(:is(:fullscreen,[wide-map]):not([map-only],[panels-hidden])) .plot:has(.compact-follow):not(:has(.flight-path)) .map{height:calc(54% - 54px);margin-top:0;position:relative;top:54px}
   .runway-inset{top:74px;width:min(66%,290px)}
 }
-@media(max-width:450px){.range{max-width:calc(100% - 190px)}.director-status{top:48px;font-size:10px}}
+@media(max-width:450px){.range{max-width:calc(100% - 190px)}.director-box{top:48px;font-size:10px}}
 `;

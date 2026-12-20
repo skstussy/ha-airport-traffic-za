@@ -225,6 +225,7 @@ async def radar(
             "iata": apt.iata,
             "centre": centre,
             "airport_position": [apt.lat, apt.lon],
+            "airport_elevation_ft": getattr(tracker, "elevation", None),
             "radius_km": radius,
             "overhead_km": overhead,
             "updated": now.isoformat(),

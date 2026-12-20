@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.35.0
+
+- **Longer final approaches.** Follow can illustrate a well-supported descent from up to 16 km away. A hollow marker shows estimated progress towards the threshold while the reported aircraft stays visible.
+- **Automatic airport director.** Choose a priority and time per flight, see upcoming aircraft and opt into recorded highlights during quiet periods. Eligible live traffic takes over automatically.
+- **Cinematic replay.** Large side view gets a dedicated area. Slow motion focuses on rotation and touchdown. Watch the gear, flaps, spoilers and wheels, with runway lights at night and haze when recorded visibility supports it.
+- **Identification and spotting.** Type and speed conflicts remain visible as an aircraft slows. Save a local type correction by registration. Explore a more varied highlight reel, better international flight matching and daily spotting records.
+- **Follow instruments.** See estimated flight path, vertical speed, height above airport elevation, relative wind, centreline offset and a 3° reference when data permits.
+
+The director explains quiet periods, near-zero heading differences read **Aligned**, and an idle airport dashboard can retry an upgrade refresh when its tab becomes visible.
+
+Native Home Assistant themes and Midnight remain available. No new paid services, API keys or radar requests are required. Illustrations are estimates for hobby viewing. They never confirm a landing or add observations to Home Assistant.
+
+[See the 0.35.0 guide](docs/guide.md#new-controls-in-0350).
+
 ## What’s new in 0.34.0
 
 - Use **▶ Automatic airport director** on the radar to follow arrivals and departures hands-free. A final approach takes priority. In quiet periods the view returns to the airport.

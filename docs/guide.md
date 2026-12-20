@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.34.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.35.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,11 +81,37 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.35.0
+
+### Watch the next arrival
+
+Choose **Automatic airport director** on the radar, then open the gear beside **■ Director**. Pick Balanced, Arrivals, Departures, Wide-bodies or Favourites. Choose 12, 22, 45 or 90 seconds per flight. A final approach can stay longer. The line below the controls shows upcoming aircraft, an arrival estimate when available or a reason for waiting. The queue changes with each report.
+
+**Show recorded highlights during quiet periods** is off by default. When enabled, it plays short side views from today’s supported airport recordings in SAST. The map stays live. A suitable live report takes priority. This reads local history and leaves the radar polling interval unchanged. Preferences are saved for your Home Assistant user and airport in this browser. Starting the director is still opt-in.
+
+### Understand an estimated approach
+
+Use **Follow → Illustrate lost final** with Auto zoom and the runway layer. The director enables this for its selections. Beyond 8 km, an illustration requires two consistent inbound reports, a runway hint, a plausible height above the field, close alignment and a steady descent. It can start up to 16 km from the airport. A hollow marker shows estimated progress towards the runway threshold. The aircraft symbol stays at the reported fix. A missed report on a supported final may trigger a short illustrated landing. New reports replace the estimate. A gap, go-around or conflicting data can suppress it.
+
+**Show instruments** adds a flight-path display calculated from vertical rate and ground speed. Actual pitch and bank are unavailable. The arrows show vertical speed and airport wind relative to the reported track when available. On an aligned approach the bars show lateral offset and height relative to a geometric 3° line passing 50 ft above the threshold, using airport elevation. This is a hobby display. Never use it for navigation.
+
+### Watch a movement in detail
+
+In **Airport replay**, choose a runway clip, then **Large side view**. **Slow motion** runs the rotation or touchdown portion at one third of the selected speed and keeps the camera, aircraft and progress slider together. The illustration uses estimated daylight for edge lights and recorded visibility below 8 km for haze. A slow, off-centre ground report near the far end of a runway can support an illustrated turn off the strip. No exit is inferred from contact loss alone.
+
+### Check a type or review your spotting day
+
+Select a registered live aircraft outside Follow, then choose **Correct type**. Enter a two to four character ICAO aircraft type such as B738. Use **Local type → Use reported type** to undo it. The last 200 corrections stay in this browser for your Home Assistant user. Home Assistant retains the original reports. The card can flag a conflicting type, registration or earlier speed during a visit even after the aircraft slows.
+
+The spotting logbook counts distinct aircraft by visit start date in SAST. First sightings and personal bests use the retained logbook. Highlight selection favours a mix of aircraft, airlines and directions. The international filter can use a unique matched timetable endpoint even after the flight leaves the board. A callsign alone cannot establish a route.
+
+After a HACS update restart Home Assistant and reload the dashboard. On future updates, an idle dedicated airport tab can retry its refresh when it becomes visible. Active Follow, replay, director and fullscreen sessions are protected.
+
 ## New controls in 0.34.0
 
 ### Watch the airport hands-free
 
-Choose **▶ Automatic airport director** beside Layers on the live radar. This is an opt-in mode for the current session. It uses existing radar reports and local history. Favourites and heavy aircraft have priority within the rotation. Approaches and departures rotate about every 22 seconds. A final approach takes precedence and stays on screen until the report changes or expires. When nothing qualifies, the director shows the airport overview. Use **■ Director** or the same toolbar button to stop.
+Choose **Automatic airport director** beside Layers on the live radar. This is an opt-in mode for the current session. It uses existing radar reports and local history. Favourites and heavy aircraft have priority within the rotation. Approaches and departures rotate every 22 seconds by default. A final approach takes precedence and stays on screen until the report changes or expires. When nothing qualifies, the director shows the airport overview. Use **■ Director** or the same toolbar button to stop.
 
 The director enables **Illustrate lost final** for its automatic selections. If radar contact ends on a supported descending final, the illustration runs for about ten seconds before selection resumes. Gaps, conflicting readings and go-arounds can prevent the illustration. The last observed report remains the source of the instruments. Motion, lights, gear and touchdown are artistic estimates for hobby viewing.
 

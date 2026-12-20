@@ -42,6 +42,14 @@ export const approachLabel = {
 
 // Advisory only. A callsign can legitimately differ from a registration.
 export function readingWarning(p) {
+  if (p.visitWarning) return p.visitWarning;
+  const evidence=p.identity_context;
+  if (evidence?.registration_changed) return "Registration differs across retained visits";
+  if (evidence?.type_changed) return "Aircraft type differs for this registration";
+  if (evidence?.peak>(p.speed_kt??p.speed??0)) {
+    const warning=readingWarning({...p,identity_context:null,speed_kt:evidence.peak,ground:false});
+    if (warning) return warning+" · Earlier in this visit";
+  }
   const speed=p.speed_kt??p.speed;
   const climb=p.vertical_fpm??p.vertical;
   const reg = String(p.registration || "").toUpperCase().replace(/-/g,"");

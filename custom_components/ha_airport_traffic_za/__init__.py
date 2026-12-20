@@ -99,6 +99,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             history.record(
                 data["traffic"]["aircraft"], seconds, missing=data["traffic"].get("last_seen", [])
             )
+            data["traffic"]["aircraft"] = history.with_identity(data["traffic"]["aircraft"])
             return data
         except FeedError as err:
             if not token and isinstance(err, RateLimited):
@@ -181,6 +182,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             tracker.scheduled_arrivals = schedule.data["arrivals"]
             data = comparisons(schedule.data, movements, datetime.now(UTC), AIRPORTS[icao].iata)
+            history.match_routes(data)
             initial = timing.data is None
             timing.async_set_updated_data(data)
             async_dispatcher_send(hass, timing_signal(icao), data, initial)
