@@ -113,6 +113,15 @@ export function followWeather(card, fix) {
   </button>`;
 }
 
+// Keep each component pair with its own runway heading, including near ties.
+export function runwayWinds(icao,w) {
+  if (!w || (!direction(w) && w.speed_kt!==0)) return "<small>No steady model wind for this hour</small>";
+  return (runways[icao] || []).map(row=>[row[0],row[3]].map((id,i)=>{
+    const [along,across]=w.speed_kt===0?["Calm","Cross 0 kt"]:components(w,bearingOf(row)+i*Math.PI);
+    return `<div class="runway-wind"><b>RWY ${esc(id)}</b><span class="${along.startsWith("Tail")?"amber":"mint"}">${along}</span><span>${across}</span></div>`;
+  }).join("")).join("");
+}
+
 // Rank geometric runway ends by observed headwind only. This never indicates ATC use.
 export function windAlignment(icao,w) {
   if (!w || !direction(w) || w.wind_sector?.length || !finite(Date.parse(w.observed)) ||
@@ -125,8 +134,8 @@ export function windAlignment(icao,w) {
   if (!best || best.head<0.1) return "";
   const top=ends.filter(e=>best.head-e.head<.1).map(e=>esc(e.id)).join(" / ");
   return `<div class="alignment"><b>Most headwind · RWY ${top}</b>
-    <small>${components(w,best.bearing).join(" · ")} · estimate</small>
-    <small>Observed wind only · Actual runway in use unknown</small></div>`;
+    ${runwayWinds(icao,w)}
+    <small>Observed estimates · L/R from each runway heading · Actual runway in use unknown</small></div>`;
 }
 
 export function crosswinds(icao) {

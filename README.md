@@ -20,7 +20,21 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.25.0
+## What’s new in 0.26.0
+
+**Follow an aircraft from its first retained report.** If the live position matches a saved flight, Follow opens with the earlier track, graphs and coverage gaps. The panel counts history and live reports separately. [Example Follow panel](docs/follow26.png)
+
+**Explore a week of flights.** Open **Activity → Weekly patterns** and select an airline, aircraft type or registration to see its flights. Compare peak hours and check how many days have data. To collect a full week, choose **Configure → Flight history retention → 7 days**.
+
+**Compare runway ends.** In **Airport forecast → Crosswind trend**, select an hour to compare headwind, tailwind and crosswind for every runway direction. Look for changes in gusts and visibility. Replay now shows saved airport weather when available. [Example charts](docs/weather26.png)
+
+**Identify returning aircraft.** Open a profile to see first and last reports and the number of visits in local history. The catalogue now covers more light aircraft, including the Sling High Wing and Jabiru families.
+
+**Add an earlier sighting.** Use the star in **Flight history** and tick **Add this retained sighting to my logbook** before saving. Search or filter the collection by airport, model code or date. [Example logbook](docs/logbook26.png)
+
+[Guide to the new controls](docs/guide.md#new-controls-in-0260) · Examples use synthetic data. The theme, free polling schedule and HACS installation process stay the same.
+
+### Earlier improvements in 0.25.0
 
 **See where coverage ends.** Start Follow and enable **Radar layers → Predictions**. An amber marker and countdown estimate where the aircraft could leave the radar area. A widening halo shows uncertainty around the short projection. The aircraft icon stays at its last reported position. Opt into **Auto replay on contact loss** to review the recorded track while the dashboard watches for a fresh report.
 
@@ -341,6 +355,8 @@ Aircraft data © [adsb.lol contributors](https://www.adsb.lol/) under [ODbL 1.0]
 To regenerate the bundled runway outlines, run `python tools/build_runways.py path/to/runways.csv` with the OurAirports CSV. The generator fills missing runway endpoints from ATNS eAIP AD 2.12 for [King Shaka](https://cad.atns.co.za/SmartAIM/EAipPackages/15-JUL-22/2022-07-15-000000/html/eAIP/FA-AD-2-FALE-en-US.html) and [Upington](https://cad.atns.co.za/SmartAIM/EAipPackages/15-JUL-22/2022-07-15-000000/html/eAIP/FA-AD-2-FAUP-en-US.html). The existing Hoedspruit card key uses [HDS at the air force base](https://eastgateairport.co.za/aviation/) for the runway overlay. These static layers do not show closures, clearances or the active runway. Never use the radar for navigation.
 
 The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly by default. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
+
+Aircraft designators and engine categories for the expanded light aircraft catalogue were checked against [FAA Order JO 7360.1K, Appendix A](https://www.faa.gov/documentLibrary/media/Order/FAA_Order_JO_7360.1K_Aircraft_Type_Designators.pdf). Designators can cover more than one model.
 
 Airport and city names and coordinates come from [OurAirports](https://ourairports.com/data/). Country flags are from [country-flag-icons](https://github.com/catamphetamine/country-flag-icons) under its [MIT licence](custom_components/ha_airport_traffic_za/www/routes/LICENSE-flags.txt). The 12 additions in 0.25.0 use local ICAO letter badges. The registration lookup uses [ICAO nationality marks](https://www.icao.int/nationality-marks). See the [IATA entry for ASKY](https://www.iata.org/en/about/members/airline-list/asky/555/) for SKK and KP. Existing airline marks come from the [airlines-logos-dataset](https://github.com/imgmongelli/airlines-logos-dataset). The marks belong to their respective owners and are displayed for carrier identification. No airline endorsement is implied.
 

@@ -173,3 +173,47 @@ def test_coverage_means_and_ranked_history_links():
     assert stats["means"] == {"alt": 2500, "speed": 110}
     for record in stats["peaks"].values():
         assert h.read(record["key"], now)["track"]["registration"] == "ZS-ABC"
+
+
+def test_follow_profile_station_and_weekly_links():
+    h = FlightHistory(1)
+    for i in (0, 210, 2400):
+        h.record([sample(i, airline="Demo")], 210, NOW + timedelta(seconds=i))
+    now = NOW + timedelta(seconds=2400)
+    for i in (300, -120, -120):
+        h.record_weather(
+            dict(
+                observed=(NOW + timedelta(seconds=i)).isoformat(),
+                wind=270,
+                speed_kt=12,
+                gust_kt=22,
+                report="omit",
+            ),
+            now,
+        )
+    assert len(h.weather) == 2 and "omit" not in str(h.weather)
+    stored = FlightHistory(1)
+    stored.restore(h.snapshot(), now, batches=h.batches, weather=h.weather)
+    assert stored.weather == h.weather
+    keys = list(h.tracks)
+    assert len(keys) == 2
+    assert stored.read(now=now, follow="adc001")["track"]["key"] == keys[-1]
+    assert stored.read(now=now, follow="unseen")["track"] is None
+    assert stored.read(now=now, profile="zsabc")["profile"]["visits"] == 2
+    assert stored.read(now=now, profile="ZS-AAA")["profile"] is None
+    assert "station" not in stored.read(keys[0], now)["track"]["points"][0]
+    assert (
+        stored.read(keys[0], now, include_weather=True)["track"]["points"][0]["station"]
+        == h.weather[0]
+    )
+    data = stored.read(now=now, day="2026-12-19")
+    for field, name in (("airlines", "Demo"), ("types", "C172"), ("registrations", "ZS-ABC")):
+        assert data["week"]["groups"][field][name] == sorted(keys)
+    frames = stored.read(now=now, day="2026-12-19", minutes=(840, 900), include_weather=True)[
+        "frames"
+    ]
+    assert [f["station"] for f in frames] == [h.weather[0], h.weather[0], h.weather[1]]
+    assert stored.weather_at(h.weather[0]["time"] - 1) is None
+    assert stored.weather_at(h.weather[-1]["time"] + 5400001) is None
+    stored.prune(now + timedelta(days=1))
+    assert not stored.weather

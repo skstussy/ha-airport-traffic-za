@@ -735,6 +735,17 @@ main.expanded{display:block}
   .links{row-gap:6px}
 }
 .patterns> b,.patterns .weekly-range{display:block;margin:9px 0;color:var(--mint)}
+.week-progress{display:flex;align-items:center;gap:9px;margin:8px 0}
+.week-progress progress{flex:1;min-width:48px;width:76px;accent-color:var(--mint)}
+.activity button.week-line{width:100%;text-align:left;color:var(--sky);border-bottom:1px solid #254058;min-height:36px}
+.activity button.week-line:is(:hover,:focus-visible){background:#18354a}
+.activity .hour-bars .missing{background:repeating-linear-gradient(135deg,#25374a88 0 2px,transparent 2px 6px)}
+.activity .hour-bars .missing:before{display:none}
+.visit-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:end;margin-block:8px}
+.visit-filters :is(input,select){margin:0;width:100%;min-width:0;box-sizing:border-box}
+.visit-filters label{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;color:var(--sub);font-size:11px}
+.favourites .save-visit{display:flex;align-items:center;gap:8px;color:var(--mint)}
+.favourites .save-visit input{flex:none;width:18px;height:18px;accent-color:var(--mint)}
 .week-line{display:grid;grid-template-columns:1.2fr 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:12px;overflow-wrap:anywhere}
 .week-line meter{width:100%;min-width:0;accent-color:var(--mint)}
 .week-line meter::-webkit-meter-optimum-value{background:var(--mint)}
@@ -756,7 +767,19 @@ main.expanded{display:block}
 .change-events{display:flex;overflow:auto;gap:5px;padding:5px 0}
 .change-events button{flex:0 0 auto;color:#ffcc87;border:1px solid #42536a;border-radius:7px;background:#12283c;padding:6px;font-size:11px;max-width:88%;white-space:normal;text-align:left}
 .change-events button[aria-pressed=true]{border-color:var(--mint)}
-.cross-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+.cross-charts{display:grid;gap:10px;margin:8px 0}
+.runway-chart{position:relative;min-width:0}
+.runway-chart svg{height:48px}
+.runway-chart .runway-picks{display:flex;margin-top:-48px;position:relative}
+.runway-picks button{text-align:center;min-width:0;flex:1;color:var(--sub);font-size:10px;height:74px;padding:48px 0 0;border-radius:5px}
+.runway-picks button:is(:hover,:focus-visible,[aria-pressed=true]){color:var(--mint);background:#61f2d224;box-shadow:inset 0 -2px var(--mint)}
+.runway-picks button:disabled{opacity:.35}
+.runway-readout{background:#0b1b2b;border-radius:8px;padding:8px;margin:8px 0}
+.runway-readout>b{color:var(--sky);font-size:11px}
+.runway-wind{display:grid;grid-template-columns:.75fr 1fr 1.15fr;gap:4px;font-size:11px;font-variant-numeric:tabular-nums;padding:4px 0;border-bottom:1px solid #234155}
+.runway-wind span{text-align:right}
+.profile .profile-visits,.track-source{display:block;color:var(--sky);font-size:11px}
+
 .cross-charts svg{display:block;width:100%}
 .cross-charts small{display:block}
 .model-hours .change-hour{position:relative;box-shadow:inset 0 -2px #ffc77d}

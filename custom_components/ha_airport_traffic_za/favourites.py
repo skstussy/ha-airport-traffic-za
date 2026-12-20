@@ -50,6 +50,53 @@ def record_visit(item, code, plane, stamp):
     return True
 
 
+def import_track(item, code, track):
+    """Backfill reliable fixes only, without firing alerts or changing alert timers."""
+    if not track or not matches(item, track):
+        raise ValueError("Track expired or does not match this favourite.")
+    ident = normal(track["id"])
+    points = [p for p in track["points"] if not p["uncertain"]]
+    if not ident or not points:
+        raise ValueError("No reliable sightings in this track.")
+    visits = deepcopy(item["visits"])
+    for p in points:
+        stamp = p["time"]
+        adjacent = [
+            v
+            for v in visits
+            if v["icao"] == code
+            and v["id"] == ident
+            and v["first"] - 1800000 < stamp < v["last"] + 1800000
+        ]
+        if any(v["first"] <= stamp <= v["last"] for v in adjacent):
+            continue
+        visit = {
+            "first": stamp,
+            "last": stamp,
+            "reports": 1,
+            "id": ident,
+            "icao": code,
+            "callsign": track["name"],
+            "registration": track.get("registration"),
+            "aircraft_type": p.get("type"),
+            "airline": p.get("airline"),
+            "booking_code": track.get("booking_code"),
+        }
+        for old in adjacent:
+            visits.remove(old)
+            for field in ("registration", "callsign", "aircraft_type", "airline", "booking_code"):
+                if old.get(field) and (old["last"] > stamp or not visit[field]):
+                    visit[field] = old[field]
+            visit["first"] = min(visit["first"], old["first"])
+            visit["last"] = max(visit["last"], old["last"])
+            visit["reports"] += old["reports"]
+        visits.append(visit)
+    visits.sort(key=lambda v: v["last"], reverse=True)
+    if len(visits) > MAX_VISITS and visits[MAX_VISITS - 1]["last"] > points[-1]["time"]:
+        raise ValueError("This track predates the 100 most recent visits.")
+    item["visits"] = visits[:MAX_VISITS]
+
+
 class Favourites:
     """Share favourites across a user's airports, never between users."""
 
@@ -87,7 +134,7 @@ class Favourites:
                 if key not in entries and len(entries) >= 50:
                     raise ValueError("Remove a favourite first. The limit is 50.")
                 old = entries.get(key, {})
-                entries[key] = {
+                saved_item = {
                     "kind": kind,
                     "value": value,
                     "phone": phone,
@@ -95,6 +142,17 @@ class Favourites:
                     "visits": old.get("visits", []),
                     "seen": old.get("seen", {}) if phone == old.get("phone") else {},
                 }
+                if sighting := msg.get("sighting"):
+                    code = msg["icao"]
+                    archive = archives.get(code)
+                    if (
+                        not archive
+                        or msg.get("view", code) != code
+                        or not self.watches.readable(self.watches.hass, user, code, "airborne")
+                    ):
+                        raise ValueError("Select a configured airport with readable history.")
+                    import_track(saved_item, code, archive.read(sighting)["track"])
+                entries[key] = saved_item
             if entries:
                 self.users[user.id] = entries
             else:

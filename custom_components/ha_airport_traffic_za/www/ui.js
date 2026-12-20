@@ -92,6 +92,9 @@ function profile(p, home, places) {
   const name = modelName(p.aircraft_type);
   const nation=registry(p.registration);
   const hardware=airframe(p.aircraft_type,kind);
+  const normal=v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const registered=p.registration && normal(displayName(p))===normal(p.registration);
+  const conflict=p.registration && /^Z[STU][A-Z]{3}$/.test(normal(p.callsign)) && !registered;
   const anonymous=p.ground && !p.registration && !p.aircraft_type && (!p.callsign || p.callsign.toLowerCase()===String(p.id).toLowerCase());
   const route = p.origin && p.destination ? `<div class="profile-route">
     ${endpoint(p.origin, places)} → ${endpoint(p.destination, places)}<small>${p.matchedRoute ? "Timetable match" : "Provider route"}</small></div>` : "";
@@ -117,12 +120,36 @@ function profile(p, home, places) {
       ${p.airline ? `<div class="operator">${carrier}${esc(p.airline)} ${esc(p.booking_code || p.flight_number || "")}</div><small>Airline inferred from callsign</small>` : ""}
       ${route}
       ${anonymous?"":!p.aircraft_type?'<small class="identity-note">The feed did not supply an aircraft type.</small>':!name?'<small class="identity-note">Type code reported. Model details unavailable.</small>':""}
-      ${!anonymous && !p.airline?'<small class="identity-note">No airline match for this callsign.</small>':""}
+      ${conflict?`<small class="amber">Callsign ${esc(p.callsign)} differs from registration ${esc(p.registration)}. They can legitimately differ. Sightings use the registration.</small>`:
+        registered?'<small class="identity-note">Registration used as flight identifier</small>':!anonymous && !p.airline && p.callsign?'<small class="identity-note">No airline match for this callsign.</small>':""}
       ${anonymous?"":p.registration?`<button class="reg-history" data-action="registration-history" data-registration="${esc(p.registration)}">${icon("clock",15)} ${esc(p.registration)} · Sightings here ›</button>`:
         '<small class="identity-note">Registration unavailable. Only the reported identifier can be shown.</small>'}
     </div>
     ${metrics.map(([name, value]) => `<div><small>${name}</small><b>${value}</b></div>`).join("")}
   </div>`;
+}
+
+// Only look up a registration while its profile is open. A late reply may
+// update the current matching profile, never the next selected aircraft.
+export function profileVisits(card) {
+  const button=()=>card.shadowRoot.querySelector(".profile .reg-history");
+  const reg=button()?.dataset.registration;
+  if (!reg || !card._hass.callWS) return;
+  const source=card.preview?.source || card.icao;
+  const key=JSON.stringify([card._hass.user?.id,source,card.icao,reg,card.data?.updated]);
+  const display=result=>{
+    const target=button();
+    if (!result || target?.dataset.registration!==reg || card.profileQuery?.key!==key) return;
+    const label=document.createElement("small");
+    label.className="profile-visits";
+    const stamp=t=>new Date(t+7200000).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"})+" "+clock(t);
+    label.textContent=`Retained visits · ${result.visits} · First ${stamp(result.first)} · Last ${stamp(result.last)} SAST`;
+    target.after(label);
+  };
+  if (card.profileQuery?.key===key) return display(card.profileQuery.result);
+  const state=card.profileQuery={key};
+  Promise.resolve(card._hass.callWS({type:"ha_airport_traffic_za/history",icao:card.icao,source,profile:reg}))
+    .then(data=>display(state.result=data.profile)).catch(()=>{ /* The history shortcut stays available. */ });
 }
 
 export function details(p, open, home, places) {

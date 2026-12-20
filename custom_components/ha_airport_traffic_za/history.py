@@ -1,5 +1,6 @@
 """Bounded, local aircraft observations. No coordinates of the radar centre."""
 
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta, timezone
 from math import isfinite
@@ -108,6 +109,7 @@ class FlightHistory:
     def __init__(self, days=0, changed=None):
         self.tracks = {}
         self.batches = []
+        self.weather = []
         self.poll = 0
         self.flush = None
         self.interval = 210
@@ -120,11 +122,15 @@ class FlightHistory:
         # Detach containers before HA serialises them on the executor.
         return [{**track, "points": list(track["points"])} for track in self.tracks.values()]
 
-    def restore(self, tracks, now=None, *, batches=None):
+    def restore(self, tracks, now=None, *, batches=None, weather=None):
         """A restart breaks continuity, even after a brief outage."""
         now = now or datetime.now(UTC)
         if not isinstance(tracks, list):
             return
+        if isinstance(weather, list):
+            for report in weather[-2048:]:
+                if isinstance(report, dict):
+                    self.record_weather(report, now, restoring=True)
         for t in tracks[-self.max_tracks :]:
             if not isinstance(t, dict) or not all(
                 isinstance(t.get(k), str) and t[k] for k in ("key", "name", "id")
@@ -167,6 +173,44 @@ class FlightHistory:
         )[-21000:]
         self._limit()
 
+    def record_weather(self, report, now=None, *, restoring=False):
+        """Store one compact station observation per METAR, independent of aircraft count."""
+        try:
+            observed = datetime.fromisoformat(report["observed"])
+            if observed.tzinfo is None:
+                return
+            stamp = int(observed.timestamp() * 1000)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
+        age = (now or datetime.now(UTC)).timestamp() * 1000 - stamp
+        if not -600000 <= age < self.window:
+            return
+        row = {"time": stamp, "observed": observed.isoformat()}
+        for field in ("wind", "speed_kt", "gust_kt", "visibility_km", "temperature_c"):
+            value = report.get(field)
+            if isinstance(value, (float, int)) and isfinite(value):
+                row[field] = value
+        if report.get("wind") == "VRB":
+            row["wind"] = "VRB"
+        if report.get("visibility_minimum"):
+            row["visibility_minimum"] = True
+        i = bisect_right(self.weather, stamp, key=lambda w: w["time"])
+        if i and self.weather[i - 1]["time"] == stamp:
+            if row == self.weather[i - 1]:
+                return
+            self.weather[i - 1] = row
+        else:
+            self.weather.insert(i, row)
+        del self.weather[:-2048]
+        if self.changed and not restoring:
+            self.changed()
+
+    def weather_at(self, stamp):
+        i = bisect_right(self.weather, stamp, key=lambda w: w["time"])
+        if i and stamp - self.weather[i - 1]["time"] <= 5400000:
+            return self.weather[i - 1]
+        return None
+
     def _limit(self):
         total = sum(len(t["points"]) for t in self.tracks.values())
         if len(self.tracks) <= self.max_tracks and total <= MAX_FIXES:
@@ -179,9 +223,11 @@ class FlightHistory:
 
     def prune(self, now):
         cutoff = int(now.timestamp() * 1000) - self.window
+        old_weather = len(self.weather)
+        self.weather = [w for w in self.weather if w["time"] > cutoff]
         old = len(self.batches)
         self.batches = [b for b in self.batches if b > cutoff]
-        removed = len(self.batches) != old
+        removed = len(self.batches) != old or len(self.weather) != old_weather
         for key, track in list(self.tracks.items()):
             points = track["points"]
             while points and points[0]["time"] <= cutoff:
@@ -368,6 +414,7 @@ class FlightHistory:
 
     def week(self, start):
         """Count each reliable aircraft once per observed hour, even across track splits."""
+        groups = defaultdict(lambda: defaultdict(set))
         seen = {}
         movements = [[0, 0] for _ in range(24)]
         for track in self.tracks.values():
@@ -384,23 +431,76 @@ class FlightHistory:
                 ):
                     if value:
                         bucket[key] = value
+                        groups[key][value].add(track["key"])
                 event = point.get("event")
                 if event in ("arrival", "departure"):
                     movements[hour][int(event == "departure")] += 1
+        ranks = {
+            key: Counter(v[key] for v in seen.values() if key in v).most_common(8)
+            for key in ("airlines", "types", "registrations")
+        }
         return {
             "movements": movements,
             "samples": len(seen),
-            **{
-                key: Counter(v[key] for v in seen.values() if key in v).most_common(8)
-                for key in ("airlines", "types", "registrations")
+            **ranks,
+            "groups": {
+                field: {name: sorted(groups[field][name]) for name, _ in top}
+                for field, top in ranks.items()
             },
         }
 
-    def read(self, key=None, now=None, *, day=None, minutes=None, interval=210):
+    def profile(self, registration):
+        """Group retained reports into visits using the same silence interval as the log."""
+
+        def normal(value):
+            return "".join(c for c in (value or "").upper() if c.isalnum())
+
+        reg = normal(registration)
+        times = sorted(
+            p["time"]
+            for t in self.tracks.values()
+            if reg and normal(t.get("registration")) == reg
+            for p in t["points"]
+            if not p["uncertain"]
+        )
+        if not times:
+            return None
+        return {
+            "first": times[0],
+            "last": times[-1],
+            "visits": 1 + sum(b - a >= 1800000 for a, b in zip(times, times[1:], strict=False)),
+        }
+
+    def read(
+        self,
+        key=None,
+        now=None,
+        *,
+        day=None,
+        minutes=None,
+        interval=210,
+        follow=None,
+        profile=None,
+        include_weather=False,
+    ):
         now = now or datetime.now(UTC)
         self.prune(now)
-        if key is not None:
-            return {"track": self.tracks.get(key)}
+        if profile:
+            return {"profile": self.profile(profile)}
+        if key is not None or follow:
+            track = (
+                self.tracks.get(key)
+                if key
+                else next((t for t in reversed(self.tracks.values()) if t["id"] == follow), None)
+            )
+            if track and include_weather:
+                track = {
+                    **track,
+                    "points": [
+                        {**p, "station": self.weather_at(p["time"])} for p in track["points"]
+                    ],
+                }
+            return {"track": track}
         if day:
             start = int(datetime.fromisoformat(day).replace(tzinfo=SAST).timestamp() * 1000)
             low, high = minutes or (0, 1440)
@@ -427,6 +527,7 @@ class FlightHistory:
                     frames.append(
                         {
                             "time": stamp,
+                            **({"station": self.weather_at(stamp)} if include_weather else {}),
                             "planes": planes,
                             "gap": bool(
                                 frames and stamp - frames[-1]["time"] > (interval + 120) * 1000

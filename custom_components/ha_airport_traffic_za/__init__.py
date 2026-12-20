@@ -109,9 +109,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass.loop.call_soon(coordinator.async_update_listeners)
             raise
 
+    async def read_weather():
+        data = await weather(session, icao)
+        if data and data.get("conditions"):
+            history.record_weather(data["conditions"])
+        return data
+
     providers = {
         "radar": (radar_seconds(), read_radar),
-        "weather": (options.get("weather_interval", 10) * 60, partial(weather, session, icao)),
+        "weather": (options.get("weather_interval", 10) * 60, read_weather),
     }
     if key:
         providers["board"] = (

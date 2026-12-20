@@ -14,7 +14,7 @@ import {
   icon,
   jet,
   empty,
-  details,
+  details, profileVisits,
   scopeInfo,
   waiting,
   lastPosition,
@@ -264,6 +264,13 @@ class AirportTrafficZA extends HTMLElement {
         }
         if (action==="toggle-weather") this.weatherCollapsed=!this.weatherCollapsed;
         if (action==="toggle-trends") this.hideTrends=el.getAttribute("aria-expanded")==="true";
+        if (action==="runway-hour") {
+          this.runwayHour=Number(el.dataset.runwayHour);
+          this.render();
+          this.shadowRoot.querySelector(`[data-pair="${el.dataset.pair}"][data-runway-hour="${this.runwayHour}"]`)?.focus({preventScroll:true});
+          return;
+        }
+        if (action==="forecast-pick" || action==="forecast-span" || action==="model-hour") this.runwayHour=null;
         if (action==="forecast-span") {
           this.horizon=this.horizon===12?6:12;
           if (this.horizon===6 && this.modelHour>6)
@@ -487,6 +494,7 @@ class AirportTrafficZA extends HTMLElement {
   resetAirport() {
     syncHeading(this,true);
     this.reveal=null;
+    this.runwayHour=null;
     this.weatherKey=null;
     this.rainLoop = false;
     this.lastRain = this.rainView = null;
@@ -1056,6 +1064,7 @@ class AirportTrafficZA extends HTMLElement {
     } else {
       // Keep the styled HA shell connected throughout the update.
       this.shell.replaceChildren(template.content);
+      profileVisits(this);
     }
     const instruments=root.querySelector(".instrument-body");
     if (instruments) instruments.scrollTop=instrumentScroll;

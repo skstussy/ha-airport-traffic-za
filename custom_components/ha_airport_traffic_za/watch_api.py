@@ -57,6 +57,7 @@ def readable(hass, user, icao, sensor):
         ),
         vol.Optional("key"): str,
         vol.Optional("kind"): vol.In(("flight", "registration")),
+        vol.Optional("sighting"): vol.All(str, vol.Length(min=1, max=64)),
         vol.Optional("note"): vol.All(str, vol.Length(max=280)),
         vol.Optional("value"): vol.All(str, vol.Length(max=16)),
         vol.Optional("view"): vol.In(AIRPORTS),
@@ -153,6 +154,8 @@ async def preview(hass, connection, msg):
         vol.Required("type"): f"{DOMAIN}/history",
         vol.Required("source"): vol.In(AIRPORTS),
         vol.Required("icao"): vol.In(AIRPORTS),
+        vol.Optional("follow"): vol.All(str, vol.Length(min=1, max=128)),
+        vol.Optional("profile"): vol.All(str, vol.Length(min=1, max=32)),
         vol.Optional("track"): str,
         vol.Optional("day"): str,
         vol.Optional("from_minute"): vol.All(int, vol.Range(min=0, max=1439)),
@@ -184,7 +187,17 @@ def history(hass, connection, msg):
             msg["id"], "invalid_range", "Select a date and increasing times in SAST."
         )
         return
-    result = archive.read(msg.get("track"), day=day, minutes=minutes, interval=archive.interval)
+    result = archive.read(
+        msg.get("track"),
+        day=day,
+        minutes=minutes,
+        interval=archive.interval,
+        follow=msg.get("follow"),
+        profile=msg.get("profile"),
+        include_weather=bool(
+            code == source and readable(hass, connection.user, code, "temperature")
+        ),
+    )
     if "tracks" in result or "activity" in result:
         result["hours"] = archive.window // 3600000
     connection.send_result(msg["id"], result)
@@ -212,7 +225,12 @@ async def start_history(hass, entry, centre):
     def snapshot():
         nonlocal pending
         pending = False
-        return {"scope": scope, "tracks": archive.snapshot(), "batches": list(archive.batches)}
+        return {
+            "scope": scope,
+            "tracks": archive.snapshot(),
+            "batches": list(archive.batches),
+            "weather": list(archive.weather),
+        }
 
     @callback
     def changed():
@@ -230,7 +248,9 @@ async def start_history(hass, entry, centre):
             saved = None
         if isinstance(saved, dict):
             if saved.get("scope") == scope:
-                archive.restore(saved.get("tracks"), batches=saved.get("batches"))
+                archive.restore(
+                    saved.get("tracks"), batches=saved.get("batches"), weather=saved.get("weather")
+                )
             if archive.snapshot() != saved.get("tracks") or archive.batches != saved.get("batches"):
                 changed()
     else:

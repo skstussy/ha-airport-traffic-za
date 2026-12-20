@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.25.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.26.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,38 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.26.0
+
+### Start Follow with earlier reports
+
+Choose an aircraft and press **Follow**. The card looks up its latest retained flight at this airport. It joins the earlier positions only when the radar identifier, position and observation time match and the registrations agree where available. Up to 120 reports fit in the session. If a match is unavailable, Follow begins with the live reading. The timer measures your Follow session, while the timeline spans the available reports.
+
+![Follow showing earlier positions, one live report and a coverage gap](follow26.png)
+
+The chart shows the change since the previous reading. Instant vertical speed describes the latest sample. They can point in opposite directions after a climb or descent between polls. Gaps break the trail. **Predictions** shows a position estimate for up to 60 seconds, reduced to 30 after a turn. A coverage exit is a separate estimate assuming the same course and speed. Treat a single report as low confidence.
+
+### Find the flights behind a ranking
+
+Under **Activity**, compare the selected SAST day and the day before, including their peak hours. Stripes indicate missing hours. A low flat bar means a radar update arrived with no confirmed aircraft. The seven-day indicator counts days with observations and lists partial days separately. Select **Weekly patterns**, then choose a ranked airline, type or registration. Flight history lists matching retained tracks in the week ending on the selected date. One flight can contribute to several aircraft-hours. Use **Clear filter** to search all retained tracks.
+
+### Inspect runway winds and recorded weather
+
+Open **Airport forecast → Crosswind trend**. Select a point or hour below either line to compare all runway ends at that hour. A gap means a model sample is missing. The table uses model surface wind. The observed comparison uses the latest eligible METAR. L and R indicate wind from the left or right when facing that runway heading. Runway use is unknown. These estimates are for hobby use only.
+
+![Interactive crosswind trends and runway components](weather26.png)
+
+Change buttons include gust changes of at least 8 kt or crossings of 30 kt, and visibility changes of at least 5 km or crossings of 5 km. When replaying a flight or an airport, check **Airport METAR** for observed wind, gusts, visibility and temperature. A new METAR can show changes since the previous report. The archive uses the latest observation at or before the playback time, up to 90 minutes old. Collection starts after upgrading at configured airports, using the same retention as flight history and existing weather polls. Quick view has no saved station archive. Historical regional layers still depend on provider availability.
+
+### Identify and log visitors
+
+Open the aircraft details. A registration lookup shows the first and last reliable report and visit count in local history at this airport. A 30-minute break starts a new visit. Aircraft type, family and engine labels come from an offline catalogue. A registration used as a callsign needs no airline match. If two registration-like identifiers differ, check both before saving.
+
+Use **Flight history → ☆** at a configured airport. Tick **Add this retained sighting to my logbook** to include the selected track when saving a favourite. This skips uncertain fixes and merges overlapping visits without sending a retrospective alert. Leave the box clear to log future visits only. New favourites default to alerts off.
+
+![Spotting logbook with visit filters and first and returning sightings](logbook26.png)
+
+Open **★ Aircraft → Visit history** to combine a search with an airport, aircraft type or SAST date. Use **Clear filters** to reset. First and returning sightings refer to the retained logbook across configured airports. The collection totals and CSV include all visible visits even when the visit list is filtered.
 
 ## New controls in 0.25.0
 
@@ -189,9 +221,9 @@ Look for highlighted matches on the radar. **Recent sightings** lists up to ten 
 
 ### Spotting logbook
 
-Open **★ Aircraft** after saving a favourite. From the next radar update, Home Assistant logs new, reliable sightings at configured airports you can read, including when the dashboard is closed and notifications are off. Quick view and earlier history do not populate this log. **Recent sightings** can still open retained history tracks.
+Open **★ Aircraft** after saving a favourite. From the next radar update, Home Assistant logs new, reliable sightings at configured airports you can read, including when the dashboard is closed and notifications are off. Quick view is excluded. Earlier history is only added when you explicitly select a retained sighting. **Recent sightings** can still open retained history tracks.
 
-A visit groups reports of the same aircraft at one airport less than 30 minutes apart. A longer gap can start a new visit even when an aircraft stayed parked. Totals count visits, which may include overflights. The log combines overlapping matches for the same aircraft and airport across your favourites. Check **Recent visits** for the latest 25 or **Export CSV** for all retained visits visible to your account. The file includes airport, identifier, registration, callsign, flight, type, first and last times in SAST and matched favourites.
+A visit groups reports of the same aircraft at one airport less than 30 minutes apart. A longer gap can start a new visit even when an aircraft stayed parked. Totals count visits, which may include overflights. The log combines overlapping matches for the same aircraft and airport across your favourites. Check **Visit history** and choose **Show more** for older visits or **Export CSV** for all retained visits visible to your account. The file includes airport, identifier, registration, callsign, flight, type, first and last times in SAST and matched favourites.
 
 Each favourite stores at most 100 visits, newest first, with no coordinates. Statistics cover this retained window. The logbook lives in private Home Assistant storage independently of the flight history retention setting, including when flight history uses memory only. Export visits before removing a favourite. Protect local backups and downloaded CSV files.
 

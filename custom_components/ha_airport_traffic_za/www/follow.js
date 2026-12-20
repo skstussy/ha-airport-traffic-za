@@ -57,6 +57,74 @@ export function startFollow(card, id) {
   card.filter = card.category = "all";
   card.session = { id, auto: true, points: [], registration: p.registration };
   updateFollow(card);
+  if (card.session && card._hass.callWS) includeHistory(card,card.session);
+}
+
+// Anchor on the same aircraft and exact live fix. An address or callsign alone
+// can span different visits. Never move a replay cursor under the user's hand.
+async function includeHistory(card,session) {
+  const live=session.points[0],icao=card.icao,owner=storageKey(card);
+  try {
+    const {track}=await card._hass.callWS({type:"ha_airport_traffic_za/history",icao,
+      source:card.preview?.source || icao,follow:session.id});
+    if (!card.isConnected || session!==card.session || owner!==storageKey(card) ||
+        track?.id!==session.id || !Array.isArray(track.points) ||
+        session.points[0]!==live || card.replay || card.scrubbing ||
+        (session.registration && track.registration && session.registration!==track.registration)) return;
+    const i=track.points.findIndex(p=>Math.abs(p.time-live.time)<=1 &&
+      p.x===live.x && p.y===live.y);
+    if (i<=0) return;
+    const older=track.points.slice(0,i).map(p=>({...p,retained:true,name:track.name,phase:recordedPhase(p)}));
+    if (!older.every((p,j)=>[p.time,p.x,p.y].every(Number.isFinite) &&
+        p.time<live.time && (!j || p.time>older[j-1].time))) return;
+    live.gap=!!track.points[i].gap || live.time-older.at(-1).time>interval(card)+120000;
+    live.station ||= track.points[i].station;
+    session.points=[...older,...session.points].slice(-limit);
+    save(card);
+    card.render();
+  } catch { /* Older or unavailable integrations still have live Follow. */ }
+}
+
+function provenance(card,points) {
+  const last=points.at(-1);
+  const gaps=points.slice(1).filter(p=>p.gap).length;
+  const n=points.filter(p=>p.retained).length;
+  const source=card.session.archived?"":card.replay?
+    (last.retained?"From flight history":"Recorded during Follow"):
+    n?`${n} from history · ${points.length-n} during Follow`:"";
+  const labels=[source,gaps?`${gaps} coverage gap${gaps===1?"":"s"}`:""].filter(Boolean);
+  return labels.length?`<small class="track-source">${labels.join(" · ")}</small>`:"";
+}
+
+function stationAtFix(weather,time) {
+  const age=time-Date.parse(weather?.observed);
+  if (!(age>=0 && age<=5400000)) return;
+  const {observed,wind,speed_kt,gust_kt,visibility_km,visibility_minimum,temperature_c}=weather;
+  return {observed,wind,speed_kt,gust_kt,visibility_km,visibility_minimum,temperature_c};
+}
+
+function recordedWeather(card,points) {
+  if (!card.options.weather || !card.replay) return "";
+  const index=card.replay.index;
+  const w=points[index]?.station;
+  if (!w) return '<small>Archived METAR unavailable for this report</small>';
+  const prior=index && points[index-1].station;
+  const wind=w.wind==="VRB"?"VRB":trackKnown(w.wind)?w.wind+"°":"—";
+  const format=(n,unit)=>Number.isFinite(n)?n+unit:"—";
+  const changes=[];
+  if (prior && prior.observed!==w.observed && !points[index].gap) {
+    for (const [field,label,unit] of [["speed_kt","Wind"," kt"],["gust_kt","Gust"," kt"],["visibility_km","Vis"," km"]]) {
+      if (field==="visibility_km" && (w.visibility_minimum || prior.visibility_minimum)) continue;
+      if (![w[field],prior[field]].every(Number.isFinite)) continue;
+      const d=Number((w[field]-prior[field]).toFixed(1));
+      if (d) changes.push(label+" "+(d>0?"+":"")+d+unit);
+    }
+    if (trackKnown(w.wind) && trackKnown(prior.wind) && w.wind!==prior.wind)
+      changes.push(`${prior.wind}° → ${wind}`);
+  }
+  return `<div class="follow-weather archived-weather"><b>Airport METAR · ${clock(w.observed)} SAST</b>
+    <small>${wind} ${format(w.speed_kt," kt")}${Number.isFinite(w.gust_kt)?" · Gust "+w.gust_kt+" kt":""} · Vis ${w.visibility_minimum?"≥":""}${format(w.visibility_km," km")} · ${format(w.temperature_c,"°C")}</small>
+    ${changes.length?`<small class="amber">Since prior report · ${changes.join(" · ")}</small>`:""}</div>`;
 }
 
 export function setZoom(card, zoom, auto = false) {
@@ -141,7 +209,7 @@ export function updateFollow(card) {
     s.name = displayName(p);
     s.registration ||= p.registration;
     s.started ??= prev?.time ?? now;
-    s.points.push({ time, x: p.east_km, y: p.north_km, alt: p.altitude_ft,
+    s.points.push({ time, station:stationAtFix(card.weather,time), x: p.east_km, y: p.north_km, alt: p.altitude_ft,
       name: s.name, type: p.aircraft_type, airline: p.airline, vertical: p.vertical_fpm,
       ground: !!p.ground, phase: phase(p), approach: !!p.approach, event:p.airport_event,
       speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
@@ -191,7 +259,7 @@ function indexFlights(frames) {
     plane.trackKey=key;
     plane.position=points.length;
     const gap=plane.gap || frame.gap || (!!points.length && points.at(-1).frame!==index-1);
-    points.push({...plane,gap,frame:index});
+    points.push({...plane,gap,station:frame.station,frame:index});
     tracks.set(key,points);
   }
   return tracks;
@@ -695,11 +763,11 @@ function projectionLabel(card, points) {
   if (!seconds) return "";
   const end = points.at(-1).time + seconds * 1000;
   const e=coverage(card,points);
-  return `${e?`<small class="edge-note" data-exit-label="true" data-edge="${e.exit}">${exitLabel(e.exit)}</small>`:""}<small data-projection-end="${end}" data-turn="${seconds === 30}">${predictionNote(end, seconds === 30)}</small>`;
+  return `${e && points.length===1?'<small class="amber">Low confidence · Single observation</small>':""}${e?`<small class="edge-note" data-exit-label="true" data-edge="${e.exit}">${exitLabel(e.exit)}</small>`:""}<small data-projection-end="${end}" data-turn="${seconds === 30}">${predictionNote(end, seconds === 30)}</small>`;
 }
 
 function weatherInstruments(card,fix,points) {
-  const weather=followWeather(card,fix)+followModel(card,fix,projectionSeconds(points));
+  const weather=recordedWeather(card,card.replay?.points)+followWeather(card,fix)+followModel(card,fix,projectionSeconds(points));
   if (card.browsingWeather) return '<small class="weather-note">Live aircraft weather paused · Select Now to restore</small>';
   if (!weather) return "";
   return `<button class="weather-toggle" data-action="toggle-weather" aria-expanded="${!card.weatherCollapsed}">
@@ -739,7 +807,7 @@ function airportPanel(card,compact) {
     ${compact?timeline(card,true):""}
     <small>${sample.planes.length} recorded · Live board updates separately</small>
     ${selected?`<small class="mint">${esc(selected.name)} · ${esc(selected.phase)} · ${course(selected)} · ${clock(selected.time,true)}</small>`:""}
-    ${change}${localWind(card,selected)}${saveRecorded(card)}
+    ${change}${recordedWeather(card,r.points)}${localWind(card,selected)}${saveRecorded(card)}
     ${!selected && r.plane?'<small class="amber">Selected aircraft absent from this update</small>':""}
     ${selected?`<button class="instrument-toggle" data-action="solo-replay">Inspect ${esc(selected.name)} · ${card.session.tracks.get(selected.trackKey).length===1?"1 report":card.session.tracks.get(selected.trackKey).length+" reports"} ›</button>`:""}
     ${r.points.length>1?'<small class="trail-key">Trails <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>':""}
@@ -795,7 +863,7 @@ export function compactFollow(card, p) {
     <div class="follow-heading"><b>${esc(fix.name || card.session.name)}</b>
     ${r ? `<strong class="amber">${r.points.length===1?"Recorded position":"Replay"} · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + (card.lost ? " · Last known " : " · Observed ") + age}</div>
     <small>${esc(phaseText(card,p))}</small>
-    ${strip(card,points)}${contactNote(card,fix)}
+    ${strip(card,points)}${provenance(card,points)}${contactNote(card,fix)}
     ${r ? "" : `<small data-countdown>${signal(card)[2].replace("Next in","Radar in")}</small>${projectionLabel(card,points)}`}
     ${timeline(card,true)}${saveRecorded(card)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
@@ -814,8 +882,8 @@ export function followPanel(card, p, home) {
   const aircraft = current ? p : last;
   const type = current ? p.aircraft_type : last.type;
   const identity = [aircraft.airline, modelName(type) || type, s.registration].filter(Boolean).join(" · ");
-  const note = last.uncertain ? "Uncertain reading omitted" : last.gap ? "Gap in coverage" :
-    card.lost && !r ? "Last received report" : points.length > 1 ? "Change since last report" : r ? "First recorded position" : "Waiting for next report";
+  const note = last.uncertain ? "Uncertain reading omitted" : last.gap ? "Change unavailable across gap" :
+    card.lost && !r ? "Last received report" : points.length > 1 ? "Chart change over "+elapsedTime(points.at(-2).time,last.time) : r ? "First recorded position" : "";
 
   const bearing = current && fromHome(p,home);
   const start = Number.isFinite(s.started) ? s.started : points[0].time;
@@ -838,12 +906,12 @@ export function followPanel(card, p, home) {
     ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
       <small>${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
-    ${contactNote(card,last)}${saveRecorded(card)}
+    ${provenance(card,points)}${contactNote(card,last)}${saveRecorded(card)}
     ${last.ground?strip(card,points):`<div class="instruments">
       ${metric("Altitude",num(last.alt," ft"))}
       ${metric("Ground speed",num(last.speed," kt"))}
       ${metric("Track",trackKnown(last.track)?`<i class="track-arrow" style="transform:rotate(${last.track}deg)">↑</i> ${course(last)}`:"—")}
-      ${metric("Vertical speed",(Number.isFinite(last.vertical)?last.vertical>0?"↗ ":last.vertical<0?"↘ ":"":"")+num(last.vertical," ft/min"))}
+      ${metric("Instant vertical speed",(Number.isFinite(last.vertical)?last.vertical>0?"↗ ":last.vertical<0?"↘ ":"":"")+num(last.vertical," ft/min"))}
     </div>`}
     ${bearing ? `<small>From home · ${esc(bearing)}</small>` : ""}
     ${airportProgress(card,last)}${weatherInstruments(card,last,points)}
@@ -854,7 +922,7 @@ export function followPanel(card, p, home) {
     ${last.warning ? `<small class="amber">${esc(last.warning)}</small>` : ""}
     ${summary(card,points)}
     ${graphs(card)}
-    <small>${note}</small>
+    ${note && (!last.ground || card.lost || last.gap || last.uncertain)?`<small>${note}</small>`:""}
     ${progress(points)}
     ${projectionLabel(card,points)}${autoReplay(card)}
 
@@ -863,6 +931,6 @@ export function followPanel(card, p, home) {
 
 export function predictionNote(end, turn = false) {
   const left = Math.ceil((end - Date.now()) / 1000);
-  return left > 0 ? "Prediction expires in " + left + "s" + (turn ? " · Turn detected" : "") :
-    "Prediction expired · Showing last report";
+  return left > 0 ? "Position dot · Prediction expires in " + left + "s" + (turn ? " · Turn detected" : "") :
+    "Position dot · Prediction expired after "+(turn?30:60)+"s · Last report shown";
 }

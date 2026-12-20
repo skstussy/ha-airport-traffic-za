@@ -1,7 +1,7 @@
 // Forecasts are hourly model samples. Keep them separate from airport observations.
 import {clock,esc,icon} from "./ui.js";
 import {compass,trackKnown} from "./aircraft.js";
-import {stationComparison,crosswinds} from "./weather.js";
+import {stationComparison,crosswinds,runwayWinds} from "./weather.js";
 export function modelEnabled(card) {
   const o=card.options;
   return o.weather && (o.modelWind || o.modelRain || o.modelCloud || o.modelRisk);
@@ -94,7 +94,7 @@ function outlookBands(card,cells,frames) {
   </div>`;
 }
 
-function trend(rows,label,colour,read,unit,precision=0) {
+function trend(rows,label,colour,read,unit,precision=0,interactive=false) {
   const values=rows.map(row=>row && read(row));
   const valid=values.filter(finite);
   if (!valid.length) return "";
@@ -102,14 +102,15 @@ function trend(rows,label,colour,read,unit,precision=0) {
   let line="", dots="",start=true;
   values.forEach((v,i)=>{
     if (!finite(v)) {start=true;return;}
-    const x=5+150*i/(values.length-1),y=hi===lo?15:26-22*(v-lo)/(hi-lo);
+    const x=interactive?160*(i+.5)/values.length:5+150*i/(values.length-1),y=hi===lo?15:26-22*(v-lo)/(hi-lo);
     line+=(start?"M":"L")+x+","+y;
-    dots+=`<circle cx="${x}" cy="${y}" r="2"/>`;
+    dots+=interactive?`<path d="M${x} ${y}h.01" stroke="currentColor" stroke-linecap="round" stroke-width="6" vector-effect="non-scaling-stroke"/>`:
+      `<circle cx="${x}" cy="${y}" r="2"/>`;
     start=false;
   });
   const range=fmt(lo,"",precision)+(lo===hi?"":"–"+fmt(hi,"",precision))+unit;
   return `<div style="color:${colour}"><small>${label}</small><b>${range}</b>
-    <svg viewBox="0 0 160 30" aria-hidden="true" fill="currentColor"><path d="${line}" stroke="currentColor" stroke-width="1.8" fill="none"/>${dots}</svg></div>`;
+    <svg viewBox="0 0 160 30" ${interactive?'preserveAspectRatio="none"':""} aria-hidden="true" fill="currentColor"><path d="${line}" stroke="currentColor" stroke-width="1.8" ${interactive?'vector-effect="non-scaling-stroke"':""} fill="none"/>${dots}</svg></div>`;
 }
 
 function trends(cells,frames) {
@@ -153,6 +154,12 @@ export function changesAt(before,after) {
   const labels=[];
   if ([a[2],b[2]].every(finite) && Math.abs(b[2]-a[2])>=8)
     labels.push("Wind "+(b[2]>a[2]?"+":"")+fmt(b[2]-a[2]," kt",1));
+  const ga=a[4]?.gust,gb=b[4]?.gust;
+  if ([ga,gb].every(finite) && (Math.abs(gb-ga)>=8 || (ga>=30)!==(gb>=30)))
+    labels.push("Gust "+fmt(ga,"",1)+" → "+fmt(gb," kt",1));
+  const va=a[4]?.vis,vb=b[4]?.vis;
+  if ([va,vb].every(finite) && (Math.abs(vb-va)>=5000 || (va<5000)!==(vb<5000)))
+    labels.push("Visibility "+vis(va)+" → "+vis(vb));
   const angle=Math.abs((b[3]-a[3]+540)%360-180);
   if ([a[3],b[3]].every(finite) && Math.min(a[2],b[2])>=5 && angle>=45) labels.push("Wind shift "+Math.round(angle)+"°");
   if ([a[0],b[0]].every(finite) && (a[0]>0)!==(b[0]>0)) labels.push(b[0]>0?"Precipitation starts":"Precipitation eases");
@@ -174,12 +181,27 @@ function changePanel(card,frames,cells) {
     if (rain) drift.push("Precip. "+rain);
     if (low) drift.push("Low cloud "+low);
   }
-  const charts=crosswinds(card.icao).map(({label,read})=>trend(cells,"RWY "+label,"#85c5ff",read," kt",1)).join("");
+  const selected=card.runwayHour ?? i;
+  const charts=crosswinds(card.icao).map(({label,read})=>{
+    const line=trend(cells,"RWY "+label,"#85c5ff",read," kt",1,true);
+    if (!line) return "";
+    const bars=cells.map((cell,h)=>{
+      const v=read(cell),time=clock(frames[h]?frames[h].time*1000:Date.now()+h*HOUR);
+      const title=`RWY ${label} · ${time} · ${finite(v)?fmt(v," kt",1):"Unavailable"}`;
+      return `<button data-action="runway-hour" data-pair="${label}" data-runway-hour="${h}" title="${title}" aria-label="${title}"
+        aria-pressed="${selected===h}" ${finite(v)?"":"disabled"}>${time.slice(0,2)}</button>`;
+    }).join("");
+    return `<div class="runway-chart">${line}<div class="runway-picks">${bars}</div></div>`;
+  }).join("");
+  const sample=cells[selected];
+  const detail=sample?`<div class="runway-readout" aria-live="polite"><b>Model · ${clock(frames[selected].time*1000)} SAST · ${wind(sample[2],sample[3])}</b>
+    ${runwayWinds(card.icao,{speed_kt:sample[2],wind:sample[3]})}</div>`:"<small>Select an available model hour.</small>";
   return `<section class="change-panel">
     ${drift.length?`<small>Grid shift · ${clock(a.time*1000)} → ${clock(b.time*1000)} SAST<br>${drift.join(" · ")} · Model pattern only</small>`:""}
     ${events?`<div class="change-events">${events}</div>`:""}
     ${charts?`<details ${card.crossOpen?"open":""}><summary>Crosswind trend · Next ${frames.length-1} h</summary>
-      <div class="cross-charts">${charts}</div><small>Absolute crosswind from hourly airport model winds. Runway use unknown.</small></details>`:""}
+      <small>Select an hour to compare runway ends · Absolute crosswind in kt</small>
+      <div class="cross-charts">${charts}</div>${detail}<small>Hourly surface estimates · L/R relative to runway heading · Runway use unknown</small></details>`:""}
   </section>`;
 }
 
@@ -390,7 +412,7 @@ export function followModel(card,fix,seconds) {
   const level=nearest(row,fix);
   return `<div class="follow-weather model-follow">
     <b>${card.replay?"Replay":"Track"} grid · ${clock(frame.time*1000)} SAST · Model</b>
-    ${!level && !fix.ground && !fix.uncertain?"<small>No model wind within 2,000 ft of aircraft altitude</small>":""}
+    ${!level && !fix.ground && !fix.uncertain?"<small>No model wind within 2,000 ft of aircraft altitude · Available winds are for comparison only</small>":""}
     ${windProfile(row,level)}
     <small>Cloud ${fmt(cloud,"%")} · ${fmt(mm," mm",2)} (1 h)</small>
     ${level?`<small class="mint">Nearest level · ${level.p} hPa</small>`:""}

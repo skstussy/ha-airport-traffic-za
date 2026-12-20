@@ -1,5 +1,9 @@
 // Common ICAO designators. Where several variants share a code, show the family.
 const models = {
+  SLH4:"Sling 4 High Wing", JABI:"Jabiru LSA / J120 family", JAB2:"Jabiru J160 / J170",
+  JAB4:"Jabiru J200 / J400 family", SVNH:"Savannah MXP-740", DV20:"Diamond DA20 family",
+  LJ45:"Learjet 45", PA24:"Piper Comanche", PA32:"Piper Cherokee Six family",
+  BE33:"Beechcraft Debonair / Bonanza", BE55:"Beechcraft Baron 55",
   C17:"Boeing C-17 Globemaster III", E140:"Embraer ERJ 140", CRJX:"Bombardier CRJ1000",
   A169:"Leonardo AW169", B505:"Bell 505", CL35:"Bombardier Challenger 350 family",
   F2TH:"Dassault Falcon 2000", F900:"Dassault Falcon 900", F7X:"Dassault Falcon 7X",
@@ -57,6 +61,7 @@ export function modelName(type) {
   if (/^A(31[89]|32[01])$/.test(code)) return "Airbus " + code;
   if (/^E(170|175|190|195)$/.test(code)) return "Embraer " + code;
   if (/^C(150|152|177|180|185|207|310|340|402|414|421)$/.test(code)) return "Cessna " + code.slice(1);
+  if (/^RV(3|4|6|7|8|9|10|12|14)$/.test(code)) return "Van’s RV-" + code.slice(2);
   if (/^DA(20|40|42|62)$/.test(code)) return "Diamond " + code;
   return "";
 }
@@ -153,8 +158,8 @@ export function airframe(type,kind) {
     /^(F900|F7X|F8X)$/.test(code)?"3 jets":
     ["Business jet","Wide-body","Airliner","Freighter"].includes(kind)?"2 jets":
     kind==="Twin turboprop"?"2 turboprops":kind==="Turboprop"?"1 turboprop":
-    /^(DA42|DA62|PA34|PA44|BE58|C310|C340|C402|C414|C421)$/.test(code)?"2 piston engines":
-    /^(C1..|C206|C207|C210|SR2.|PA18|PA22|P28.|PA28|R22|R44)$/.test(code)?"1 piston engine":
+    /^(DA42|DA62|PA34|PA44|BE55|BE58|C310|C340|C402|C414|C421)$/.test(code)?"2 piston engines":
+    /^(C1..|C206|C207|C210|SLG[24]|SLH4|SVNH|RV\d+|JAB[24I]|DV20|DA20|DA40|BE33|BE36|PA24|PA32|SR2.|PA18|PA22|P28.|PA28|R22|R44)$/.test(code)?"1 piston engine":
     /^(A109|A139|A169|EC35|EC45|H145|AS55|S76|S92|B412|B429)$/.test(code)?"2 turboshafts":
     kind==="Helicopter"?"1 turboshaft":"";
   return [family!==model?family+" family":"",engines].filter(Boolean).join(" · ");

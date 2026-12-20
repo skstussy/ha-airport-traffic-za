@@ -85,13 +85,15 @@ async def test_history_access(hass, hass_ws_client):
         await client.send_json({**command, "id": 1})
         rows = (await client.receive_json())["result"]["tracks"]
         assert len(rows) == 1 and rows[0]["name"] == "TEST1"
+        await client.send_json({**command, "id": 2, "follow": rows[0]["id"]})
+        assert (await client.receive_json())["result"]["track"]["key"] == rows[0]["key"]
         command["track"] = rows[0]["key"]
-        await client.send_json({**command, "id": 2})
+        await client.send_json({**command, "id": 3})
         assert (await client.receive_json())["result"]["track"]["points"][0]["alt"] == 1200
         with patch(f"{package}.watch_api.readable", return_value=False):
-            await client.send_json({**command, "id": 3})
+            await client.send_json({**command, "id": 4})
             assert not (await client.receive_json())["success"]
-        await client.send_json({**command, "id": 4, "icao": "FALE"})
+        await client.send_json({**command, "id": 5, "icao": "FALE"})
         assert not (await client.receive_json())["result"].get("track")
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)

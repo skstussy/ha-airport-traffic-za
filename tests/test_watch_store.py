@@ -254,3 +254,53 @@ def test_logbook_distinct_visits_airports_and_limit():
         record_visit(item, "FACT", p, 6000 + i * 1900)
     assert len(item["visits"]) == MAX_VISITS
     assert item["visits"][-1]["first"] == 9800000
+
+
+def test_backfill_favourite_requires_matching_readable_track(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+    from custom_components.ha_airport_traffic_za.history import FlightHistory
+
+    book, _, user, _, _ = environment
+    fav = Favourites(Mock(), {}, book)
+    history = FlightHistory(1)
+    archives = {"FACT": history}
+    now = datetime.now(UTC)
+    for seconds in (800, 600, 400):
+        t = now - timedelta(seconds=seconds)
+        history.record(
+            [
+                dict(
+                    id="abc",
+                    registration="ZS-ABC",
+                    callsign="SAA123",
+                    observed=t.isoformat(),
+                    uncertain=seconds == 800,
+                    east_km=1,
+                    north_km=2,
+                    aircraft_type="A320",
+                )
+            ],
+            210,
+            t,
+        )
+    msg = dict(
+        icao="FACT",
+        kind="registration",
+        value="ZS-ABC",
+        action="save_favourite",
+        sighting=next(iter(history.tracks)),
+    )
+    for invalid in (dict(view="FAOR"), dict(value="ZS-CBA"), dict(sighting="expired")):
+        with pytest.raises(ValueError):
+            fav.command(user, {**msg, **invalid}, archives, {})
+    book.readable.return_value = False
+    with pytest.raises(ValueError):
+        fav.command(user, msg, archives, {})
+    assert not fav.enabled()
+    book.readable.return_value = True
+    for _ in range(2):
+        item = fav.command(user, msg, archives, {})[0]
+        assert item["phone"] is None and len(item["visits"]) == 1
+        assert item["visits"][0]["reports"] == 2
+        assert item["visits"][0]["track"] == msg["sighting"]
+    book.deliver.assert_not_called()
