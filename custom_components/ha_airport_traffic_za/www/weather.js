@@ -412,11 +412,33 @@ export function weatherLayers(card) {
 
 // North-up geometry uses the same threshold coordinates as the radar.
 // Counts are for the selected day. Weather is explicitly current and only shown today.
+function variableCrosswind(w,bearing) {
+  let [lo,hi]=w.wind_sector;
+  if (hi<lo) hi+=360;
+  const angle=bearing/deg;
+  const values=[lo,hi];
+  for (let n=Math.ceil((lo-angle)/90);angle+90*n<=hi;n++) values.push(angle+90*n);
+  const speeds=values.map(d=>Math.abs(Math.sin(d*deg-bearing))*w.speed_kt);
+  return [Math.min(...speeds),Math.max(...speeds)];
+}
+
+function movementGraph(pairs) {
+  if (!pairs?.length) return "";
+  const peak=Math.max(1,...pairs.flat());
+  return `<div class="ops-hours"><b>Recorded movements · SAST</b>
+    <small><span class="mint">Arrivals</span> / <span class="amber">departures</span> · Select an hour for replay</small>
+    <div>${pairs.map(([a,d],i)=>`<button data-hour-index="${i}" title="${i}:00 · ${a} arrivals · ${d} departures" aria-label="${i}:00 · ${a} arrivals · ${d} departures">
+      <span><i style="height:${32*a/peak}px"></i><i style="height:${32*d/peak}px"></i></span>${String(i).padStart(2,"0")}</button>`).join("")}</div></div>`;
+}
+
 export function operationsBoard(card,a,today) {
   const strips=runways[card.icao] || [], rows=a.runways||{};
   const w=today && card.options.weather && card.weather;
   const wind=w && direction(w) && !w.wind_sector?.length && Math.abs(Date.now()-Date.parse(w.observed))<=5400000;
+  const sector=w && direction(w) && w.wind_sector?.length===2 && w.wind_sector.every(finite) &&
+    w.wind_sector.every(d=>d>=0 && d<=360) && Math.abs(Date.now()-Date.parse(w.observed))<=5400000;
   const recent=a.operations||[];
+  const total=Object.values(rows).reduce((sum,r)=>sum+(r.approach||0)+(r.departure||0),0);
   const now=Date.now();
   const live=today && card.online && now-Date.parse(card.data?.updated)<600000;
   const inbound=(card.planes||[]).filter(p=>p.approach && !p.uncertain && !p.ground && p.runway_hint && now-Date.parse(p.observed)<360000);
@@ -436,25 +458,40 @@ export function operationsBoard(card,a,today) {
     const length=k*Math.hypot(v-y,u-x);
     const X=160+k*(x-cx),Y=113+k*(y-cy);
     const arr=r.approach||r.arrival,dep=r.departure;
+    const track=(inbound,amount)=>{
+      if (!amount) return "";
+      const start=inbound?-46:length-20,finish=inbound?20:length+46;
+      const animate=matchMedia("(prefers-reduced-motion: reduce)").matches?"":`<animateTransform attributeName="transform" type="translate" values="${start} ${inbound?8:14};${finish} ${inbound?8:14}" dur="4s" repeatCount="indefinite"/>`;
+      return `<g transform="translate(${inbound?-26:length+28} ${inbound?8:14})">${animate}<path d="M10 0L-7 -3L-12 -8L-9 0L-12 8L-7 3Z M2 0L-5 -12L-1 0L-5 12Z" fill="${inbound?"var(--mint)":"var(--amber)"}" stroke="var(--surface)" stroke-width=".7"/></g>`;
+    };
     return `<g transform="translate(${X} ${Y}) rotate(${angle})">
       ${i%2?"":`<path d="M0 0H${length}" stroke="currentColor" opacity=".55" stroke-width="9"/>
       <path d="M0 0H${length}" stroke="var(--surface)" stroke-dasharray="4 4"/>`}
       ${arr?'<path stroke="var(--mint)" stroke-width="2.8" fill="none" d="M-34 8H-4l-6 -5m6 5l-6 5"/>':""}
       ${dep?`<path transform="translate(${length} 0)" stroke="var(--amber)" stroke-width="2.8" fill="none" d="M4 14H34l-6 -5m6 5l-6 5"/>`:""}
+      ${track(true,arr)}${track(false,dep)}
       <g transform="translate(-16 -7) rotate(${-angle})"><text text-anchor="middle" y="4" stroke="var(--surface)" stroke-width="3" paint-order="stroke" fill="currentColor">${esc(id)}</text></g>
     </g>`;
   }).join("");
   return `<section class="ops">${live?`<div class="ops-live">${movement("On approach · RWY",inbound)}${movement("Departures · Last 20 min",outbound)}</div>`:""}${totals}<small>All arrivals · Estimates stay separate from ground confirmations. Runway assignments use track alignment.</small>
-    <svg viewBox="0 0 320 226" role="img" aria-label="North-up runway activity for the selected day">${diagram}<text x="280" y="26" fill="currentColor">N ↑</text></svg>
+    <div class="ops-visual"><svg viewBox="48 -21 224 268" role="img" aria-label="North-up runway activity for the selected day">${diagram}<text x="224" y="26" fill="currentColor">N ↑</text></svg>
+    <div class="ops-dist"><b>Share of matched approaches + departures</b>
+    ${ends.map(([id])=>{
+      const r=rows[id]||{},n=(r.approach||0)+(r.departure||0);
+      return `<button data-group="totals" data-label="RWY ${esc(id)}" ${n?"":"disabled"}>${esc(id)} <meter min="0" max="${total||1}" value="${n}"></meter> ${total?Math.round(n*100/total)+"%":"—"}</button>`;
+    }).join("")}<small>Illustrated directions · Select a runway for recorded flights</small></div></div>
+    ${movementGraph(a.movements)}
     <div class="ops-key"><b class="mint">→ Inbound</b><b class="amber">→ Outbound</b> Selected day</div>
-    <small>${wind?`Current METAR · ${clock(w.observed)} SAST · ${w.wind}° ${w.speed_kt} kt · Wind alone cannot establish runway use`:today?"No recent steady wind available":"Past date · Current wind hidden"}</small>
+    <small>${wind?`Current METAR · ${clock(w.observed)} SAST · ${w.wind}° ${w.speed_kt} kt · Wind alone cannot establish runway use`:sector?`METAR · ${clock(w.observed)} SAST · ${w.wind}° ${w.speed_kt} kt · Direction varies ${w.wind_sector.join("°–")}° · Crosswind range at reported speed`:today?"No recent steady wind available":"Past date · Current wind hidden"}</small>
     ${ends.map(([id],i)=>{
       const r=rows[id]||{},bearing=bearingOf(strips[i>>1])+(i%2)*Math.PI;
       const cross=wind && Math.abs(w.speed_kt*Math.sin(w.wind*deg-bearing));
-      const high=card.options.hazards && card.limits.cross && cross>=card.limits.cross;
+      const range=sector && variableCrosswind(w,bearing);
+      const high=card.options.hazards && card.limits.cross && (range?range[1]:cross)>=card.limits.cross;
       return `<button class="ops-end" data-group="totals" data-label="RWY ${esc(id)}" ${rows[id]?"":"disabled"}>
         <b>RWY ${esc(id)} · ${r.approach||0} ${r.approach===1?"approach":"approaches"} · ${r.departure||0} ${r.departure===1?"departure":"departures"}</b>
         <small>${r.arrival||0} confirmed · ${r.probable||0} probable · ${r.possible||0} possible</small>
+        ${range?`<small class="${high?"amber":""}">Variable crosswind ${range.map(n=>n.toFixed(1)).join("–")} kt${high?" · Possible crosswind warning":""}</small>`:""}
         ${wind?`<small class="${high?"amber":""}">${components(w,bearing).join(" · ")}${high?" · Crosswind warning":""}</small>`:""}</button>`;
     }).join("")}
     ${a.directions?.length?`<small>Repeated alignment · ${a.directions.map(d=>clock(d.time)+" RWY "+esc(d.end)).join(" → ")}</small>`:""}

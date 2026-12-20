@@ -174,6 +174,7 @@ def open_dashboard(browser, width, *, requests=None):
         name = route.request.url.split("/")[-1]
         if name in {
             "airport-traffic-za.js",
+            "airport-motion.js",
             "airports.js",
             "library.js",
             "favourites.js",
@@ -3459,6 +3460,7 @@ def test_operations_and_spotting_gallery(browser, width):
     page, errors = open_dashboard(browser, width)
     page.evaluate(
         """h=>{
+        h.states["sensor.cpt_temperature"].attributes.wind_sector=[140,200];
         window.card=document.querySelector("airport-traffic-za");
         window.commands=[];
         h.callWS=async m=>{
@@ -3480,6 +3482,8 @@ def test_operations_and_spotting_gallery(browser, width):
     page.get_by_role("button", name="Runways", exact=True).click()
     panel = page.locator(".ops")
     assert "SA123" in panel.inner_text() and "METAR" in panel.inner_text()
+    assert "100%" in panel.inner_text()
+    assert "Variable crosswind" in panel.inner_text()
     assert panel.locator("svg").count() == 1
     assert "1 confirmed · 2 probable · 3 possible" in panel.inner_text()
     assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
@@ -3489,13 +3493,18 @@ def test_operations_and_spotting_gallery(browser, width):
     assert gallery.locator(".discovered article").count() == 2
     assert "This month" in gallery.inner_text() and "This week" in gallery.inner_text()
     assert gallery.locator(".discovered svg").count() >= 2
+    assert gallery.locator(".spot-calendar span").count() == 28
+    assert "First spot" in gallery.locator(".spot-calendar").inner_text()
     gallery.get_by_label("Discovery highlights").select_option("return")
     assert "ZS-ABC" in gallery.locator(".discovered").inner_text()
     assert "ZS-DEF" not in gallery.locator(".discovered").inner_text()
     gallery.locator(".rare-settings summary").click()
+    gallery.locator("[data-rare-limit]").select_option("3")
     gallery.locator("[data-rare-phone]").select_option("a")
     gallery.locator("[data-rare-save]").click()
-    assert page.evaluate("commands.at(-1).discovery_mode==='rare' && commands.at(-1).phone==='a'")
+    assert page.evaluate(
+        "commands.at(-1).discovery_mode==='rare' && commands.at(-1).phone==='a' && commands.at(-1).rare_limit===3"
+    )
     assert gallery.locator(".library-body").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
     assert not errors
     page.close()
@@ -3579,5 +3588,87 @@ def test_saved_workspaces_and_drag(browser):
         assert not page.evaluate("card.resizing")
     page.locator("[data-action=layers]").click()
     assert page.locator(".layers .resize-panel input").first.evaluate("el=>el.clientWidth>100")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [355, 1240])
+def test_illustrated_airport_replay(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """async ([h,path])=>{
+      const {showHistory}=await import(path+"/follow.js");
+      window.card=document.querySelector("airport-traffic-za");
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+      const start=Date.now()-700000;
+      const a={id:"a",key:"A",name:"SAA123",type:"A320",x:1.4,y:-5,approach:true,runway_hint:"01",track:345,ground:false,alt:940,speed:145};
+      const b={...a,id:"b",key:"B",name:"SFR345",approach:false,x:-1.8,y:7,event:"departure"};
+      const c={...a,id:"c",key:"C",name:"LNK123",x:9,y:12,approach:false,runway_hint:null};
+      const d={...a,id:"d",key:"D",name:"CPT987",uncertain:true};
+      const frame=(i,planes)=>({time:start+i*210000,gap:i===3,planes:planes.map(p=>({...p,time:start+i*210000}))});
+      const points=[frame(0,[a,c,d]),frame(1,[{...a,x:0,y:1,event:"arrival",ground:true,approach:false},b,{...c,x:1},d]),
+        frame(2,[{...a,key:"E",outcome:"Probable landing"},{...c,x:-2}]),frame(3,[{...c,x:-5}])];
+      showHistory(card,{id:"airport",name:"FACT",airport:true,day:"2026-12-16",points});
+      window.recording=JSON.stringify(points);
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    page.locator("[data-action=play-follow]").click()
+    assert page.locator(".illustrated-track").count() == 2
+    assert page.locator(".airport-replay .roll-strip").count() == 2
+    assert page.locator(".roll-plane").first.evaluate("p=>p.getAnimations().length===1")
+    assert page.locator('.target[data-id="c"]').evaluate("p=>p.getAnimations().length===1")
+    assert not page.locator('.target[data-id="d"]').evaluate("p=>p.getAnimations().length")
+    assert page.evaluate("JSON.stringify(card.replay.points)===recording")
+    page.locator("[data-action=play-follow]").click()
+    assert not page.locator(".illustrated-track").count()
+    page.locator("[data-action=runway-clips]").click()
+    assert page.locator(".clips-body option").count() == 3
+    page.locator(".clips-body select").select_option(index=2)
+    assert "Probable landing" in page.locator(".clip-stage").inner_text()
+    page.locator(".clips-body .locate").click()
+    assert page.evaluate("card.replay.index===2 && card.replay.plane==='a'")
+    page.locator("[data-action=play-follow]").click()
+    assert not page.locator(".illustrated-track,.roll-strip").count()
+    page.locator("[data-action=play-follow]").click()
+    page.locator("[data-action=illustrate]").click()
+    page.evaluate("card.replay.index=0;card.render()")
+    page.locator("[data-action=play-follow]").click()
+    assert not page.locator(".illustrated-track,.roll-strip").count()
+    assert not errors
+    page.close()
+
+
+def test_fullscreen_view_and_early_refresh(browser):
+    page, errors = open_dashboard(browser, 1250)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");window.polls=[];
+      h.user={id:"test",is_admin:true};h.states["sensor.cpt_airborne"].attributes.free_airports=1;
+      h.callWS=async m=>{if(m.type.endsWith("/follow_refresh"))polls.push(m);return {watches:[],refreshed:true}};
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator("[data-action=follow]").click()
+    assert page.evaluate("polls.length===0")
+    page.locator("[data-action=boost]").click()
+    page.clock.fast_forward(53000)
+    page.evaluate("card.tick()")
+    assert page.evaluate("polls.length===1 && polls[0].aircraft===card.session.id")
+    page.get_by_label("Fullscreen radar").click()
+    page.locator("[data-action=deck]").click()
+    page.locator("[data-panel-size=flightwidth]").press("ArrowRight")
+    assert page.evaluate("card.flightwidth===31")
+    page.locator("[data-action=panels]").click()
+    assert not page.locator(".compact-follow").is_visible()
+    page.locator("[data-action=panels]").click()
+    page.locator("[data-action=clean]").click()
+    assert not page.locator(".maptools").is_visible()
+    page.locator(".restore-tools").click()
+    page.locator("[data-action=deck]").click()
+    page.locator("[data-layout=weather]").click()
+    assert page.evaluate("card.appearance.preset==='weather'")
+    page.get_by_label("Exit fullscreen").click()
     assert not errors
     page.close()

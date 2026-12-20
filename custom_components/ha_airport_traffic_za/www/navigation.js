@@ -28,6 +28,10 @@ export function scrollPositions(card) {
 
 function redrawFullscreen(card) {
   card.scrubbing = false;
+  card.deckOpen=false;
+  card.removeAttribute("panels-hidden");
+  card.removeAttribute("map-only");
+  card.removeAttribute("controls-idle");
   card.render();
   card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
   if (card.matches(":fullscreen,[wide-map]") || !card.beforeFullscreen) return;
@@ -67,6 +71,26 @@ export async function fullscreen(card) {
 
 export function navigation(card) {
   const root = card.shadowRoot;
+  let idle;
+  card.wakeControls=()=>{
+    clearTimeout(idle);
+    card.removeAttribute("controls-idle");
+    if (card.autoHide && card.matches(":fullscreen,[wide-map]")) idle=setTimeout(()=>{
+      if (!card.deckOpen && !card.layers && !card.scrubbing && !card.drag &&
+          !root.querySelector("dialog[open]") && !root.activeElement?.matches("input,select"))
+        card.setAttribute("controls-idle","");
+    },5000);
+  };
+  for (const type of ["pointermove","pointerdown","keydown","wheel","focusin"])
+    root.addEventListener(type,card.wakeControls,{passive:true});
+  root.addEventListener("input",({target})=>{
+    if (target.dataset.panelSize) {
+      const key=target.dataset.panelSize;
+      card[key]=Number(target.value);
+      card.style.setProperty("--"+key,target.value+"vw");
+      target.nextElementSibling.textContent=target.value+"%";
+    }
+  });
   card.addEventListener("fullscreenchange", () => redrawFullscreen(card));
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && card.hasAttribute("wide-map")) fullscreen(card);

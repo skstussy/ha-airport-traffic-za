@@ -287,7 +287,16 @@ class FlightHistory:
                 row[key] = report[key][:32]
         if isinstance(report.get("phenomena"), list):
             row["phenomena"] = [p[:24] for p in report["phenomena"][:6] if isinstance(p, str)]
-        for field in ("wind", "speed_kt", "gust_kt", "visibility_km", "temperature_c"):
+        bases = [
+            layer["base_ft"]
+            for layer in (report.get("clouds") or [])
+            if isinstance(layer, dict)
+            and isinstance(layer.get("base_ft"), (int, float))
+            and 0 <= layer["base_ft"] <= 100000
+        ]
+        if bases:
+            row["base_ft"] = min(bases)
+        for field in ("wind", "speed_kt", "gust_kt", "visibility_km", "temperature_c", "base_ft"):
             value = report.get(field)
             if isinstance(value, (float, int)) and isfinite(value):
                 row[field] = value
@@ -779,6 +788,11 @@ class FlightHistory:
                                     "id": t["id"],
                                     "key": t["key"],
                                     "booking": t.get("booking_code"),
+                                    **(
+                                        {"outcome": t["outcome"]}
+                                        if p is t["points"][-1] and t.get("outcome")
+                                        else {}
+                                    ),
                                     "name": t["name"],
                                     "registration": t["registration"],
                                 }

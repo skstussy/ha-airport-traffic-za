@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.30.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.31.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,6 +81,37 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.31.0
+
+### See aircraft move during replay
+
+1. Open **Runways** or **Activity** and choose a date. Pick an hour or keep the full day.
+2. Select **Replay airport** and press **Play**. **Illustrate** starts on. Use the speed control to slow the animation.
+3. Look for an amber aircraft moving along the runway and a side view labelled **Illustration**. The side view magnifies the landing roll or takeoff so you can see it even at the full radar range.
+4. Open **Runway clips** to choose a recorded or estimated movement, replay its illustration or jump to the associated report. Clips can include the first or last scan of the recording. An unknown runway gets a schematic only.
+
+The app connects nearby, reliable, consecutive reports for each aircraft. It leaves coverage gaps blank. Where a ground transition or a classified landing has supporting runway evidence, the animation follows the estimated runway centreline. Without that evidence, a disappearing aircraft simply fades. A lost signal alone never creates a landing. Multiple movements grouped in one scan can play in sequence for readability. This sequence, the roll speed, the exact runway position and the moment the aircraft leaves or touches the ground are illustrative.
+
+Times, instrument readings, counts, saved tracks and GPX use the recorded data. Pausing or stepping returns to a recorded scan. Turn **Illustrate** off for snapshots only. Reduced motion disables moving aircraft illustrations.
+
+### Follow and earlier scans
+
+**Estimated position** adds a hollow marker and a widening wedge for increasing uncertainty. It does not represent a measured probability. The final approach readout uses the aircraft’s reported descent rate and ground speed. A possible go-around or touch-and-go is an estimate and can be selected in the flight profile.
+
+**Early scans** is optional. An administrator following a reliable descending or approaching aircraft can request up to three earlier scans per activation. This requires one configured free radar at the default 210-second interval. Quick views, paid feeds, replay and hidden dashboards do not request these scans. A check starts 90 seconds after the previous radar update and stops when the next regular update is close. An accepted scan consumes the shared free allowance. The server checks provider pauses, reserves the remaining scheduled polls plus 12 requests and enforces a shared 90-second cooldown. If there is insufficient allowance, regular updates continue.
+
+### Runways and weather
+
+The runway diagram illustrates directions for the selected day. Percentages use matched approaches plus matched departures, including approaches without a confirmed landing. The hourly bars use recorded arrival and departure events. Select an hour to set the replay range. When wind direction varies, the runway rows show a crosswind range across that sector at the reported wind speed.
+
+Open **Airport forecast → Show trends** for visibility and low cloud coverage. **Runway wind history & forecast accuracy** shows the lowest reported cloud base in feet above the airport when available, alongside visibility observations. Cloud coverage and cloud base measure different things. The projected track weather uses the existing model grid. No additional weather feed is required.
+
+### Spotting and fullscreen
+
+**Spotting** shows the last 28 days of first sightings in the retained collection, visit leaders and milestones. Under **Rare aircraft alerts**, choose a maximum of one to five distinct local aircraft of a type. Select **Apply rare alerts** with the device set to Off to update the gallery without enabling notifications.
+
+Enter fullscreen and select **View** to switch layouts, hide panels, enable five-second control hiding, or select **Map only**. Move the pointer or press a key to restore idle controls. **Show controls** leaves map-only mode. On wider screens the two sliders resize the weather and instrument panels for the current view.
+
 ## New controls in 0.30.0
 
 ### Runway operations
@@ -111,7 +142,7 @@ Under **Radar layers and colour key → Airport hazards**, choose a runway cross
 
 Select **Spotting** at a configured airport to open your private gallery. Collection starts off. Choose **Start collecting** to use future radar scans. Totals cover today, the week from Monday and the current month in SAST. New means first seen in the retained collection. Returning aircraft have at least two visits and were seen in that period. An aircraft can appear in both counts.
 
-With collection running, open **Rare aircraft alerts**, select your own Home Assistant Companion device and choose **Apply rare alerts**. The first reliable scan sets a baseline without sending a notification. Subsequent scans group newly collected aircraft with one airframe of their type in retained local history into one alert per scan. This is a local count and can reflect limited coverage. Select Off and apply to stop alerts. Pausing collection also turns them off. Existing favourites, type alerts and manual sightings remain independent.
+With collection running, open **Rare aircraft alerts**, select your own Home Assistant Companion device and choose **Apply rare alerts**. The first reliable scan sets a baseline without sending a notification. Subsequent scans group newly collected aircraft within the chosen local rarity limit (one airframe of their type by default) into one alert per scan. This is a local count and can reflect limited coverage. Select Off and apply to stop alerts. Pausing collection also turns them off. Existing favourites, type alerts and manual sightings remain independent.
 
 <img src="spotting-gallery.png" alt="Illustrative private gallery with period totals, airline and type filters, and returning aircraft" width="385">
 
@@ -369,7 +400,7 @@ Open **Hourly heatmap** for up to seven days of hourly aircraft counts. On a pho
 
 The coverage percentage estimates how much of the full 24-hour SAST day was sampled. Each successful update accounts for up to one polling interval before it arrived. Overlaps count once and future hours contribute nothing. Changing polling intervals or expiring records can affect this estimate. Airborne averages use each reliable report that contains the relevant reading, so aircraft with more reports have more influence.
 
-Tap a bar to select an hour, or open **Edit times** to set **From** and **Through** on one date. Both minutes are included. Select **Replay airport**. Each frame shows the retained positions from one radar update. An aircraft missing from the next update disappears. Tap a marker or a name to pause and inspect a report. **Go live** restores the current radar. The live board keeps updating separately.
+Tap a bar to select an hour, or open **Edit times** to set **From** and **Through** on one date. Both minutes are included. Select **Replay airport**. Each frame shows the retained positions from one radar update. With **Illustrate** enabled, aircraft move between reliable fixes and can fade out or complete an illustrated runway roll. Tap a marker or a name to pause and inspect a report. **Go live** restores the current radar. The live board keeps updating separately.
 
 A mint trail indicates a climb, blue a descent and grey a level segment or unknown altitude. Gaps interrupt the trail. Select a plane to highlight its path and see altitude and speed changes between consecutive reports. Choose **Inspect** for that aircraft’s track within the selected interval. **Back to airport replay** returns to the same frame.
 

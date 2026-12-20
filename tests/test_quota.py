@@ -36,3 +36,17 @@ def test_quota_pause_across_reloads():
     assert err.value.until == until
     restored.reserve(until)
     assert restored.calls == (2 if NOW.day == until.day else 1)
+
+
+def test_early_scan_reserves_normal_service():
+    now = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    quota = RadarQuota(Mock(), {"day": int(now.timestamp() // 86400), "calls": 76})
+    assert not quota.allow_follow(now, 95)
+    quota.calls = 5
+    assert not quota.allow_follow(now, 89)
+    assert not quota.allow_follow(now, 180)
+    assert quota.allow_follow(now, 90)
+    assert not quota.allow_follow(now + timedelta(seconds=20), 110)
+    quota.pause(now + timedelta(seconds=300))
+    assert not quota.allow_follow(now + timedelta(seconds=180), 100)
+    assert quota.calls == 5

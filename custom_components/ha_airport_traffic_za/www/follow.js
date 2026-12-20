@@ -5,6 +5,7 @@ import { favourite, starButton } from "./favourites.js";
 import { phase, refreshStatus, readingWarning } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
 import { routeWeather, followModel, airportProgress, localWind } from "./forecast.js";
+import { airportMotion, animateAirport, rollStrip, runwayClips } from "./airport-motion.js";
 import runways from "./runways.js";
 import { followWeather } from "./weather.js";
 
@@ -32,6 +33,7 @@ export function stopFollow(card) {
     if (!archived) save(card);
   }
   card.estimatePosition=false;
+  card.boost=null;
   card.follow = null;
   card.lost = false;
 }
@@ -316,7 +318,10 @@ export function showHistory(card, track, index=0) {
       aircraft_type:p.type, speed_kt:p.speed, ground:p.ground});
   }
   card.session = {...track, archived:true};
-  if (track.airport) card.session.tracks=indexFlights(track.points);
+  if (track.airport) {
+    card.session.tracks=indexFlights(track.points);
+    card.session.clips=runwayClips(track.points);
+  }
   card.replay = {points:track.points, index, playing:false};
   card.render();
 }
@@ -328,6 +333,11 @@ export function replayAction(card, action, index) {
   if (action === "auto-replay") {
     card.session.autoReplay=!card.session.autoReplay;
     save(card);
+    return;
+  }
+  if (action==="illustrate" && card.session?.airport) {
+    card.replay.illustrate=card.replay.illustrate===false;
+    card.replay.next=Date.now()+(card.replay.duration=stepDuration(card));
     return;
   }
   if (action === "instruments") {
@@ -369,7 +379,7 @@ export function replayAction(card, action, index) {
     if (r.index === points.length - 1) r.index = 0;
     r.playing = !r.playing;
   }
-  r.next = Date.now() + stepDuration(card);
+  r.next = Date.now() + (r.duration=stepDuration(card));
 }
 
 // At 1× in timed mode, a minute of recorded time takes one second.
@@ -378,7 +388,9 @@ function stepDuration(card) {
   const {points,index} = card.replay;
   const ms = points[index+1]?.time - points[index].time;
   if (card.skipGaps && points[index+1]?.gap) return 250;
-  return (card.timed && ms > 0 ? ms / 60 : 1000) / card.rate;
+  const normal=card.timed && ms>0?ms/60:1000;
+  const slots=Math.max(0,...airportMotion(card).map(m=>m.slots||0));
+  return Math.max(normal,Math.min(4,slots)*4200)/card.rate;
 }
 
 export function replayFrame(card) {
@@ -410,7 +422,7 @@ export function tickReplay(card, now) {
       card.shadowRoot.querySelector("dialog[open]")) return;
   r.index++;
   if (r.index >= r.points.length - 1) r.playing = false;
-  else r.next = now + stepDuration(card);
+  else r.next = now + (r.duration=stepDuration(card));
   card.render();
 }
 
@@ -422,7 +434,8 @@ export function animateReplay(card, scale) {
   if (!r?.playing || !card.isConnected) return;
   const duration = Math.max(1,r.next-Date.now());
   card.playTimer = setTimeout(() => tickReplay(card,Date.now()),duration);
-  if (card.session.airport || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (card.session.airport) return animateAirport(card,scale,duration);
   const a = r.points[r.index], b = r.points[r.index+1];
   if (!b || b.gap || a.uncertain || b.uncertain) return;
   const cursor=card.shadowRoot.querySelector(".profile-cursor");
@@ -472,7 +485,7 @@ export function timeline(card, compact = false) {
       <button data-action="rate" title="Playback speed · 1× plays one ${card.timed ? "recorded minute" : "report"} per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
       <button data-action="timed" aria-pressed="${!!card.timed}" title="Scale playback by the time between reports">Timed</button>
       ${points.some(p=>p.gap)?`<button data-action="skip-gaps" aria-pressed="${!!card.skipGaps}" title="Shorten coverage gaps to a quarter second">Skip gaps</button>`:""}
-      ${airport?"":`<button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
+      ${airport?`<button data-action="illustrate" aria-pressed="${r.illustrate!==false}" title="Animate between scans and illustrate matched runway events">Illustrate</button>`:`<button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
       <button data-action="overview" aria-pressed="${!!r?.overview}" title="Fit all recorded positions">Full path</button>`}
     </div>
     ${r?.automatic?'<small class="amber">Signal lost · Automatic replay · Watching for contact</small>':""}
@@ -595,6 +608,7 @@ export function tickFollow(card) {
     }
   }
   if (card.replay) return;
+  boostTick(card);
   updateEstimate(card);
   for (const label of card.shadowRoot.querySelectorAll("[data-touchdown]")) {
     const t=Number(label.dataset.touchdown);
@@ -881,9 +895,42 @@ function thresholdVector(card,p,end) {
   return [(row[i]-lon)*111.195*Math.cos((row[i+1]+lat)*Math.PI/360)-p.x,(row[i+1]-lat)*111.195-p.y];
 }
 
+function boostAvailable(card) {
+  const radar=card.last?.[0]?.attributes;
+  return card.follow && !card.preview && !card.replay && !card.lost && card.online &&
+    card._hass?.user?.is_admin && radar?.radar_interval_seconds===210 &&
+    radar.free_airports===1 && radar.radar_daily_limit===500;
+}
+
+function boostTick(card) {
+  const boost=card.boost;
+  if (!boost || boost.session!==card.session || !boostAvailable(card)) return;
+  const last=card.session.points.at(-1);
+  const age=Date.now()-Date.parse(card.data.updated);
+  const eligible=!last.uncertain && !last.ground && (last.approach || last.vertical<=-300);
+  const active=boost.left>0 && eligible && age<180000;
+  const text=boost.waiting?"Requesting earlier scan…":!boost.left?boost.note:
+    !active?"Waiting for descent or next scan":`Early scan check in ${Math.max(0,Math.ceil((90000-age)/1000))}s · ${boost.left} left`;
+  for (const el of card.shadowRoot.querySelectorAll("[data-boost-state]")) el.textContent=text;
+  if (!active || age<90000 || boost.waiting || boost.updated===card.data.updated ||
+      card.offscreen || document.hidden || !card.isConnected || card.shadowRoot.querySelector("dialog[open]")) return;
+  boost.updated=card.data.updated;
+  boost.waiting=true;
+  boost.left--;
+  card._hass.callWS({type:"ha_airport_traffic_za/follow_refresh",icao:card.icao,aircraft:last.id||card.session.id})
+    .then(result=>{
+      if (!result?.refreshed) {boost.note="Regular scans · No early refresh available";boost.left=0;}
+    }).catch(()=>{boost.note="Regular scans · Early refresh unavailable";boost.left=0;})
+    .finally(()=>{boost.waiting=false;});
+}
+
 function estimateControl(card) {
   if (card.replay || card.lost) return "";
-  return `<button class="instrument-toggle" data-action="estimate-position" aria-pressed="${!!card.estimatePosition}">Estimated position · ${card.estimatePosition?"On":"Off"}</button>
+  const enabled=card.boost?.session===card.session && card.boost?.left>0;
+  const boost=boostAvailable(card)?`<button class="instrument-toggle" data-action="boost" aria-pressed="${enabled}"
+    title="During descent, request up to three earlier scans using spare local quota">${enabled?"Stop early scans":"Early scans · up to 3"}</button>
+    ${card.boost?'<small data-boost-state>Checking free quota…</small>':""}`:"";
+  return `${boost}<button class="instrument-toggle" data-action="estimate-position" aria-pressed="${!!card.estimatePosition}">Estimated position · ${card.estimatePosition?"On":"Off"}</button>
     ${card.estimatePosition?'<small data-estimate-status>Waiting for a fresh usable report</small>':""}`;
 }
 
@@ -900,17 +947,24 @@ export function updateEstimate(card) {
   const show=card.online && !card.lost && end && !p.gap && age>=0 && age<=Math.min(end,interval(card)/1000) &&
     (!bound || distance<Math.hypot(...bound));
   for (const el of card.shadowRoot.querySelectorAll("[data-estimate-status]"))
-    el.textContent=show?`Hollow marker · ${distance.toFixed(1)} km projected at constant speed and track · ${Math.floor(age)}s after report`:
+    el.textContent=show?`Hollow marker · ${distance.toFixed(1)} km projected at constant speed and track · ${Math.floor(age)}s after report · Wedge shows increasing uncertainty`:
       "Estimate hidden · Needs a fresh, reliable airborne track (up to 60 seconds)";
   if (!show) {host.replaceChildren();return;}
   const scale=Number(host.dataset.scale),a=p.track*Math.PI/180;
   const x=300+(p.x-card.view[0])*scale, y=250-(p.y-card.view[1])*scale;
   const u=x+Math.sin(a)*distance*scale,v=y-Math.cos(a)*distance*scale;
-  host.innerHTML=`<path d="M${x} ${y}L${u} ${v}" stroke-dasharray="3 4"/><circle cx="${u}" cy="${v}" r="8"/>
-    <text x="${u}" y="${v<48?v+32:v-24}" text-anchor="middle" font-size="12" stroke="#081522" stroke-width="3" fill="#ffd28a" paint-order="stroke">Est. +${Math.floor(age)}s</text>`;
+  const reach=Math.max(0,Math.min(speed*end,bound?Math.hypot(...bound):Infinity))*scale;
+  const tx=x+Math.sin(a)*reach,ty=y-Math.cos(a)*reach;
+  const spread=reach*(end===30 ? .36 : .16);
+  const dx=Math.cos(a)*spread,dy=Math.sin(a)*spread;
+  const labelY=v<y?Math.min(v-18,y-36):Math.max(v+26,y+44);
+  host.innerHTML=`<path class="uncertainty-cone" d="M${x} ${y}L${tx-dx} ${ty-dy}L${tx+dx} ${ty+dy}Z" fill="#ffca79" fill-opacity=".14" stroke-width="1" stroke-dasharray="3 5"/>
+    <path d="M${x} ${y}L${u} ${v}" stroke-dasharray="3 4"/><circle cx="${u}" cy="${v}" r="8"/>
+    <text x="${u}" y="${Math.max(20,Math.min(482,labelY))}" text-anchor="middle" font-size="12" stroke="#081522" stroke-width="3" fill="#ffd28a" paint-order="stroke">Est. +${Math.floor(age)}s</text>`;
 }
 
 function threshold(card,p) {
+  if (p.maneuver) return `<small class="amber">${esc(p.maneuver)} · Estimated from the recorded track</small>`;
   if (!p.runway_hint || !p.approach || p.uncertain || p.ground || (!card.replay && card.lost) ||
       !trackKnown(p.track) || !(p.speed>=35 && p.speed<=380)) return "";
   const vector=thresholdVector(card,p,p.runway_hint);
@@ -920,8 +974,10 @@ function threshold(card,p) {
   const closing=(dx*Math.sin(r)+dy*Math.cos(r))/km;
   if (!(km>.1 && km<=16.2 && closing>.9)) return "";
   const t=p.time+km*3600000/(p.speed*1.852*closing);
+  const descent=Number.isFinite(p.vertical) && p.vertical<0 ?
+    `<br>Descent · ${Math.round(-p.vertical*60/p.speed)} ft/NM · ${(-Math.atan(p.vertical*60/(p.speed*6076))*180/Math.PI).toFixed(1)}° at report`:"";
   const remaining=card.replay?elapsedTime(p.time,t)+" from report":t>Date.now()?"in "+elapsedTime(Date.now(),t):"awaiting another report";
-  return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} threshold · ${km.toFixed(1)} km at report<br>Est. touchdown <b data-touchdown="${t}">${remaining}</b> · At current speed</small>`;
+  return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} threshold · ${km.toFixed(1)} km at report<br>Est. touchdown <b data-touchdown="${t}">${remaining}</b> · At current speed${descent}</small>`;
 }
 
 function section(card,id,label,body) {
@@ -999,8 +1055,8 @@ function approachGraph(card,points,index) {
 function graphs(card) {
   const points = card.replay?.points || card.session.points;
   const index = card.replay?.index ?? points.length-1;
-  const eventsOnTrack=points.map((p,i)=>!p.uncertain && ["departure","arrival"].includes(p.event)?
-    `<button data-action="fix-pick" data-index="${i}" aria-pressed="${index===i}">${clock(p.time,true)} ${p.event==="arrival"?"↘ Landing":"↗ Departure"}${p.runway_hint?" · "+esc(p.runway_hint):""}</button>`:"").join("");
+  const eventsOnTrack=points.map((p,i)=>!p.uncertain && (p.maneuver || ["departure","arrival"].includes(p.event))?
+    `<button data-action="fix-pick" data-index="${i}" aria-pressed="${index===i}">${clock(p.time,true)} ${p.maneuver?esc(p.maneuver):p.event==="arrival"?"↘ Landing":"↗ Departure"}${p.runway_hint?" · "+esc(p.runway_hint):""}</button>`:"").join("");
   const markers=eventsOnTrack?`<div class="phase-list event-picks">${eventsOnTrack}</div>`:"";
   if (points.length<2 && markers) return markers;
   if (points.length<2) return card.replay || card.lost || points[0].ground ? "" :
@@ -1089,6 +1145,9 @@ function airportPanel(card,compact) {
     <b>${esc(card.icao)} · Airport replay</b>
     <small>${esc(card.session.day)} · ${clock(sample.time,true)} SAST · ${r.index+1}/${r.points.length}</small>
     ${compact?timeline(card,true):""}
+    ${card.session.clips?.length?`<button class="instrument-toggle" data-action="runway-clips">Runway clips · ${card.session.clips.length}</button>`:""}
+    ${r.illustrate!==false && r.points.length>1?'<small class="amber">Illustrated motion · Times and readings stay on the recorded scan</small>':""}
+    ${r.playing && !matchMedia("(prefers-reduced-motion: reduce)").matches?rollStrip(airportMotion(card)):""}
     <small>${sample.planes.length} recorded · Live board updates separately</small>
     ${selected?`<small class="mint">${esc(selected.name)} · ${esc(selected.phase)} · ${course(selected)} · ${clock(selected.time,true)}</small>`:""}
     ${change}${recordedWeather(card,r.points)}${localWind(card,selected)}${saveRecorded(card)}

@@ -1,6 +1,7 @@
 """Local request count for the shared, keyless adsb.lol allowance."""
 
 from datetime import UTC, datetime
+from math import ceil
 
 from .feeds import RateLimited
 
@@ -14,9 +15,26 @@ class RadarQuota:
     def __init__(self, store, saved, on_reserve=None):
         self.on_reserve = on_reserve
         self.store = store
+        self.last_follow = 0
         self.day = saved.get("day", 0)
         self.calls = saved.get("calls", 0)
         self.resume = saved.get("resume", 0)
+
+    def allow_follow(self, now: datetime, age: float) -> bool:
+        """Allow one early scan only with headroom for normal service and retries."""
+        stamp = now.timestamp()
+        day = int(stamp // DAY)
+        used = self.calls if day == self.day else 0
+        regular = ceil(((day + 1) * DAY - stamp) / 210)
+        if (
+            not 90 <= age < 180
+            or stamp < self.resume
+            or stamp - self.last_follow < 90
+            or used + regular + 12 >= DAILY_LIMIT
+        ):
+            return False
+        self.last_follow = stamp
+        return True
 
     def snapshot(self):
         """Only persist the bucket number, local count and retry deadline."""

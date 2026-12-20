@@ -481,4 +481,13 @@ async def test_rare_discovery_baseline_permission_and_dedup(environment):
     book.deliver.assert_awaited_once()
     message = book.deliver.await_args.args[2]["message"]
     assert "B738" in message and "A320" not in message
+    with pytest.raises(ValueError):
+        fav.discovery(user, dict(msg, discovery_mode="rare", phone="a", rare_limit=6), devices)
+    state = fav.discovery(user, dict(msg, discovery_mode="rare", phone="a", rare_limit=3), devices)
+    assert state["rare_limit"] == 3
+    await book.process(entry)
+    add("abc555", "A320")
+    await book.process(entry)
+    assert book.deliver.await_count == 2
+    assert "A320" in book.deliver.await_args.args[2]["message"]
     assert not fav.discovery(user, dict(msg, discovery_mode="pause"))["rare_phone"]

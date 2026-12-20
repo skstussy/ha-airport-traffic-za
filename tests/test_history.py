@@ -331,3 +331,24 @@ def test_daily_runway_counts_and_change_evidence():
     assert a["arrivals"] == 1 and a["estimates"]["Repeated approach"] == 1
     assert [d["end"] for d in a["directions"]] == ["01", "19"]
     assert len(a["groups"]["totals"]["RWY 19"]) == 3
+
+
+def test_airport_replay_reports_last_outcome_and_cloud_base():
+    h = FlightHistory(1)
+    h.record([sample(approach="likely", runway_hint="01")], 210, NOW)
+    h.record([sample(210, approach="final", runway_hint="01")], 210, NOW + timedelta(seconds=210))
+    now = NOW + timedelta(seconds=420)
+    h.record([], 210, now, missing=[dict(sample(210), outcome="Probable landing")])
+    frames = h.read(now=now, day="2026-12-19", minutes=(840, 900))["frames"]
+    assert len(frames) == 2 and "outcome" not in frames[0]["planes"][0]
+    assert frames[1]["planes"][0]["outcome"] == "Probable landing"
+    assert "outcome" not in next(iter(h.tracks.values()))["points"][-1]
+    h.record_weather(
+        {
+            "observed": NOW.isoformat(),
+            "speed_kt": 8,
+            "clouds": [{"base_ft": 4500}, {"base_ft": 1400}, {"base_ft": None}],
+        },
+        now,
+    )
+    assert h.weather[-1]["base_ft"] == 1400

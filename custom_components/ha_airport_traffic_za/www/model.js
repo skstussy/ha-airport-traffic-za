@@ -146,7 +146,7 @@ export function cloudTransition(card,frame) {
   if (!frame || !card.modelPlaying || card.motion.matches ||
       card.modelHour>=timelineHours(card).at(-1)) return;
   const next=current(card,card.modelHour+1);
-  if (next?.time-frame.time===3600 && transitionLabels(card,frame,next).length) return next;
+  if (next?.time-frame.time===3600 && (card.options.modelRain || transitionLabels(card,frame,next).length)) return next;
 }
 
 export function modelMap(card,scale,field) {

@@ -1,4 +1,5 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
+import { openClips } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets, runwayActivity } from "./scope.js";
 import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
@@ -268,6 +269,25 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action==="summary-replay"?"play-follow":el.dataset.action;
+        if (["deck","clean","auto-hide","panels","quick-layout"].includes(action)) {
+          if (action==="deck") this.deckOpen=!this.deckOpen;
+          if (action==="clean") {this.toggleAttribute("map-only");this.deckOpen=false;}
+          if (action==="panels") this.toggleAttribute("panels-hidden");
+          if (action==="auto-hide") this.autoHide=!this.autoHide;
+          if (action==="quick-layout") {
+            applyAppearance(this,"preset",el.dataset.layout);
+            this.deckOpen=false;
+          }
+          this.wakeControls();
+          this.render();
+          return;
+        }
+        if (action==="runway-clips") return openClips(this);
+        if (action==="boost" && this.follow && !this.replay) {
+          this.boost=this.boost?.left?null:{session:this.session,left:3,note:"Early scans complete"};
+          this.render();
+          return;
+        }
         if (action==="dismiss-summary") this.endedFlight=this.finished=null;
         if (action==="fold") {
           const folded=this.folded??=new Set();
@@ -340,7 +360,8 @@ class AirportTrafficZA extends HTMLElement {
             if (this.modelHour>=(this.horizon||6) || this.modelHour<0) this.modelHour=0;
           }
           modelAction(this,"model-play",el);
-          this.reveal=".model-hours";
+          // Keep playback controls under the pointer when the timeline opens.
+          this.reveal=null;
         }
         if (action==="runway-hour" && this.online) {
           if (!modelEnabled(this)) this.options.modelWind=true;
@@ -404,7 +425,7 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) { rememberFlight(this); resetView(this); }
           else startFollow(this, el.dataset.plane);
-        } else if (["auto-replay","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","instruments","overview"].includes(action)) {
+        } else if (["auto-replay","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
@@ -809,6 +830,20 @@ class AirportTrafficZA extends HTMLElement {
     }
   }
 
+  displayTools() {
+    const size=(key,label,initial)=>`<label>${label}<input type="range" min="22" max="45" value="${this[key]??initial}" data-panel-size="${key}"><span>${this[key]??initial}%</span></label>`;
+    if (this.hasAttribute("map-only")) return '<button class="restore-tools" data-action="clean">Show controls</button>';
+    return `<div class="display-tools"><button data-action="deck" aria-expanded="${!!this.deckOpen}">View ▾</button>
+      ${this.deckOpen?`<div class="view-menu">
+        <b>Saved layout</b>
+        <div>${["Radar","Follow","Weather","Spotting"].map(label=>`<button data-action="quick-layout" data-layout="${label.toLowerCase()}" aria-pressed="${this.appearance?.preset===label.toLowerCase()}">${label}</button>`).join("")}</div>
+        <section>${size("wxwidth","Weather",28)}${size("flightwidth","Instruments",30)}</section>
+        <button data-action="panels">${this.hasAttribute("panels-hidden")?"Show":"Hide"} panels</button>
+        <button data-action="auto-hide" aria-pressed="${!!this.autoHide}">Auto-hide · 5s</button>
+        <button data-action="clean">Map only</button>
+      </div>`:""}</div>`;
+  }
+
   observeQuota(status) {
     if (!Number.isFinite(status?.radar_requests)) return false;
     const day = status.radar_quota_day ?? Math.floor(Date.now()/86400000);
@@ -1034,6 +1069,7 @@ class AirportTrafficZA extends HTMLElement {
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${this.away?esc(d.iata)+" · ":""}${+range.toFixed(1)} km</div>
+       ${wide?this.displayTools():""}
        <div class="maptools">
          <button data-action="layers" aria-label="Radar layers and colour key" title="Radar layers and colour key" aria-expanded="${this.layers}">${icon("layers")}</button>
          <button data-action="labels" aria-label="Aircraft labels" title="Aircraft labels" aria-pressed="${this.labels}">${icon("labels")}</button>

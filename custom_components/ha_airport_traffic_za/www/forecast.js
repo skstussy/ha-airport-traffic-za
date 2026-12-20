@@ -124,6 +124,9 @@ function trends(cells,frames) {
     ${trend(cells,"Temp","#ffc77d",r=>r[4]?.temp,"°C",1)}
     ${trend(cells,"Surface wind","#61f2d2",r=>r[2]," kt",1)}
     ${trend(cells,"Precip.","#85c5ff",r=>r[4]?.prob,"%")}
+  </div><div class="conditions-trends">
+    ${trend(cells,"Visibility","#8acaff",r=>finite(r[4]?.vis)?r[4].vis/1000:null," km",1)}
+    ${trend(cells,"Low cloud cover","#a4dcca",r=>r[4]?.low,"%")}
   </div>${light.length?`<small class="day-change">${light.join(" · ")} SAST</small>`:""}`;
 }
 
@@ -275,6 +278,8 @@ function verification(card) {
     <small>${matches.length?"Wind speed "+mean("speed_kt"," kt")+" · Temperature "+mean("temperature_c","°C"):"Awaiting the first matching METAR"}</small>
     <small>First forecast viewed before each hour vs first report within 30 min after the hour · SAST</small>
     ${matches.slice(-6).reverse().map(m=>`<small>${date(m.time)} · ${m.lead} min ahead · Δ ${fmt(m.speed_kt," kt",1)} / ${fmt(m.temperature_c,"°C",1)}</small>`).join("")}
+    <div class="conditions-trends">${trend(winds||[],"Reported lowest cloud base","#a4dcca",r=>r.base_ft," ft AGL")}
+    ${trend(winds||[],"Reported visibility","#8acaff",r=>r.visibility_km," km",1)}</div>
     <b>Recent METAR · One end per runway</b>${windHistory(card.icao,winds)||"<small>Waiting for wind observations</small>"}</div>`:""}`;
 }
 
@@ -316,7 +321,7 @@ export function forecastPanel(card) {
       ${ready?`<div class="outlook-options">
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
-      </div>${card.online?`<button class="instrument-toggle" data-action="precip-play">${card.modelPlaying && card.options.modelCloud && card.options.modelRain?"Pause rain & clouds":"Play rain & clouds"}</button>`:""}<small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}${watchList(card,cells,frames)}
+      </div>${card.online?`<button class="instrument-toggle weather-play" data-action="precip-play">${card.modelPlaying && card.options.modelCloud && card.options.modelRain?"Pause rain & clouds":"Play rain & clouds"}</button>`:""}<small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}${watchList(card,cells,frames)}
       <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
       <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>
       ${stationComparison(card,frames[0],condition(cells[0]?.[4]?.code))}
@@ -470,8 +475,11 @@ function ahead(card,frame,fix,seconds,row) {
   const outlook=next && later && later!==target && cellAt(card,later,end);
   const halfway=cellAt(card,fix.time+seconds*500>=frame.time*1000+HOUR?target || {cells:[]}:frame,
     [(x+end[0])/2,(y+end[1])/2]);
-  const leg=halfway && halfway!==next?`<br>+${seconds/2}s · ${wind(halfway[2],halfway[3])} surface · ${fmt(halfway[0]," mm",2)} · ${fmt(halfway[1],"%")} cloud ${risks(halfway).join(" · ")}`:"";
+  const leg=halfway?`<br>+${seconds/2}s · ${wind(halfway[2],halfway[3])} surface · ${fmt(halfway[0]," mm",2)} · ${fmt(halfway[1],"%")} cloud ${risks(halfway).join(" · ")}`:"";
   const forecast=outlook?`<br>Forecast at that location · ${clock(later.time*1000)} SAST · Surface ${wind(outlook[2],outlook[3])} · ${fmt(outlook[0]," mm",2)} · ${fmt(outlook[1],"%")} cloud`:"";
+  const visibility=next?.[4]?.vis;
+  if (finite(visibility)) text+=" · Visibility "+vis(visibility);
+  if (finite(next?.[4]?.low)) text+=" · Low cloud "+fmt(next[4].low,"%");
   return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}${leg}${forecast}</small>`;
 }
 

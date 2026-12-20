@@ -977,4 +977,60 @@ main.expanded{display:block}
 .gallery-only .discovered svg{width:100%;max-height:90px;margin:6px auto}
 .spot-periods,.rare-settings{margin-block:10px}
 .rare-settings select{max-width:100%}
+
+.clips-body{padding:15px;display:grid;gap:12px;font-size:14px}
+.clips-body select{display:block;max-width:100%;width:100%;margin-top:6px}
+.clips-body .roll-strip svg{max-height:125px}
+.roll-strip{background:var(--raised,#102639);border:1px solid var(--line);border-radius:8px;margin:5px 0;padding:5px;color:var(--amber)}
+.roll-strip svg{display:block;max-height:62px;width:100%}
+.roll-plane{transform:translate(24px,30px)}
+.roll-shadow{transform:translate(24px,37px)}
+.ops-visual{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,1fr);align-items:center;gap:10px}
+.ops-visual svg{max-height:325px}
+.ops-dist{display:grid;gap:6px}
+.ops-dist button{display:grid;grid-template-columns:24px minmax(12px,1fr) 38px;align-items:center;gap:6px;font-size:12px}
+.ops-dist meter{width:100%;height:20px;accent-color:var(--mint)}
+.ops-hours>div{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px}
+.ops-hours button{padding:3px 0;font-size:10px;background:var(--raised,#102639);border-radius:4px}
+.ops-hours button span{display:flex;align-items:end;justify-content:center;gap:2px;height:34px}
+.ops-hours i{width:29%;background:var(--mint)}
+.ops-hours i+i{background:var(--amber)}
+.conditions-trends{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
+.conditions-trends svg{width:100%;max-height:62px}
+.spot-calendar{display:grid;gap:7px;margin:12px 0}
+.spot-calendar>div{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:3px}
+.spot-calendar span{border-radius:4px;background:color-mix(in srgb,var(--mint) var(--heat),var(--raised,#122945));text-align:center;padding:6px 1px;font-size:11px}
+.spot-calendar strong{color:var(--mint);font-size:12px}
+.gallery-only .discovered article.new-visitor{border-inline-start:3px solid var(--mint)}
+.gallery-only .discovered svg{max-height:126px}
+@media(max-width:670px){
+ .ops-visual{grid-template-columns:1fr}
+ .ops-hours>div{grid-template-columns:repeat(12,minmax(0,1fr))}
+ .spot-calendar>div{grid-template-columns:repeat(7,minmax(0,1fr))}
+}
+.weather-play{position:sticky;top:0;background:var(--raised,#122945);z-index:2}
+.wx-hud .weather-play{top:36px}
+.outlook-body,.wx-hud{overflow-anchor:none}
+.display-tools,.restore-tools{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:12}
+.display-tools button,.restore-tools,.view-menu{border:1px solid var(--line);border-radius:8px;background:var(--surface,#081728);color:var(--ink,#eef7ff);padding:8px;white-space:nowrap}
+.display-tools button:is([aria-pressed=true],:hover){color:var(--mint);background:var(--active,#19374a)}
+.view-menu{position:absolute;left:50%;transform:translateX(-50%);top:42px;width:min(340px,92vw);padding:12px;display:flex;flex-wrap:wrap;gap:8px;font-size:12px;max-height:70dvh;overflow:auto;box-shadow:0 8px 26px #0006}
+.view-menu>div{display:flex;flex-wrap:wrap;gap:4px}
+.view-menu section{width:100%}
+.view-menu label{display:grid;grid-template-columns:80px 1fr 34px;gap:5px;align-items:center}
+.view-menu input{min-width:0;width:100%;accent-color:var(--mint)}
+.restore-tools{opacity:.55}
+.restore-tools:is(:hover,:focus){opacity:1}
+:host(:is(:fullscreen,[wide-map])[panels-hidden]) :is(.wx-hud,.compact-follow),
+:host(:is(:fullscreen,[wide-map])[map-only]) .plot>:not(.map,.restore-tools,.replay-mark,.forecast),
+:host(:is(:fullscreen,[wide-map])[map-only]) .wx-hud,
+:host(:is(:fullscreen,[wide-map])[controls-idle]) :is(.maptools,.zoom,.clear,.display-tools,.range){opacity:0;pointer-events:none;visibility:hidden}
+@media(min-width:960px){
+ :host(:is(:fullscreen,[wide-map])) .scope .wx-hud{width:var(--wxwidth, min(360px,30vw));max-width:45vw}
+ :host(:is(:fullscreen,[wide-map])) .scope .plot .scope-info.compact-follow:is(.airport-replay,:has(.instrument-body)){width:var(--flightwidth,min(420px,33vw));max-width:45vw}
+ :host(:is(:fullscreen,[wide-map])) .compact-follow .instrument-body{max-height:min(var(--instruments-height),56dvh)}
+}
+@media(max-width:959px){.view-menu section{display:none}}
+@media(max-width:480px){.display-tools{top:auto;bottom:10px}.view-menu{top:auto;bottom:44px}.display-tools>button{padding:6px 4px;font-size:11px}}
+
 `;

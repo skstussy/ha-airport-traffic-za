@@ -92,7 +92,7 @@ export function drawField(card,frame,scale,nextFrame) {
     function transition(now) {
       if (!card.isConnected || !shade.isConnected || !card.modelPlaying || card.offscreen || document.hidden) return;
       const mix=Math.max(0,Math.min(1,1-(card.modelNext-Date.now())/1500));
-      if (now-last>=120 || mix===1) {
+      if (now-last>=65 || mix===1) {
         // Ease between hours to avoid a sharp stop at each forecast boundary.
         paintShade(shade,sample,card.options,next,mix*mix*(3-2*mix));
         last=now;

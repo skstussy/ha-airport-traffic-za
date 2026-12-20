@@ -20,6 +20,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.31.0
+
+**Replay airport** animates consecutive observations for multiple aircraft. Where a runway and movement can be matched, see an illustrated roll and a magnified side view of the landing or takeoff. Open **Runway clips** to replay a single movement. Turn off **Illustrate** to step through the original snapshots.
+
+- **Follow** adds a widening uncertainty indicator, descent details, possible go-around markers and opt-in earlier scans for eligible free installations.
+- **Runways** adds a larger diagram, movement shares, an hourly selector and crosswind ranges when direction varies.
+- **Weather** shows forecast visibility, low cloud cover, observed cloud bases and additional conditions along the projected track.
+- **Spotting** adds a discovery calendar, achievements, frequent visitors and a choice of local rarity thresholds.
+- **Fullscreen** adds quick layouts, panel widths, a map-only view and optional auto-hide.
+
+[Explore the controls](docs/guide.md#new-controls-in-0310). Home Assistant themes and Midnight are supported. The normal polling schedule stays unchanged unless you request earlier scans. Illustrations are for hobby viewing only.
+
 ## What’s new in 0.30.0
 
 - **Runways** shows current approaches, recent departures, runway diagrams, wind components and the recorded tracks behind each estimate. Confirmed, probable and possible landings have separate totals.

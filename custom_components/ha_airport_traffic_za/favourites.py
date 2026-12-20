@@ -350,6 +350,10 @@ class Favourites:
                     raise ValueError("Start collecting before enabling alerts.")
                 if phone and phone not in (devices or {}):
                     raise ValueError("Choose your own connected Companion App device.")
+                limit = msg.get("rare_limit", 1)
+                if type(limit) is not int or not 1 <= limit <= 5:
+                    raise ValueError("Choose a rarity limit from 1 to 5.")
+                state["rare_limit"] = limit
                 state["rare_phone"] = phone or None
                 state["baseline"] = True
             elif mode == "clear":
@@ -366,6 +370,7 @@ class Favourites:
         return {
             "enabled": state.get("enabled", False),
             "rare_phone": state.get("rare_phone"),
+            "rare_limit": state.get("rare_limit", 1),
             "aircraft": sorted(
                 state.get("aircraft", {}).values(), key=lambda v: v["last"], reverse=True
             ),
@@ -417,9 +422,9 @@ class Favourites:
             if state.get("rare_phone") and self.archive_for:
                 device = watchers.phones(watchers.hass, uid).get(state["rare_phone"])
                 if device and rare is None:
-                    rare = set()
+                    rare = {}
                     if archive := self.archive_for(code):
-                        # Use the same one-airframe rule as the discovery gallery.
+                        # Count distinct local airframes once for all watchers.
                         archive.prune(datetime.now(UTC))
                         types = {}
                         for track in archive.tracks.values():
@@ -428,7 +433,10 @@ class Favourites:
                                     types.setdefault(point["type"], set()).add(normal(track["id"]))
                                     break
                         rare = {
-                            (kind, next(iter(ids))) for kind, ids in types.items() if len(ids) == 1
+                            (kind, ident): len(ids)
+                            for kind, ids in types.items()
+                            if len(ids) <= 5
+                            for ident in ids
                         }
             for ident, p, ms in fresh:
                 row = rows.get(ident)
@@ -443,7 +451,7 @@ class Favourites:
                     if (
                         device
                         and not state.get("baseline")
-                        and (kind, ident) in rare
+                        and rare.get((kind, ident), 6) <= state.get("rare_limit", 1)
                         and kind not in ("ZZZZ", "XXXX")
                         and re.fullmatch("[A-Z0-9]{2,4}", kind)
                     ):

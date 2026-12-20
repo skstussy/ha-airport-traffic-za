@@ -15,7 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
 from .config_flow import vol
-from .const import AIRPORTS, DOMAIN, HISTORY
+from .const import AIRPORTS, DOMAIN, FREE_RADAR_SECONDS, HISTORY
 from .favourites import Favourites
 from .history import FlightHistory
 from .preview import AirportViews
@@ -65,6 +65,7 @@ def readable(hass, user, icao, sensor):
             )
         ),
         vol.Optional("key"): str,
+        vol.Optional("rare_limit"): vol.All(int, vol.Range(min=1, max=5)),
         vol.Optional("discovery_mode"): vol.In(("on", "pause", "clear", "rare")),
         vol.Optional("kind"): vol.In(("flight", "registration")),
         vol.Optional("manual"): bool,
@@ -328,7 +329,61 @@ async def start_history(hass, entry, centre):
     return archives[code]
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/follow_refresh",
+        vol.Required("icao"): vol.In(AIRPORTS),
+        vol.Required("aircraft"): vol.All(str, vol.Length(min=1, max=32)),
+    }
+)
+@websocket_api.async_response
+async def follow_refresh(hass, connection, msg):
+    """One optional early poll. Never change the scheduled interval or paid feeds."""
+    entries = [
+        e
+        for e in hass.config_entries.async_entries(
+            DOMAIN, include_ignore=False, include_disabled=False
+        )
+        if not e.options.get("fr24_token")
+    ]
+    code = msg["icao"]
+    if (
+        not connection.user.is_admin
+        or len(entries) != 1
+        or entries[0].data["airport"] != code
+        or not readable(hass, connection.user, code, "airborne")
+        or entries[0] not in hass.config_entries.async_loaded_entries(DOMAIN)
+        or not getattr(entries[0], "runtime_data", None)
+    ):
+        connection.send_error(msg["id"], "unavailable", "Follow refresh unavailable.")
+        return
+    coordinator = entries[0].runtime_data["radar"]
+    traffic = (coordinator.data or {}).get("traffic", {})
+    now = datetime.now(UTC)
+    active = any(
+        p.get("id") == msg["aircraft"]
+        and not p.get("uncertain")
+        and not p.get("ground")
+        and (p.get("approach") or (p.get("vertical_fpm") or 0) <= -300)
+        for p in traffic.get("aircraft", [])
+    )
+    before = traffic.get("updated")
+    if (
+        active
+        and before
+        and coordinator.last_update_success
+        and coordinator.update_interval == timedelta(seconds=FREE_RADAR_SECONDS)
+        and hass.data[DOMAIN].allow_follow(
+            now, (now - datetime.fromisoformat(before)).total_seconds()
+        )
+    ):
+        await coordinator.async_request_refresh()
+    after = (coordinator.data or {}).get("traffic", {}).get("updated")
+    connection.send_result(msg["id"], {"refreshed": bool(after and before != after)})
+
+
 async def setup(hass):
+    websocket_api.async_register_command(hass, follow_refresh)
     websocket_api.async_register_command(hass, weather_grid)
     hass.data[GRIDS] = WeatherGrids()
     websocket_api.async_register_command(hass, history)

@@ -163,6 +163,32 @@ function gallery(rows,local,icao) {
   </details>`;
 }
 
+function locallyRare(data,row) {
+  const n=data.local_types?.[row.aircraft_type];
+  return n>0 && n<=(data.discovery.rare_limit||1);
+}
+
+function spotCalendar(rows,start) {
+  const days=new Map(),airlines=new Map();
+  for (const row of rows) {
+    const day=stamp(row.first).slice(0,10);
+    days.set(day,(days.get(day)||0)+1);
+    if (row.airline) airlines.set(row.airline,(airlines.get(row.airline)||0)+row.visits);
+  }
+  const ranking=items=>items.sort((a,b)=>b[1]-a[1]).slice(0,3).map(([label,n])=>esc(label)+" × "+n).join(" · ")||"—";
+  const types=new Set(rows.map(r=>r.aircraft_type).filter(Boolean));
+  const awards=[[rows.length>=1,"First spot"],[types.size>=5,"5 types"],[airlines.size>=10,"10 airlines"],[days.size>=7,"7 active days"],[rows.some(r=>r.visits>=5),"Regular visitor"],[rows.length>=100,"100 airframes"]];
+  return `<div class="spot-calendar"><b>New aircraft · Last 28 days</b>
+    <div>${Array.from({length:28},(_,i)=>{
+      const date=stamp(start-(27-i)*86400000).slice(0,10),n=days.get(date)||0;
+      return `<span title="${date} · ${n} new" aria-label="${date} · ${n} new" style="--heat:${n?Math.min(80,18+Math.sqrt(n)*12):0}%">${date.slice(8)}</span>`;
+    }).join("")}</div>
+    <small>Brighter days have more first visits · SAST</small>
+    <strong>${awards.filter(([ok])=>ok).map(([,title])=>"★ "+title).join(" · ")}</strong>
+    <small>Most visits · ${ranking(rows.map(r=>[r.registration||r.callsign||r.id,r.visits]))}</small>
+    <small>Airlines by visits · ${ranking([...airlines])}</small></div>`;
+}
+
 function discoveryPanel(data,icao) {
   const {enabled,aircraft:rows}=data.discovery;
   const today=stamp(Date.now()).slice(0,10);
@@ -170,7 +196,7 @@ function discoveryPanel(data,icao) {
   const types=new Set(newToday.map(r=>r.aircraft_type).filter(Boolean));
   const best=counts(rows,r=>stamp(r.first).slice(0,10))[0];
   const milestone=[1,5,10,25,50,100,250,500,1000].filter(n=>newToday.length>=n).at(-1);
-  const rare=rows.filter(r=>data.local_types?.[r.aircraft_type]===1);
+  const rare=rows.filter(r=>locallyRare(data,r));
   const start=Date.parse(today+"T00:00:00+02:00");
   const periods=[["Today",start],["This week",start-((new Date(start+7200000).getUTCDay()+6)%7)*86400000],["This month",Date.parse(today.slice(0,7)+"-01T00:00:00+02:00")]];
   const group=(key,unknown)=>[...new Set(rows.map(r=>key(r)||unknown))].sort().map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join("");
@@ -179,6 +205,7 @@ function discoveryPanel(data,icao) {
     <button data-discovery-mode="${enabled?"pause":"on"}">${enabled?"Pause collection":"Start collecting"}</button>
     ${enabled?`<details class="rare-settings"><summary>Rare aircraft alerts · ${data.discovery.rare_phone?"On":"Off"}</summary>
       <small>After one baseline scan, notify once per newly collected aircraft of a locally rare type. Pausing turns alerts off.</small>
+      <label>Maximum local aircraft per rare type<select data-rare-limit>${[1,2,3,4,5].map(n=>`<option value="${n}" ${n===(data.discovery.rare_limit||1)?"selected":""}>${n}</option>`).join("")}</select></label>
       <label>Companion device<select data-rare-phone><option value="">Off</option>${data.phones.map(d=>`<option value="${esc(d.id)}" ${d.id===data.discovery.rare_phone?"selected":""}>${esc(d.name)}</option>`).join("")}</select></label>
       <button data-rare-save>Apply rare alerts</button></details>`:""}
     ${rows.length?`<div class="ops-totals spot-periods">${periods.map(([label,t])=>`<div><b>${label}</b><strong>${rows.filter(r=>r.first>=t).length} new</strong><small>${rows.filter(r=>r.last>=t && r.visits>1).length} returners</small></div>`).join("")}</div>
@@ -186,12 +213,13 @@ function discoveryPanel(data,icao) {
       <div class="discovery-stats"><b>Today · ${newToday.length} new visitors · ${types.size} types</b>
       <small>${milestone?`Daily milestone · ${milestone} new · `:""}${rare.length} locally rare aircraft</small>
       <small>Best day in collection · ${best[0]} · ${best[1]} new</small></div>
+      ${spotCalendar(rows,start)}
       <div class="discover-filters">
       <select aria-label="Discovery airline" data-discover="airline"><option value="">All airlines</option>${group(r=>r.airline,"Unknown")}</select>
       <select aria-label="Discovery manufacturer" data-discover="maker"><option value="">All manufacturers</option>${group(r=>manufacturer(r.aircraft_type),"Unidentified")}</select>
       <select aria-label="Discovery type" data-discover="type"><option value="">All types</option>${group(r=>r.aircraft_type,"Unknown")}</select>
       <select aria-label="Discovery highlights" data-discover="highlight"><option value="">All sightings</option><option value="new">New today</option><option value="return">Returning visitors</option><option value="rare">Locally rare</option></select></div>
-      <small>Rare means one aircraft of this type in retained local radar history. Dates use SAST.</small>
+      <small>Rare means up to ${data.discovery.rare_limit||1} aircraft of this type in retained local radar history. Dates use SAST.</small>
       <div class="discovered"></div>
       <details><summary>Manage collection</summary><small>Clear this airport’s discoveries and stop collection. Personal sightings remain saved.</small>
       <button data-discovery-mode="clear">Clear discoveries at ${esc(icao)}</button></details>`:"<small>New visitors will appear here after enabling collection.</small>"}
@@ -206,7 +234,7 @@ function bindDiscovery(dialog,data,request) {
     if (mode!=="clear" || confirm("Clear this airport’s discovery list and stop collection?")) request("discovery",{discovery_mode:mode});
   };
   const apply=panel.querySelector("[data-rare-save]");
-  if (apply) apply.onclick=()=>request("discovery",{discovery_mode:"rare",phone:panel.querySelector("[data-rare-phone]").value});
+  if (apply) apply.onclick=()=>request("discovery",{discovery_mode:"rare",rare_limit:Number(panel.querySelector("[data-rare-limit]").value),phone:panel.querySelector("[data-rare-phone]").value});
   if (!rows.length) return;
   let limit=18;
   const today=stamp(Date.now()).slice(0,10);
@@ -214,14 +242,15 @@ function bindDiscovery(dialog,data,request) {
     const value=k=>panel.querySelector(`[data-discover="${k}"]`).value;
     const airline=value("airline"),maker=value("maker"),type=value("type"),highlight=value("highlight");
     const isNew=r=>stamp(r.first).startsWith(today);
-    const isRare=r=>data.local_types?.[r.aircraft_type]===1;
+    const isRare=r=>locallyRare(data,r);
     const selected=rows.filter(r=>(!airline || (r.airline||"Unknown")===airline) &&
       (!maker || manufacturer(r.aircraft_type)===maker) && (!type || (r.aircraft_type||"Unknown")===type) &&
       (!highlight || (highlight==="new"?isNew(r):highlight==="return"?r.visits>1:isRare(r))));
     panel.querySelector(".discovered").innerHTML=`<small>${selected.length} matching aircraft</small>${selected.slice(0,limit).map(r=>{
       const type=r.aircraft_type,name=modelName(type)||type||"Unidentified";
-      return `<article>${type?illustration(aircraftIcon(type)[0],type,name):""}
+      return `<article class="${isNew(r)?"new-visitor":""}">${type?illustration(aircraftIcon(type)[0],type,name):""}
         <b>${esc(visitLabel(r))}</b><small>${esc(name)} · ${esc(r.airline||"Unknown airline")}</small>
+        <small>First seen ${stamp(r.first).slice(0,16)} SAST</small>
         <small>${r.visits} visit${r.visits===1?"":"s"} · ${stamp(r.last).slice(5,16)}</small>
         <strong>${[isNew(r)&&"New today",r.visits>1&&"Returning",isRare(r)&&"Locally rare"].filter(Boolean).join(" · ")}</strong></article>`;
     }).join("")}${selected.length>limit?'<button data-more-discoveries>Show more discoveries</button>':""}`;
