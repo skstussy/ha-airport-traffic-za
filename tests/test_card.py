@@ -2585,7 +2585,7 @@ def test_airport_activity_replay(browser, width):
         if (!m.type.endsWith("/history"))return {watches:[]};
         requests.push(m);
         if (m.until_minute) return {frames:m.from_minute===600?[]:frames};
-        if (m.day) return {hours:24,week:{samples:30,groups:{airlines:{Airlink:["one"]},types:{B738:["one"]},registrations:{"ZS-AAA":["one"]}},airlines:[["Airlink",10]],registrations:[["ZS-AAA",5]],
+        if (m.day) return {hours:24,same_day:{hours:2,totals:[3,2],airline:[["Airlink",3,2]],type:[["E190",3,2]]},week:{samples:30,groups:{airlines:{Airlink:["one"]},types:{B738:["one"]},registrations:{"ZS-AAA":["one"]}},airlines:[["Airlink",10]],registrations:[["ZS-AAA",5]],
           types:[["B738",8]],movements:Array.from({length:24},()=>[2,3])},trend:Array.from({length:7},(_,i)=>({
             day:"2026-12-"+(10+i),polls:i<5?0:100,first:start-9000000,last:start,gaps:0,
             aircraft:i<5?null:i===5?29:34,arrivals:12,departures:9,partial:true,coverage:i<5?null:42.7,
@@ -2624,6 +2624,9 @@ def test_airport_activity_replay(browser, width):
     page.locator(".patterns > summary").click()
     patterns = page.locator(".patterns").inner_text()
     assert "Busiest · 13:00 · 15" in patterns and "Quietest · 00:00 · 0" in patterns
+    page.locator(".comparison summary").click()
+    assert "2 matched hours" in page.locator(".comparison").inner_text()
+    assert "E190" in page.locator(".comparison").inner_text()
     assert "2/7 days observed" in page.locator(".week-progress").inner_text()
     assert page.locator(".hour-bars .missing").count() == 9
     assert page.locator("[data-week]:enabled").count() == 3
@@ -3071,5 +3074,129 @@ def test_follow_with_retained_track(browser, width):
     page.evaluate("bad=true")
     page.locator("[data-action=follow]").click()
     assert page.evaluate("card.session.points.length===1")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [340, 1250])
+def test_native_appearance_and_map_overrides(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        h.themes={darkMode:false};h.user={id:"first"};
+        card.style.cssText="--primary-text-color:#172638;--card-background-color:#f3f8ff;--primary-color:#009bbb";
+        card.setConfig({entity:"sensor.cpt_airborne"});
+        card.hass=h;
+    }""",
+        snapshot(),
+    )
+    shell = page.locator("ha-card")
+    assert shell.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(243, 248, 255)"
+    assert page.evaluate("card.hasAttribute('day-map')")
+    page.locator("[data-action=follow]").click()
+    page.locator("[data-action=layers]").click()
+    select = page.locator("[data-appearance=appearance]")
+    assert select.input_value() == "ha"
+    assert page.locator(".layers").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    select.select_option("midnight")
+    assert shell.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(10, 20, 35)"
+    assert page.evaluate("!!card.follow && !card.hasAttribute('day-map')")
+    page.locator("[data-appearance=radar_theme]").select_option("day")
+    for mode in ["dark", "light", "midnight"]:
+        select.select_option(mode)
+        assert page.evaluate("card.hasAttribute('day-map')")
+    page.evaluate("card.appearanceKey=null;card.hass=card._hass")
+    assert page.evaluate(
+        "card.appearance.appearance==='midnight' && card.appearance.radar_theme==='day'"
+    )
+    page.locator("[data-action=appearance-reset]").click()
+    assert select.input_value() == "ha"
+    page.evaluate("card.hass={...card._hass,themes:{darkMode:true}}")
+    assert page.evaluate("!!card.follow && !card.hasAttribute('day-map')")
+    assert not errors
+    page.close()
+
+
+def test_trend_and_weather_thresholds(browser):
+    page, errors = open_dashboard(browser, 420)
+    result = page.evaluate(
+        """async path=>{
+      const {flightTrend}=await import(path+"/follow.js");
+      const {changesAt}=await import(path+"/forecast.js");
+      const {stationComparison}=await import(path+"/weather.js");
+      const points=[[0,0],[1,0],[1,1],[0,1],[0,0]].map(([x,y],i)=>({time:i*60000,alt:15000,track:(i*90)%360,x,y}));
+      const sample=(time,vis)=>({time,cells:Array(13).fill([0,10,6.1,340,{vis,temp:22.6}])});
+      const now=Date.now();
+      return [flightTrend(points),flightTrend(points.slice(0,3)),flightTrend([...points,{alt:17000,time:300000,gap:true}]),
+        changesAt(sample(0,41000),sample(3600,16500)),changesAt(sample(0,8000),sample(3600,4500)),
+        stationComparison({icao:"FACT",weather:{observed:new Date(now).toISOString(),wind:310,speed_kt:10,temperature_c:23}},sample(now/1000,10000),"Clear")];
+    }""",
+        CARD_PATH,
+    )
+    assert result[:4] == ["Possible holding pattern", "Likely cruise", "", []]
+    assert "Visibility" in result[4][0]
+    assert all(part in result[5] for part in ["6.1 kt", "+3.9 kt", "wind-plan", "agreement"])
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [360, 1080])
+def test_spot_once_without_favourite(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const stamp=Date.now()-3000;
+      window.entries=[];
+      h.callWS=async m=>{
+        if(m.type.endsWith("/history"))return {hours:336,tracks:[{key:"r44",id:"abc",registration:"ZS-HIE",name:"ZUMIN",type:"R44",start:stamp,end:stamp,count:1}]};
+        if(m.action==="save_favourite")entries=[{...m,visits:[{id:"ABC",icao:"FACT",first:stamp,last:stamp,registration:"ZS-HIE",track:"r44",count:1}]}];
+        return {watches:[],phones:[],favourites:entries};
+      };
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    for duplicate in [False, True]:
+        page.locator("[data-action=flight-history]").click()
+        page.locator("[data-save-record]").click()
+        assert "Identifiers differ" in page.locator(".verify").inner_text()
+        button = page.locator("[data-once]")
+        if duplicate:
+            assert button.is_disabled()
+            assert "Already" in page.locator(".duplicate").inner_text()
+        else:
+            button.click()
+            page.locator(".milestone").wait_for()
+            assert page.evaluate(
+                "!card.stars.length && entries[0].manual && !entries[0].phone && entries[0].sighting==='r44'"
+            )
+        page.locator(".favourites .dismiss").click()
+    assert not errors
+    page.close()
+
+
+def test_live_spot_requires_matching_position(browser):
+    page, errors = open_dashboard(browser, 900)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      window.matching=false;
+      const p=h.states["sensor.cpt_airborne"].attributes.aircraft[0];
+      h.callWS=async m=>m.follow?{track:{key:"live",id:p.id,registration:p.registration,
+        points:[{x:p.east_km,y:p.north_km,time:Date.parse(p.observed)+(matching?0:5000)}]}}:
+        {watches:[],phones:[],favourites:[]};
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator(".star-flight").click()
+    page.locator(".favourites button[type=submit]:enabled").wait_for()
+    assert not page.locator("[data-once]").is_visible()
+    page.locator(".favourites .dismiss").click()
+    page.evaluate("matching=true")
+    page.locator(".star-flight").click()
+    page.locator("[data-once]:enabled").wait_for()
     assert not errors
     page.close()

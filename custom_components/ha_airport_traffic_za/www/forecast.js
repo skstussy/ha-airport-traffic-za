@@ -109,7 +109,7 @@ function trend(rows,label,colour,read,unit,precision=0,interactive=false) {
     start=false;
   });
   const range=fmt(lo,"",precision)+(lo===hi?"":"–"+fmt(hi,"",precision))+unit;
-  return `<div style="color:${colour}"><small>${label}</small><b>${range}</b>
+  return `<div class="trend-trace" style="--trace:${colour}"><small>${label}</small><b>${range}</b>
     <svg viewBox="0 0 160 30" ${interactive?'preserveAspectRatio="none"':""} aria-hidden="true" fill="currentColor"><path d="${line}" stroke="currentColor" stroke-width="1.8" ${interactive?'vector-effect="non-scaling-stroke"':""} fill="none"/>${dots}</svg></div>`;
 }
 
@@ -158,7 +158,7 @@ export function changesAt(before,after) {
   if ([ga,gb].every(finite) && (Math.abs(gb-ga)>=8 || (ga>=30)!==(gb>=30)))
     labels.push("Gust "+fmt(ga,"",1)+" → "+fmt(gb," kt",1));
   const va=a[4]?.vis,vb=b[4]?.vis;
-  if ([va,vb].every(finite) && (Math.abs(vb-va)>=5000 || (va<5000)!==(vb<5000)))
+  if ([va,vb].every(finite) && ([1000,3000,5000,10000].some(limit=>(va<limit)!==(vb<limit))))
     labels.push("Visibility "+vis(va)+" → "+vis(vb));
   const angle=Math.abs((b[3]-a[3]+540)%360-180);
   if ([a[3],b[3]].every(finite) && Math.min(a[2],b[2])>=5 && angle>=45) labels.push("Wind shift "+Math.round(angle)+"°");
@@ -171,7 +171,11 @@ export function changesAt(before,after) {
 function changePanel(card,frames,cells) {
   const events=frames.map((f,i)=>{
     const labels=changesAt(frames[i-1],f);
-    return labels.length?`<button data-action="forecast-pick" data-change="${i}" aria-pressed="${card.modelHour===i}" ${card.online?"":"disabled"}><b>${clock(f.time*1000)}</b> ${labels.join(" · ")}</button>`:"";
+    const previous=frames[i-1]?.cells[12],sample=f?.cells[12];
+    const worse=labels.length && (risks(sample).some(flag=>!risks(previous).includes(flag)) ||
+      (labels.some(v=>v.startsWith("Visibility")) && sample[4].vis<previous[4].vis) ||
+      labels.includes("Precipitation starts"));
+    return labels.length?`<button class="${worse?"deterioration":""}" data-action="forecast-pick" data-change="${i}" aria-pressed="${card.modelHour===i}" ${card.online?"":"disabled"}><b>${clock(f.time*1000)}${worse?" · Worsening":""}</b> ${labels.join(" · ")}</button>`:"";
   }).join("");
   const i=card.modelHour || 0,a=frames[i],b=frames[i+1];
   const drift=[];
@@ -198,7 +202,7 @@ function changePanel(card,frames,cells) {
     ${runwayWinds(card.icao,{speed_kt:sample[2],wind:sample[3]})}</div>`:"<small>Select an available model hour.</small>";
   return `<section class="change-panel">
     ${drift.length?`<small>Grid shift · ${clock(a.time*1000)} → ${clock(b.time*1000)} SAST<br>${drift.join(" · ")} · Model pattern only</small>`:""}
-    ${events?`<div class="change-events">${events}</div>`:""}
+    ${events?`<small>Change timeline · SAST · Select an hour to inspect</small><div class="change-events">${events}</div>`:""}
     ${charts?`<details ${card.crossOpen?"open":""}><summary>Crosswind trend · Next ${frames.length-1} h</summary>
       <small>Select an hour to compare runway ends · Absolute crosswind in kt</small>
       <div class="cross-charts">${charts}</div>${detail}<small>Hourly surface estimates · L/R relative to runway heading · Runway use unknown</small></details>`:""}
@@ -240,12 +244,13 @@ export function forecastPanel(card) {
   return `<section class="outlook">${head}
     <div class="outlook-body">
       <small>${esc(card.icao)} · Hourly estimates · SAST · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></small>
-      ${ready?`${stationComparison(card,frames[0],condition(cells[0]?.[4]?.code))}<div class="outlook-options">
+      ${ready?`<div class="outlook-options">
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
       </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}
       <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
       <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>
+      ${stationComparison(card,frames[0],condition(cells[0]?.[4]?.code))}
       <button class="trend-toggle" data-action="toggle-trends" aria-expanded="${!hideTrends}">${hideTrends?"Show":"Hide"} trends ${icon("chevron",13)}</button>
       ${hideTrends?"":trends(cells,frames)}
       ${changePanel(card,frames,cells)}`:

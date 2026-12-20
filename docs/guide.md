@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.26.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.27.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,40 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.27.0
+
+### Appearance and map colours
+
+The default **Follow Home Assistant** uses your profile’s active theme, including changes between light and dark. For the original navy and mint colours, select **Midnight**. **Light** and **Dark** use fixed palettes. Set the default under **Edit card → Appearance**. In YAML, `appearance` accepts `ha`, `midnight`, `light` or `dark`.
+
+Open **Radar layers and colour key** on the map to override this on one browser. The selection is stored locally per HA user, airport entity and card theme settings. **Use card settings** clears that override. **Radar map** has a separate `radar_theme` option. Automatic (`auto`) follows the chosen appearance. Use `day` or `night` to keep the same terrain contrast when the rest of the dashboard changes.
+
+[Home Assistant light example](ha27.png) · [Midnight example](midnight27.png) · Both use sample flights.
+
+### Follow and replay
+
+Read **Report span** as the time from the first retained point to the selected report. **Observed** excludes gaps and uncertain segments. **Airborne** counts only those segments with airborne reports at both ends. These figures cover the retained track and can be shorter than the actual flight. Distance uses straight segments between reliable reports. Hovering, sparse reports and turns can affect the estimates.
+
+Tap either graph or use the arrow keys to select a report. Shading indicates missing or uncertain data. A short gap can occur when HA restores a track after a restart. Smooth replay marks estimated motion and skips interpolation across broken segments. Estimated climb, descent, cruise and possible holding describe sampled movement. A loop does not establish an ATC instruction. The airport METAR shows its age at the selected report, with weather and sky fields when available.
+
+[Example of shaded gaps and observed time](follow27.png)
+
+### Activity comparisons
+
+**Weekly patterns** lists the leading hours by mean traffic, the number of sampled days, and returning registrations with at least 30 minutes between visits. Select a returning aircraft to see its flights. Possible landings have their own history link and do not increase ground-confirmed arrivals.
+
+Day and week comparisons count each aircraft once per hour. They use only matching SAST hours with observations in both periods and stop at the same time of day. The two totals and the change include airline and type breakdowns. Check coverage before comparing partial hours. Today’s coverage uses both elapsed time and the whole 24-hour day. Choose **14 days · Compare weeks** to begin retaining enough data for two full weeks. The comparison appears as soon as matching hours exist.
+
+### Weather and sightings
+
+Select an hour under **Crosswind trend** to update the north-up runway sketch. The arrow shows airflow. The component arrows show airflow relative to each runway end. Observations with a variable wind sector have no preferred end. Visibility changes appear when crossing 1, 3, 5 or 10 km. **Current model agreement** compares recent station and model samples. It cannot establish future forecast accuracy or indicate runway use. For hobby display only.
+
+Aircraft drawings illustrate the class, with the model name shown separately. **First visit** refers only to retained local history. A locally rare type has one aircraft among at least 20 identified by type in the local sample.
+
+From **Flight history**, use the star beside a retained flight, check the registration and callsign and select **Spotted once**. You can also save from its individual replay or a live aircraft when that exact position is in history. This imports reliable positions into your personal logbook without a favourite or alerts. An overlapping visit is flagged. Future visits require another manual save or a favourite. Manual sightings are grouped by identifier, with up to 100 identifiers and 100 visits per identifier. The logbook shows returning aircraft and your next collection milestone. Open a visit for replay while its track remains available at the selected airport.
+
+[Runway diagram](weather27.png) · [Spotted once](spot27.png) · Both use sample data.
 
 ## New controls in 0.26.0
 
@@ -203,11 +237,11 @@ Open **Flight history** for the airport on the card. Choose a date in South Afri
 
 Configured airports collect reports even with the dashboard closed. Quick view keeps a separate airport-centred history from reports requested by viewers. Records are shared with authorised viewers of the corresponding radar. Opening history uses the HA connection and makes no additional provider requests.
 
-Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure → Flight history retention**. Each configured airport defaults to **24 hours**. Select **7 days** for a longer window or **2 hours · Memory only** to delete the saved archive and stop writing new tracks to disk. Quick view always uses memory. Changing the radar centre or radius resets the archive. Removing an airport deletes its saved history.
+Go to **Settings → Devices & services → HA Airport Traffic ZA → Configure → Flight history retention**. Each configured airport defaults to **24 hours**. Select **7 days** for one week, **14 days · Compare weeks** for two weeks or **2 hours · Memory only** to delete the saved archive and stop writing new tracks to disk. Quick view always uses memory. Changing the radar centre or radius resets the archive. Removing an airport deletes its saved history.
 
 Saved history includes aircraft identifiers, times, positions relative to the radar centre and readings. Home Assistant stores it locally in private integration storage, separate from Recorder and the Follow timeline in your tab. Protect backups that may contain this data. Saves are batched for up to a minute, so an abrupt shutdown can lose recent reports. After a restart the first new segment of a resumed track shows a gap.
 
-The saved archive holds up to 2,000 tracks, 120 positions per track and 16,000 positions in total per airport. Old tracks can drop out earlier at busy airports. In memory only, the limits are 100 tracks and 60 positions per track. History begins with available reports and cannot backfill earlier flights.
+The saved archive holds up to 2,000 tracks, 120 positions per track and 16,000 positions in total per airport. The optional 14-day setting raises the limits to 4,000 tracks and 32,000 positions per airport, keeping the same per-track limit. Old tracks can drop out earlier at busy airports. In memory only, the limits are 100 tracks and 60 positions per track. History begins with available reports and cannot backfill earlier flights.
 
 ### Favourite aircraft
 

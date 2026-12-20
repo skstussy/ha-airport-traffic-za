@@ -23,6 +23,7 @@ import {
   schedule,
   timetable,
 } from "./ui.js";
+import { applyAppearance, appearanceFields } from "./editor.js";
 import { styles } from "./styles.js";
 import { openWatches } from "./alerts.js";
 import { cardOptions, firstAirport, isAirport } from "./editor.js";
@@ -116,6 +117,10 @@ class AirportTrafficZA extends HTMLElement {
       });
     }
     this.shadowRoot.addEventListener("change", ({ target }) => {
+      if (target.matches("[data-appearance]")) {
+        applyAppearance(this,target.dataset.appearance,target.value);
+        return;
+      }
       if (target.matches(".name select")) {
         chooseAirport(this, target.value);
         return;
@@ -238,9 +243,11 @@ class AirportTrafficZA extends HTMLElement {
           const frame=el.dataset.plane && replayFrame(this);
           const p=el.dataset.plane && (frame?.traffic || (frame?[frame]:[...this.planes,...this.history])).find(p=>p.id===el.dataset.plane);
           if (frame) this.replay.playing=false;
-          openFavourites(this,p,openLibrary);
+          const track=frame && this.session?.archived && !this.session.airport && this.session.key?this.session:null;
+          openFavourites(this,p && track?{...p,record:{key:track.key,start:track.points[0].time,end:track.points.at(-1).time}}:p,openLibrary);
           return;
         }
+        if (action==="appearance-reset") applyAppearance(this,"reset");
         if (action === "weather-info") {
           openWeather(this);
           return;
@@ -488,6 +495,7 @@ class AirportTrafficZA extends HTMLElement {
   }
   setConfig(config) {
     this.config = config;
+    applyAppearance(this);
     this.resetAirport();
     if (this._hass) this.hass = this._hass;
   }
@@ -544,6 +552,7 @@ class AirportTrafficZA extends HTMLElement {
     const userChanged = !!this._hass && this._hass.user?.id !== hass.user?.id;
     this._hass = hass;
     if (!this.config) return;
+    applyAppearance(this);
     if (this.away && (userChanged || !isAirport(hass.states[this.config.entity]) ||
         (!this.preview && !isAirport(hass.states[this.entity])))) this.resetAirport();
     if (this.preview) {
@@ -920,6 +929,8 @@ class AirportTrafficZA extends HTMLElement {
          <button data-action="expanded" aria-label="${this.expanded ? "Restore layout" : "Expand radar"}" title="${this.expanded ? "Restore layout" : "Expand radar"}">${icon(this.expanded ? "split" : "widen")}</button>
        </div>
        ${this.layers ? `<div class="layers">
+         <div class="appearance-fields">${appearanceFields(this.appearance || this.options,true)}
+           <button data-action="appearance-reset">Use card settings</button></div>
          ${weatherLayers(this)}
          <b class="wx-title">Radar</b>
          ${Object.entries({ runways:"Runways", extensions:"10 km lines", home:"HA home", history:"Last seen", altitudes:"Altitude", headings:"Track lines", vectors:"Predictions" })

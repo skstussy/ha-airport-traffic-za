@@ -20,6 +20,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.27.0
+
+**Follow Home Assistant** is the new default. Choose **Midnight**, **Light** or **Dark** in the card editor or open the radar layers menu to change the appearance on this device. The radar map has its own Automatic, Day and Night settings.
+
+[Home Assistant light theme](docs/ha27.png) · [Midnight](docs/midnight27.png) · [New controls](docs/guide.md#new-controls-in-0270) · Screenshots use illustrative data.
+
+- **Follow** distinguishes the total report span from observed and airborne time. Look for shaded gaps, estimated flight phases and archived airport conditions.
+- **Activity → Weekly patterns** compares matching hours, ranks spotting times and links returning aircraft to their retained flights. Optional 14-day local history enables week-on-week comparisons.
+- **Airport forecast** adds north-up runway diagrams, clearer deterioration markers and a comparison of the current model with the airport observation.
+- **Aircraft profiles** show illustrated airframe classes, first visits and uncommon types in your local sample.
+- **Flight history → ☆ → Spotted once** records a visit privately without subscribing to future sightings. Check the identifiers and duplicate warning before saving.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. The free polling schedule and your current history setting stay unchanged.
+
 ## What’s new in 0.26.0
 
 **Follow an aircraft from its first retained report.** If the live position matches a saved flight, Follow opens with the earlier track, graphs and coverage gaps. The panel counts history and live reports separately. [Example Follow panel](docs/follow26.png)

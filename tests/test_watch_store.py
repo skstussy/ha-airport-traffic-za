@@ -304,3 +304,49 @@ def test_backfill_favourite_requires_matching_readable_track(environment):
         assert item["visits"][0]["reports"] == 2
         assert item["visits"][0]["track"] == msg["sighting"]
     book.deliver.assert_not_called()
+
+
+def test_one_off_sighting_is_private_and_never_subscribes(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+    from custom_components.ha_airport_traffic_za.history import FlightHistory
+
+    book, _, user, _, _ = environment
+    fav = Favourites(Mock(), {}, book)
+    history = FlightHistory(1)
+    now = datetime.now(UTC)
+    history.record(
+        [
+            dict(
+                id="one",
+                registration="ZS-ABC",
+                callsign="ZUMIN",
+                east_km=1,
+                north_km=2,
+                observed=now.isoformat(),
+            )
+        ],
+        210,
+        now,
+    )
+    archives = {"FACT": history}
+    msg = dict(
+        icao="FACT",
+        kind="registration",
+        value="ZS-ABC",
+        action="save_favourite",
+        manual=True,
+        sighting=next(iter(history.tracks)),
+    )
+    for changes in (dict(phone="phone"), dict(sighting=""), dict(value="ZU-MIN")):
+        with pytest.raises(ValueError):
+            fav.command(user, {**msg, **changes}, archives, {})
+    for _ in range(2):
+        manual = fav.command(user, msg, archives, {})[0]
+        assert manual["manual"] and len(manual["visits"]) == 1
+        assert manual["visits"][0]["track"] == msg["sighting"]
+    assert not fav.list(user) and not fav.enabled()
+    fav.command(user, {**msg, "manual": False}, archives, {})
+    assert len(fav.list(user)) == 1
+    fav.command(user, {**msg, "action": "remove_favourite"}, archives, {})
+    assert len(fav.list(user)) == 1 and fav.enabled()
+    book.deliver.assert_not_called()

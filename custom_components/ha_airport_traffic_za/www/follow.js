@@ -78,6 +78,7 @@ async function includeHistory(card,session) {
     if (!older.every((p,j)=>[p.time,p.x,p.y].every(Number.isFinite) &&
         p.time<live.time && (!j || p.time>older[j-1].time))) return;
     live.gap=!!track.points[i].gap || live.time-older.at(-1).time>interval(card)+120000;
+    live.break_reason=track.points[i].break_reason;
     live.station ||= track.points[i].station;
     session.points=[...older,...session.points].slice(-limit);
     save(card);
@@ -100,7 +101,7 @@ function stationAtFix(weather,time) {
   const age=time-Date.parse(weather?.observed);
   if (!(age>=0 && age<=5400000)) return;
   const {observed,wind,speed_kt,gust_kt,visibility_km,visibility_minimum,temperature_c}=weather;
-  return {observed,wind,speed_kt,gust_kt,visibility_km,visibility_minimum,temperature_c};
+  return {observed,wind,speed_kt,gust_kt,visibility_km,visibility_minimum,temperature_c,category:weather.category,sky:weather.sky,phenomena:weather.phenomena};
 }
 
 function recordedWeather(card,points) {
@@ -124,6 +125,7 @@ function recordedWeather(card,points) {
   }
   return `<div class="follow-weather archived-weather"><b>Airport METAR · ${clock(w.observed)} SAST</b>
     <small>${wind} ${format(w.speed_kt," kt")}${Number.isFinite(w.gust_kt)?" · Gust "+w.gust_kt+" kt":""} · Vis ${w.visibility_minimum?"≥":""}${format(w.visibility_km," km")} · ${format(w.temperature_c,"°C")}</small>
+    <small>${Math.floor((points[index].time-Date.parse(w.observed))/60000)} min before fix · ${esc([w.category,w.sky,...(Array.isArray(w.phenomena)?w.phenomena:[])].filter(Boolean).join(" · ") || "Airport observation")}</small>
     ${changes.length?`<small class="amber">Since prior report · ${changes.join(" · ")}</small>`:""}</div>`;
 }
 
@@ -213,6 +215,7 @@ export function updateFollow(card) {
       name: s.name, type: p.aircraft_type, airline: p.airline, vertical: p.vertical_fpm,
       ground: !!p.ground, phase: phase(p), approach: !!p.approach, event:p.airport_event,
       speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
+      break_reason:s.missed?"missing":"delay",
       gap: !!s.missed || !!prev && time - prev.time > interval(card) + 120000 });
     s.points = s.points.slice(-limit);
     s.missed = false;
@@ -443,6 +446,11 @@ export function timeline(card, compact = false) {
   const to = r?.playing ? index+1 : index;
   const gap = to ? elapsedTime(points[to-1].time, points[to].time) : "";
   const gapLabel = points[to].gap ? "Coverage gap" : r?.playing ? "To next report" : "Since prior report";
+  const reason=points[to].gap?({
+    restart:"History restored after restart",
+    missing:"Not seen on consecutive radar updates",
+    delay:"Long interval between reports"
+  }[points[to].break_reason] || "Continuity unknown"):"";
   const play = r?.playing ? "Pause" : r && index < points.length - 1 ? "Play" : "Replay";
   return `<div class="timeline">
     <button data-action="play-follow">${play}</button>
@@ -460,10 +468,10 @@ export function timeline(card, compact = false) {
       <button data-action="overview" aria-pressed="${!!r?.overview}" title="Fit all recorded positions">Full path</button>`}
     </div>
     ${r?.automatic?'<small class="amber">Signal lost · Automatic replay · Watching for contact</small>':""}
-    <small class="report-gap">${to ? gapLabel+" · "+gap : "First report"}${card.timed ? " · 1× = 1 min/s" : ""}</small>
+    <small class="report-gap">${to ? gapLabel+" · "+gap : "First report"}${reason?" · "+reason+" · No interpolation":""}${card.timed ? " · 1× = 1 min/s" : ""}</small>
     ${r?`<small class="replay-duration">${elapsedTime(points[0].time,points[index].time)} elapsed · ${elapsedTime(points[index].time,points.at(-1).time)} remaining</small>`:""}
     <small data-sample>${compact ? "" : r ? sampleLabel(points[index]) : clock(points[0].time,true) + " – " + clock(points.at(-1).time,true) + " SAST"}</small>
-    ${!airport && !compact && (card.options.trails || r) ? '<small class="trail-key">Trail <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>' : ""}
+    ${!airport && !compact && (card.options.trails || r) ? '<small class="trail-key">Recorded trail <span>↑ Climb</span><span>↓ Descent</span><span>— Level / unknown</span></small>' : ""}
   </div>`;
 }
 
@@ -505,8 +513,12 @@ function chart(points, index, key, label, unit) {
     change === 0 ? "Steady" : (change > 0 ? "↑ " : "↓ ") + num(Math.abs(change), unit);
   const range = !values.length ? "No readings" : min === max ? num(min, unit) :
     num(min) + " – " + num(max, unit);
-  let previous, lines = "", dots = "";
+  let previous, lines = "", dots = "", breaks = "";
   for (const [i,p] of points.entries()) {
+    if (i && (p.gap || p.uncertain || points[i-1].uncertain)) {
+      const left=position(points[i-1]);
+      breaks+=`<rect x="${left}" width="${position(p)-left}" height="40" fill="var(--amber)" opacity=".16"/>`;
+    }
     if (!usable(p)) {
       previous = null;
       continue;
@@ -531,7 +543,7 @@ function chart(points, index, key, label, unit) {
     <b class="${significant ? "significant" : ""}" title="${hint}">${reading}</b>
     <svg ${seek} aria-label="${label} · ${range} · ${hint} · ${reading}">
       <svg viewBox="0 0 200 40" preserveAspectRatio="none">
-        <path stroke="currentColor" fill="none" stroke-width="2" vector-effect="non-scaling-stroke" d="${lines}"/>
+        ${breaks}<path stroke="currentColor" fill="none" stroke-width="2" vector-effect="non-scaling-stroke" d="${lines}"/>
       </svg>
       ${points.length>1 ? `<line class="cursor" x1="${position(last)/2}%" x2="${position(last)/2}%" y2="100%" stroke="currentColor" stroke-dasharray="3 2"/>` : ""}
       <g fill="currentColor">${dots}</g></svg>
@@ -687,6 +699,49 @@ function distanceStats(points) {
   return {km,legs,latest};
 }
 
+// Heuristics describe sampled movement only. Never infer ATC clearances.
+export function flightTrend(points) {
+  const last=points.at(-1);
+  if (!last || last.ground || last.uncertain) return "";
+  const run=[];
+  for (const fix of points.slice(-8).reverse()) {
+    if (fix.uncertain || fix.ground || !Number.isFinite(fix.alt)) break;
+    run.unshift(fix);
+    if (fix.gap) break;
+  }
+  if (run.length<2) return "";
+  const prev=run.at(-2);
+  const minutes=(last.time-prev.time)/60000;
+  if (minutes<=0) return "";
+  const rate=(last.alt-prev.alt)/minutes;
+  if (Math.abs(rate)>125) return rate>0?"Climbing":"Descending";
+  const heights=run.map(p=>p.alt);
+  if (run.length>=5 && Math.max(...heights)-Math.min(...heights)<=600 && run.every(p=>trackKnown(p.track))) {
+    const turns=run.slice(1).map((p,i)=>(p.track-run[i].track+540)%360-180);
+    const turn=turns.reduce((a,b)=>a+b,0);
+    const displacement=Math.hypot(last.x-run[0].x,last.y-run[0].y);
+    if (Math.abs(turn)>=270 && turns.every(d=>Math.abs(d)<165) && displacement<distanceStats(run).km*.45)
+      return "Possible holding pattern";
+  }
+  if (run.length>=3 && Math.min(...heights.slice(-3))>=10000 &&
+      Math.max(...heights.slice(-3))-Math.min(...heights.slice(-3))<=300) return "Likely cruise";
+  return "Level segment";
+}
+
+function observation(points) {
+  if (points.length<2) return "";
+  let covered=0,airborne=0;
+  for (let i=1;i<points.length;i++) {
+    const p=points[i],prev=points[i-1];
+    if (p.gap || p.uncertain || prev.uncertain) continue;
+    const dt=p.time-prev.time;
+    covered+=dt;
+    if (!p.ground && !prev.ground) airborne+=dt;
+  }
+  const trend=flightTrend(points);
+  return `<small class="observation">${trend?`<b>${trend} · Estimated</b><br>`:""}Report span ${elapsedTime(points[0].time,points.at(-1).time)} · Observed ${elapsedTime(0,covered)} · Airborne ${elapsedTime(0,airborne)}<br>Distance joins recorded positions. Gaps and uncertain legs excluded from distance and observed time.</small>`;
+}
+
 function progress(points) {
   if (points.length<2) return "";
   const {km,legs,latest}=distanceStats(points);
@@ -731,7 +786,8 @@ function graphs(card) {
   const events=["alt","speed"].map(key=>changeMarker(points,index,key)).filter(Boolean);
   const marked=points.some((_,i)=>changeMarker(points,i,"alt") || changeMarker(points,i,"speed"));
   return `<div class="series-grid">${onlySpeed?"":chart(points,index,"alt","Altitude"," ft")}${points.some(p=>Number.isFinite(p.speed))?chart(points,index,"speed","Ground speed"," kt"):""}</div>
-    ${points.length>1?"<small>Tap a graph to inspect a report</small>":""}
+    ${points.length>1?"<small>Tap a graph or use arrow keys to replay a report</small>":""}
+    ${points.some((p,i)=>i && (p.gap || p.uncertain))?"<small>Shading marks gaps or uncertain readings.</small>":""}
     ${marked?`<small class="amber">◆ ${events.join(" · ") || "Climb / descent on altitude · Turn on speed"}</small>`:""}`;
 }
 
@@ -923,7 +979,7 @@ export function followPanel(card, p, home) {
     ${summary(card,points)}
     ${graphs(card)}
     ${note && (!last.ground || card.lost || last.gap || last.uncertain)?`<small>${note}</small>`:""}
-    ${progress(points)}
+    ${progress(points)}${observation(points)}
     ${projectionLabel(card,points)}${autoReplay(card)}
 
   </section>`;

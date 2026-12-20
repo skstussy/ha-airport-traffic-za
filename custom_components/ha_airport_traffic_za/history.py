@@ -39,6 +39,8 @@ def activity(samples):
     hours = [set() for _ in range(24)]
     movements = [[0, 0] for _ in hours]
     visits = Counter()
+    possible = set()
+    confirmed = set()
     seen = set()
     links = defaultdict(list)
     groups = {k: defaultdict(list) for k in ("airlines", "types", "visits", "totals", "hours")}
@@ -60,6 +62,10 @@ def activity(samples):
             groups["totals"]["Aircraft"].append(key)
             links[ident].append(key)
         groups["hours"][str(hour)].append(key)
+        if track.get("outcome") == "Possible landing" and p is track["points"][-1]:
+            possible.add(key)
+        if p.get("event") == "arrival":
+            confirmed.add(key)
         if p.get("event") in ("arrival", "departure"):
             groups["totals"][p["event"].title() + "s"].append(key)
             events[p["event"]] += 1
@@ -80,6 +86,7 @@ def activity(samples):
                         "time": p["time"],
                         "key": track["key"],
                     }
+    groups["totals"]["Possible landings"] = sorted(possible - confirmed)
     for ident, (airline, kind) in aircraft.items():
         groups["airlines"][airline or "Unknown"].extend(links[ident])
         groups["types"][kind or "Unknown"].extend(links[ident])
@@ -88,6 +95,7 @@ def activity(samples):
     return {
         "aircraft": len(aircraft),
         "arrivals": events["arrival"],
+        "possible": len(possible - confirmed),
         "departures": events["departure"],
         "hourly": list(map(len, hours)),
         "airlines": airlines.most_common(),
@@ -113,8 +121,9 @@ class FlightHistory:
         self.poll = 0
         self.flush = None
         self.interval = 210
-        self.window = days * DAY if days in (1, 7) else WINDOW
-        self.max_tracks = 2000 if days else MAX_TRACKS
+        self.window = days * DAY if days in (1, 7, 14) else WINDOW
+        self.max_tracks = 4000 if days == 14 else 2000 if days else MAX_TRACKS
+        self.max_fixes = MAX_FIXES * (2 if days == 14 else 1)
         self.max_points = 120 if days else MAX_POINTS
         self.changed = changed
 
@@ -186,6 +195,11 @@ class FlightHistory:
         if not -600000 <= age < self.window:
             return
         row = {"time": stamp, "observed": observed.isoformat()}
+        for key in ("category", "sky"):
+            if isinstance(report.get(key), str):
+                row[key] = report[key][:32]
+        if isinstance(report.get("phenomena"), list):
+            row["phenomena"] = [p[:24] for p in report["phenomena"][:6] if isinstance(p, str)]
         for field in ("wind", "speed_kt", "gust_kt", "visibility_km", "temperature_c"):
             value = report.get(field)
             if isinstance(value, (float, int)) and isfinite(value):
@@ -213,13 +227,16 @@ class FlightHistory:
 
     def _limit(self):
         total = sum(len(t["points"]) for t in self.tracks.values())
-        if len(self.tracks) <= self.max_tracks and total <= MAX_FIXES:
+        if len(self.tracks) <= self.max_tracks and total <= self.max_fixes:
             return
         for t in sorted(self.tracks.values(), key=lambda t: t["points"][-1]["time"]):
-            if len(self.tracks) <= self.max_tracks and total <= MAX_FIXES:
+            if len(self.tracks) <= self.max_tracks and total <= self.max_fixes:
                 break
             total -= len(t["points"])
             del self.tracks[t["key"]]
+            cutoff = t["points"][-1]["batch"]
+        # Evicted observations must not look like hours of confirmed zero traffic.
+        self.batches = [stamp for stamp in self.batches if stamp > cutoff]
 
     def prune(self, now):
         cutoff = int(now.timestamp() * 1000) - self.window
@@ -312,6 +329,14 @@ class FlightHistory:
                     or stamp - last["time"] > (interval + 120) * 1000
                 )
             )
+            if gap:
+                reason = (
+                    "restart"
+                    if previous["poll"] == -1
+                    else "missing"
+                    if previous["poll"] != self.poll - 1
+                    else "delay"
+                )
             previous.pop("outcome", None)
             previous["poll"] = self.poll
             modified = True
@@ -336,6 +361,7 @@ class FlightHistory:
                     "phase": phase(p),
                     "uncertain": bool(p.get("uncertain")),
                     "gap": gap,
+                    **({"break_reason": reason} if gap else {}),
                 }
             )
             del previous["points"][: -self.max_points]
@@ -344,7 +370,7 @@ class FlightHistory:
             if self.changed:
                 self.changed()
 
-    def trends(self, start, interval):
+    def trends(self, start, interval, now=None):
         """Include empty polls. Never turn a missing day into zero traffic."""
         days = []
         for i in range(6, -1, -1):
@@ -400,7 +426,12 @@ class FlightHistory:
             midnight = start + (i - 6) * DAY
             margin = (interval + 120) * 1000
             row["hourly"] = [None if ids is None else len(ids) for ids in row["hourly"]]
-            row["coverage"] = round(row.pop("covered_ms") * 100 / DAY, 1) if row["polls"] else None
+            covered = row.pop("covered_ms")
+            row["coverage"] = round(covered * 100 / DAY, 1) if row["polls"] else None
+            if now and row["polls"]:
+                elapsed = int(now.timestamp() * 1000) - midnight
+                if 0 < elapsed < DAY:
+                    row["elapsed_coverage"] = round(min(100, covered * 100 / elapsed), 1)
             row["aircraft"] = len(row["aircraft"]) if row["polls"] else None
             row["partial"] = bool(
                 row["polls"]
@@ -417,11 +448,15 @@ class FlightHistory:
         groups = defaultdict(lambda: defaultdict(set))
         seen = {}
         movements = [[0, 0] for _ in range(24)]
+        visits = defaultdict(list)
         for track in self.tracks.values():
             for point in track["points"]:
                 stamp = point["batch"]
                 if point["uncertain"] or not start - 6 * DAY <= stamp < start + DAY:
                     continue
+                if track.get("registration"):
+                    visits[track["registration"]].append(point["time"])
+                    groups["returns"][track["registration"]].add(track["key"])
                 hour = int((stamp - start) % DAY // 3600000)
                 bucket = seen.setdefault((track["id"], stamp // 3600000), {})
                 for key, value in (
@@ -439,6 +474,13 @@ class FlightHistory:
             key: Counter(v[key] for v in seen.values() if key in v).most_common(8)
             for key in ("airlines", "types", "registrations")
         }
+        returning = Counter()
+        for reg, times in visits.items():
+            times.sort()
+            count = sum(b - a >= 1800000 for a, b in zip(times, times[1:], strict=False))
+            if count:
+                returning[reg] = 1 + count
+        ranks["returns"] = returning.most_common(8)
         return {
             "movements": movements,
             "samples": len(seen),
@@ -448,6 +490,41 @@ class FlightHistory:
                 for field, top in ranks.items()
             },
         }
+
+    def compare(self, start, now, length):
+        """Pair observed SAST hours only. Apply the same clock cutoff to both windows."""
+        end = min(start + DAY, int(now.timestamp() * 1000) + 1)
+        base = start - (length - 1) * DAY
+        span = length * DAY
+
+        def slot(stamp):
+            period = int(stamp < base)
+            offset = stamp + period * span - base
+            if 0 <= offset < end - base:
+                return period, offset // 3600000
+            return None
+
+        observed = [set(), set()]
+        for stamp in self.batches:
+            if pair := slot(stamp):
+                observed[pair[0]].add(pair[1])
+        shared = observed[0] & observed[1]
+        if not shared:
+            return None
+        samples = [{}, {}]
+        for t in self.tracks.values():
+            for p in t["points"]:
+                pair = slot(p["batch"])
+                if not pair or pair[1] not in shared or p["uncertain"]:
+                    continue
+                samples[pair[0]][t["id"], pair[1]] = p
+        result = {"hours": len(shared), "totals": [len(s) for s in samples]}
+        for field in ("type", "airline"):
+            ranks = [Counter(p[field] for p in s.values() if p.get(field)) for s in samples]
+            result[field] = [
+                (k, ranks[0][k], ranks[1][k]) for k, _ in (ranks[0] + ranks[1]).most_common(4)
+            ]
+        return result
 
     def profile(self, registration):
         """Group retained reports into visits using the same silence interval as the log."""
@@ -465,7 +542,20 @@ class FlightHistory:
         )
         if not times:
             return None
+        # Restrict rarity to the retained local sample, not global fleet size.
+        models = defaultdict(set)
+        types = []
+        for t in self.tracks.values():
+            for p in t["points"]:
+                if p.get("type") and not p["uncertain"]:
+                    models[p["type"]].add(t["id"])
+                    if normal(t.get("registration")) == reg:
+                        types.append((p["time"], p["type"]))
+        model = max(types)[1] if types else None
         return {
+            "model": model,
+            "type_count": len(models[model]),
+            "sample": len(set().union(*models.values())),
             "first": times[0],
             "last": times[-1],
             "visits": 1 + sum(b - a >= 1800000 for a, b in zip(times, times[1:], strict=False)),
@@ -535,8 +625,11 @@ class FlightHistory:
                         }
                     )
                 return {"frames": frames}
+            trend = self.trends(start, interval, now)
             return {
-                "trend": self.trends(start, interval),
+                "trend": trend,
+                "same_day": self.compare(start, now, 1),
+                "same_week": self.compare(start, now, 7) if self.window > 7 * DAY else None,
                 "week": self.week(start),
                 "activity": activity(
                     (t, p)

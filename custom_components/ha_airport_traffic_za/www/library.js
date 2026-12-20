@@ -223,7 +223,7 @@ const historyCommand=card=>({type:"ha_airport_traffic_za/history",icao:card.icao
 function dateChoices(hours) {
   const now=Date.now(), cutoff=sastDate(now-hours*3600000);
   const choices=[];
-  for (let i=0;i<=7;i++) {
+  for (let i=0;i<=14;i++) {
     const day=sastDate(now-i*86400000);
     if (day<cutoff) break;
     choices.push(`<option value="${day}">${i===0?"Today · ":""}${day}</option>`);
@@ -252,7 +252,7 @@ function trendChart(trend) {
     <small>Aircraft ${total(last)} / ${total(prior)} · Arrivals ${last.polls?last.arrivals:"—"} / ${prior?.polls?prior.arrivals:"—"} · Departures ${last.polls?last.departures:"—"} / ${prior?.polls?prior.departures:"—"}</small>
     <small>Peak hour · ${busy(last)} / ${busy(prior)} · SAST</small>
     <small>${coverage}</small>
-    ${last.coverage!=null?`<small class="coverage-label" title="Estimate based on polling intervals, including updates with no aircraft">≈ ${last.coverage}% of 24 h covered · SAST</small>`:""}</div>
+    ${last.coverage!=null?`<small class="coverage-label" title="Estimate based on polling intervals, including updates with no aircraft">≈ ${last.elapsed_coverage!=null?last.elapsed_coverage+"% of elapsed day · ":""}${last.coverage}% of 24 h covered · SAST</small>`:""}</div>
     <div class="week">${bars}</div><small>7 days · * Partial day · — No retained data</small>
     <div class="week-progress"><progress max="7" value="${observed.length}" aria-label="Days with observations"></progress>
       <small>${observed.length}/7 days observed · ${complete.length} complete · ${observed.length-complete.length} partial</small></div>`;
@@ -272,7 +272,17 @@ function heatmap(trend) {
     <small>Aircraft per hour · SAST · Brighter cells are busier. A dot means no data. Select a count for replay.</small></details>`;
 }
 
-function patterns(trend,week) {
+function comparison(title,data) {
+  if (!data) return `<small>${title} · No overlapping observations yet</small>`;
+  const [a,b]=data.totals;
+  const line=(name,n,m)=>`<div class="week-line"><span>${esc(name)}</span><b>${n} / ${m}</b><span>${n>m?"+":""}${n-m}</span></div>`;
+  return `<details class="comparison"><summary>${title} · ${a} / ${b}</summary>
+    <small>Aircraft-hours · Selected / previous · ${data.hours} matched hours through the same time SAST. Partial hours can affect totals.</small>
+    ${line("All aircraft",a,b)}
+    ${["airline","type"].map(k=>data[k]?.length?`<b>${k==="type"?"Aircraft type changes":"Airline changes"}</b>${data[k].map(row=>line(...row)).join("")}`:"").join("")}</details>`;
+}
+
+function patterns(trend,week,report) {
   if (!week || !trend?.length) return "";
   const rows=trend.filter(d=>d.hourly?.some(Number.isFinite));
   if (!rows.length) return "";
@@ -292,22 +302,26 @@ function patterns(trend,week) {
   return `<details class="patterns"><summary>Weekly patterns · ${rows.length} observed day${rows.length===1?"":"s"}</summary>
     <small>Hourly means · SAST · Missing hours excluded. Partial coverage can lower counts.</small>
     <div class="weekly-range"><b>Busiest · ${range(order[0])}</b><br>Quietest · ${range(quiet)}</div>
+    <small>Best observed spotting hours · ${order.filter(h=>h.mean>0).slice(0,3).map(h=>fmt(h.i)+" ("+h.n+"d)").join(" · ") || "No traffic yet"}</small>
+    ${comparison("Day vs previous day",report.same_day)}
+    ${report.hours===336?comparison("Week vs previous week",report.same_week):"<small>Choose 14 days in Configure to compare weeks.</small>"}
     <b>Weekday · aircraft per observed hour</b>
     ${rows.map(d=>{
       const values=d.hourly.filter(Number.isFinite);
       const day=new Date(d.day+"T12:00:00Z").toLocaleDateString("en-GB",{weekday:"short",timeZone:"UTC"});
       const peak=Math.max(...values), time=fmt(d.hourly.indexOf(peak));
-      return `<button class="rank" data-day="${d.day}"><span>${day} · ${values.length} h · ${d.coverage??"—"}% covered<small>${peak?"Peak "+time+" · "+peak+" aircraft":"Quiet during observed hours"}${d.partial?" · Partial":""}</small></span><b>${(values.reduce((a,b)=>a+b,0)/values.length).toFixed(1)} ›</b></button>`;
+      return `<button class="rank" data-day="${d.day}"><span>${day} · ${values.length} h · ${d.elapsed_coverage??d.coverage??"—"}% ${d.elapsed_coverage!=null?"of elapsed day":"covered"}<small>${peak?"Peak "+time+" · "+peak+" aircraft":"Quiet during observed hours"}${d.partial?" · Partial":""}</small></span><b>${(values.reduce((a,b)=>a+b,0)/values.length).toFixed(1)} ›</b></button>`;
     }).join("")}
     <details><summary>Hour · mean aircraft · total in / out</summary>
       ${hours.map(h=>`<div class="week-line"><span>${fmt(h.i)} · ${h.n}d</span><b>${h.mean.toFixed(1)}</b><span>${week.movements[h.i].join(" / ")}</span></div>`).join("")}
     </details>
     ${week.samples?`<small>Top eight · Share of ${week.samples} aircraft-hours. Each aircraft counts once per observed hour. Unknown labels omitted.</small>
-      ${ranks("airlines","Weekly airlines")}${ranks("types","Weekly types")}${ranks("registrations","Registrations")}`:""}
+      ${ranks("airlines","Weekly airlines")}${ranks("types","Weekly types")}${ranks("registrations","Registrations")}
+      ${week.returns?.length?`<b>Returning aircraft · Visits</b><small>At least 30 minutes between visits</small>${week.returns.map(([reg,count])=>`<button class="rank" data-week="returns" data-label="${esc(reg)}"><span>${esc(reg)}</span><b>${count} ›</b></button>`).join("")}`:""}`:""}
     </details>`;
 }
 
-function activitySummary(a,trend,hours,week) {
+function activitySummary(a,trend,hours,week,report) {
   const peak=Math.max(...a.hourly);
   const hourly=trend?.at(-1)?.hourly;
   const missing=i=>hourly && hourly[i]==null && !a.hourly[i];
@@ -321,6 +335,7 @@ function activitySummary(a,trend,hours,week) {
     return v?`${num(v.value,unit)}<small>${esc(v.name)} · ${clock(v.time)}</small>`:"—";
   };
   return `<div class="activity-stats">${stat("Aircraft",a.aircraft)}${stat("Arrivals",a.arrivals)}${stat("Departures",a.departures)}</div>
+    ${a.possible!=null?`<small>${a.arrivals} ground-confirmed arrivals · ${a.possible?`<button data-group="totals" data-label="Possible landings">${a.possible} possible landing${a.possible===1?"":"s"} ›</button>`:"0 possible landings"} · Unconfirmed excluded from arrivals</small>`:""}
     ${trendChart(trend)}
     <div class="activity-title">Aircraft per hour · SAST</div>
     <div class="hour-bars">${a.hourly.map((count,i)=>`<button data-hour-index="${i}" class="${missing(i)?"missing":""}" title="${stamp(i)} · ${missing(i)?"No observations":count+" aircraft"}"
@@ -329,9 +344,9 @@ function activitySummary(a,trend,hours,week) {
     <small>${peak?`Busiest hour · ${stamp(a.hourly.indexOf(peak))} · ${peak} aircraft. Tap a bar to select that hour.`:hourly?.some(Number.isFinite)?"No confirmed aircraft in observed hours.":"No observations for this date."}</small>
     <small>Striped hours have no data. A flat bar means zero confirmed aircraft.</small>
     <div class="hour-info"></div>
-    <small class="retention">History · ${hours===168?"7 days":(hours || 2)+" h"}${hours<168?(hours===2?" · Short history":" · Choose 7 days in Configure for a full heatmap"):""} · No backfill</small>
+    <small class="retention">History · ${hours>=168?(hours/24)+" days":(hours || 2)+" h"}${hours<168?(hours===2?" · Short history":" · Choose 7 days in Configure for a full heatmap"):""} · No backfill</small>
     ${heatmap(trend)}
-    ${patterns(trend,week)}
+    ${patterns(trend,week,report)}
     ${a.means && (a.means.alt!=null || a.means.speed!=null)?`<div class="means"><small>Airborne averages · per report</small><b>${num(a.means.alt," ft")} · ${num(a.means.speed," kt")}</b></div>`:""}
     ${a.movements?`<details><summary>Arrivals and departures by hour</summary>${a.movements.map(([arr,dep],i)=>a.hourly[i]?
       `<button class="rank" data-group="hours" data-label="${i}"><span>${stamp(i)}</span><b>${arr} in · ${dep} out ›</b></button>`:"").join("") || "<small>No movements</small>"}</details>`:""}
@@ -389,7 +404,7 @@ function openActivity(card) {
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
       const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.querySelector("summary").textContent));
       const scroll=dialog.querySelector(".library-body").scrollTop;
-      body.innerHTML=activitySummary(activity,trend,hours,result.week);
+      body.innerHTML=activitySummary(activity,trend,hours,result.week,result);
       markHour();
       body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.querySelector("summary").textContent));
       dialog.querySelector(".library-body").scrollTop=scroll;

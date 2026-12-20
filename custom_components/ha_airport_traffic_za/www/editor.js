@@ -39,7 +39,47 @@ const sections = {
   links: ["Airport links", true],
 };
 const toggles = { ...radarOptions, ...sections };
+const appearances={ha:"Follow Home Assistant",midnight:"Midnight",light:"Light",dark:"Dark"};
+const maps={auto:"Automatic",day:"Day",night:"Night"};
+const choices=(items,current)=>Object.entries(items).map(([key,label])=>
+  `<option value="${key}" ${key===current?"selected":""}>${label}</option>`).join("");
+
+export function appearanceFields(options,local=false) {
+  const field=(key,label,items)=>`<label>${label}<select ${local?"data-appearance":"name"}="${key}">${choices(items,options[key])}</select></label>`;
+  return field("appearance","Appearance",appearances)+field("radar_theme","Radar map",maps);
+}
+
+export function applyAppearance(card,field,value) {
+  const {config,_hass:hass}=card;
+  if (!config || !hass) return;
+  const defaults=cardOptions(config);
+  const dark=hass.themes?.darkMode ?? matchMedia("(prefers-color-scheme: dark)").matches;
+  const key="airport-appearance:"+JSON.stringify([hass.user?.id,config.entity,defaults.appearance,defaults.radar_theme]);
+  if (!field && key===card.appearanceKey && dark===card.appearanceDark) return;
+  card.appearanceKey=key;
+  card.appearanceDark=dark;
+  let saved;
+  try { saved=JSON.parse(localStorage.getItem(key)); } catch { /* Storage may be disabled. */ }
+  const options=card.appearance={
+    appearance:Object.hasOwn(appearances,saved?.appearance)?saved.appearance:defaults.appearance,
+    radar_theme:Object.hasOwn(maps,saved?.radar_theme)?saved.radar_theme:defaults.radar_theme,
+  };
+  if (field) {
+    if (field==="reset") Object.assign(options,{appearance:defaults.appearance,radar_theme:defaults.radar_theme});
+    else if (field==="appearance" || field==="radar_theme") options[field]=value;
+    try {
+      if (field==="reset") localStorage.removeItem(key);
+      else localStorage.setItem(key,JSON.stringify(options));
+    } catch { /* Keep the selection for this view. */ }
+  }
+  const light=options.appearance==="ha"?!dark:options.appearance==="light";
+  card.setAttribute("appearance",options.appearance);
+  card.setAttribute("scheme",light?"light":"dark");
+  card.toggleAttribute("day-map",options.radar_theme==="auto"?light:options.radar_theme==="day");
+}
+
 const preferences = [
+  "appearance", "radar_theme",
   "title",
   "default_tab",
   "zoom",
@@ -50,6 +90,8 @@ const preferences = [
 
 export function cardOptions(config) {
   const result = {
+    appearance:Object.hasOwn(appearances,config.appearance)?config.appearance:"ha",
+    radar_theme:Object.hasOwn(maps,config.radar_theme)?config.radar_theme:"auto",
     title: typeof config.title === "string" ? config.title.trim() : "",
     default_tab: Object.hasOwn(views, config.default_tab)
       ? config.default_tab
@@ -119,6 +161,7 @@ class AirportTrafficEditor extends HTMLElement {
           .join("")}</select></label>
         <label>Starting zoom<select name="zoom">${zooms.map((z) => `<option value="${z}">${z}×</option>`).join("")}</select></label>
       </div>
+      <div class="pair">${appearanceFields({})}</div>
       <label>Layout<select name="stacked"><option value="auto">Automatic</option><option value="stacked">Radar above flight list</option></select></label>
       ${group("Radar", radarOptions)}
       ${group("Card sections", sections)}
@@ -163,6 +206,8 @@ class AirportTrafficEditor extends HTMLElement {
     if (fields.title.value !== title) fields.title.value = title;
     for (const [key, value] of Object.entries(options.colours))
       fields["colour_" + key].value = value;
+    fields.appearance.value=options.appearance;
+    fields.radar_theme.value=options.radar_theme;
     fields.default_tab.value = options.default_tab;
     fields.zoom.value = String(options.zoom);
     fields.stacked.value = options.stacked ? "stacked" : "auto";

@@ -114,11 +114,45 @@ export function followWeather(card, fix) {
 }
 
 // Keep each component pair with its own runway heading, including near ties.
+// Use surveyed endpoints in the same local projection as the component calculation.
+function runwayDiagram(icao,w) {
+  const strips=runways[icao];
+  if (!strips?.length || !direction(w)) return "";
+  const cos=Math.cos(strips[0][2]*deg);
+  const points=strips.flatMap(([a,x,y,b,u,v])=>[[a,x*cos,-y],[b,u*cos,-v]]);
+  const bounds=i=>{
+    const values=points.map(p=>p[i]);
+    const lo=Math.min(...values),hi=Math.max(...values);
+    return [(lo+hi)/2,hi-lo];
+  };
+  const [cx,width]=bounds(1),[cy,height]=bounds(2);
+  const scale=86/Math.max(width,height,.0001);
+  const coords=points.map(([name,x,y])=>[name,70+(x-cx)*scale,70+(y-cy)*scale]);
+  return `<svg class="wind-plan" viewBox="0 0 220 140" role="img" aria-label="North-up ${esc(icao)} runways · wind from ${w.wind} degrees">
+    <circle cx="70" cy="70" r="68" fill="none" stroke="var(--line)"/>
+    ${strips.map((_,i)=>{
+      const [,x,y]=coords[2*i], [,u,v]=coords[2*i+1];
+      return `<path d="M${x} ${y}L${u} ${v}" stroke="currentColor" stroke-width="6" stroke-linecap="round" opacity=".7"/>
+        <path d="M${x} ${y}L${u} ${v}" stroke="var(--surface,#091626)" stroke-dasharray="3 3"/>`;
+    }).join("")}
+    <g text-anchor="middle" fill="currentColor" font-size="11" font-weight="700">
+      ${coords.map(([name,x,y],i)=>{
+        const [,u,v]=coords[i^1],a=Math.atan2(y-v,x-u);
+        return `<text x="${x+13*Math.cos(a)}" y="${y+4+13*Math.sin(a)}">${esc(name)}</text>`;
+      }).join("")}
+      <text x="179" y="20">N ↑</text><text x="179" y="118">${Math.round(w.wind)}°</text>
+      <text x="179" y="133">${Number(w.speed_kt.toFixed(1))} kt</text>
+    </g>
+    <circle cx="179" cy="67" r="36" fill="none" stroke="var(--line)"/>
+    <path d="M179 40V94M168 81L179 94L190 81" transform="rotate(${w.wind} 179 67)" fill="none" stroke="var(--mint)" stroke-width="4" stroke-linecap="round"/>
+  </svg><small>North up · Arrow shows airflow · Components relative to each runway</small>`;
+}
+
 export function runwayWinds(icao,w) {
   if (!w || (!direction(w) && w.speed_kt!==0)) return "<small>No steady model wind for this hour</small>";
-  return (runways[icao] || []).map(row=>[row[0],row[3]].map((id,i)=>{
+  return runwayDiagram(icao,w)+(runways[icao] || []).map(row=>[row[0],row[3]].map((id,i)=>{
     const [along,across]=w.speed_kt===0?["Calm","Cross 0 kt"]:components(w,bearingOf(row)+i*Math.PI);
-    return `<div class="runway-wind"><b>RWY ${esc(id)}</b><span class="${along.startsWith("Tail")?"amber":"mint"}">${along}</span><span>${across}</span></div>`;
+    return `<div class="runway-wind"><b>RWY ${esc(id)}</b><span class="${along.startsWith("Tail")?"amber":"mint"}">${along==="Calm"?"":along.startsWith("Tail")?"↑ ":"↓ "}${along}</span><span>${across.endsWith(" R")?"← ":across.endsWith(" L")?"→ ":""}${across}</span></div>`;
   }).join("")).join("");
 }
 
@@ -163,17 +197,25 @@ export function stationComparison(card,frame,label) {
     differences.push("Wind directions differ by ≥60°");
   if (finite(w.temperature_c) && finite(d.temp) && Math.abs(w.temperature_c-d.temp)>=3)
     differences.push("Temperatures differ by ≥3°C");
-  const delta=(a,b,unit)=>finite(a) && finite(b)?(a>b?"+":"")+Number((a-b).toFixed(1))+unit:"";
+  const delta=(a,b,unit)=>{
+    if (!finite(a) || !finite(b)) return "";
+    const difference=(Math.round(a*10)-Math.round(b*10))/10;
+    return (difference>0?"+":"")+difference+unit;
+  };
   const offsets=[delta(w.speed_kt,speed," kt"),delta(w.temperature_c,d.temp,"°C")].filter(Boolean);
   if (direction(w) && finite(dir) && speed>0) offsets.push(Math.round(Math.abs((w.wind-dir+540)%360-180))+"° apart");
-  const station=[warnings(w)||cloudText(w),num(w.temperature_c,"°C")].join(" · ");
-  const model=label+" · "+(finite(d.temp)?d.temp+"°C":"—");
+  const decimal=(v,u)=>finite(v)?Number(v.toFixed(1))+u:"—";
+  const comparable=Math.abs(frame.time*1000-observed)<=3600000 && !stale;
+  const agreement=!comparable?"Samples too far apart":offsets.length<2?"Limited data":differences.length?"Mixed":"Close";
+  const station=[warnings(w)||cloudText(w),decimal(w.temperature_c,"°C")].join(" · ");
+  const model=label+" · "+decimal(d.temp,"°C");
   return `<div class="wx-compare">
     <div><b>Observed · ${clock(w.observed)}</b><span>${esc(station)}</span>
-    <span>${esc(from(w))} · ${num(w.speed_kt," kt")}</span></div>
+    <span>${esc(from(w))} · ${decimal(w.speed_kt," kt")}</span></div>
     <div><b>Model · ${clock(frame.time*1000)}</b><span>${esc(model)}</span>
-    <span>${finite(dir)&&speed>0?Math.round(dir)+"° ":""}${num(speed," kt")}</span><span>${finite(mm)?mm+" mm · 1 h":"Rain estimate unavailable"}</span></div>
-    ${!stale && offsets.length?`<small>Observed minus model · ${offsets.join(" · ")}</small>`:""}
+    <span>${finite(dir)&&speed>0?Math.round(dir)+"° ":""}${decimal(speed," kt")}</span><span>${finite(mm)?mm+" mm · 1 h":"Rain estimate unavailable"}</span></div>
+    <small>Current model agreement · ${agreement} · Local check only, not a forecast probability</small>
+    ${comparable && offsets.length?`<small>Observed minus model · ${offsets.join(" · ")}</small>`:""}
     ${stale?'<small class="amber">Older observation · comparison paused</small>':differences.length?`<small class="amber">${differences.join(" · ")}. Station and hourly grid samples can differ.</small>`:""}
     </div>${windAlignment(card.icao,w)}`;
 }

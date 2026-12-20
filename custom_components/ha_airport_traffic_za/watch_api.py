@@ -57,6 +57,7 @@ def readable(hass, user, icao, sensor):
         ),
         vol.Optional("key"): str,
         vol.Optional("kind"): vol.In(("flight", "registration")),
+        vol.Optional("manual"): bool,
         vol.Optional("sighting"): vol.All(str, vol.Length(min=1, max=64)),
         vol.Optional("note"): vol.All(str, vol.Length(max=280)),
         vol.Optional("value"): vol.All(str, vol.Length(max=16)),

@@ -106,10 +106,11 @@ class Favourites:
     def save(self):
         self.store.async_delay_save(lambda: deepcopy(self.users), 1)
 
-    def list(self, user):
+    def list(self, user, *, include_manual=False):
         return [
             {k: item[k] for k in ("kind", "value", "phone")}
             for item in self.users.get(user.id, {}).values()
+            if include_manual or not item.get("manual")
         ]
 
     def command(self, user, msg, archives, devices):
@@ -124,17 +125,29 @@ class Favourites:
                 or len(normal(value)) < 2
             ):
                 raise ValueError("Enter a registration or flight number.")
-            key = kind + ":" + normal(value)
+            manual = msg.get("manual", False)
+            key = ("manual:" if manual else "") + kind + ":" + normal(value)
             if action == "remove_favourite":
                 entries.pop(key, None)
             else:
                 phone = msg.get("phone") or None
+                if manual and (phone or not msg.get("sighting")):
+                    raise ValueError("One-off sightings need a retained flight and no alerts.")
                 if phone and phone not in devices:
                     raise ValueError("Choose your own connected Companion App device.")
-                if key not in entries and len(entries) >= 50:
-                    raise ValueError("Remove a favourite first. The limit is 50.")
+                limit = 100 if manual else 50
+                if (
+                    key not in entries
+                    and sum(i.get("manual", False) == manual for i in entries.values()) >= limit
+                ):
+                    raise ValueError(
+                        "Limit of 100 manual entries reached."
+                        if manual
+                        else "Remove a favourite first. The limit is 50."
+                    )
                 old = entries.get(key, {})
                 saved_item = {
+                    **({"manual": True} if manual else {}),
                     "kind": kind,
                     "value": value,
                     "phone": phone,
@@ -158,7 +171,7 @@ class Favourites:
             else:
                 self.users.pop(user.id, None)
             self.save()
-        result = self.list(user)
+        result = self.list(user, include_manual=True)
         # Never include the private log in the routine per-card badge refresh.
         permitted = {
             code
@@ -166,9 +179,13 @@ class Favourites:
             if self.watches.readable(self.watches.hass, user, code, "airborne")
         }
         for item, saved in zip(result, entries.values(), strict=True):
+            if saved.get("manual"):
+                item["manual"] = True
             item["note"] = saved.get("note", "")
             item["visits"] = [v.copy() for v in saved.get("visits", []) if v["icao"] in permitted]
-        lookup = {(item["kind"], normal(item["value"])): item for item in result}
+        lookup = {
+            (item["kind"], normal(item["value"])): item for item in result if not item.get("manual")
+        }
         now = datetime.now(UTC)
         # Link by aircraft, airport and actual observation, never by callsign alone.
         by_aircraft = {}
@@ -215,7 +232,9 @@ class Favourites:
         return result
 
     def enabled(self):
-        return any(self.users.values())
+        return any(
+            not item.get("manual") for entries in self.users.values() for item in entries.values()
+        )
 
     async def process(self, entry):
         """Run under the existing airport lock. Re-arm after 30 minutes without a sighting."""
@@ -239,7 +258,7 @@ class Favourites:
                 else {}
             )
             for key, item in list(entries.items()):
-                if self.users.get(uid, {}).get(key) is not item:
+                if item.get("manual") or self.users.get(uid, {}).get(key) is not item:
                     continue
                 latest = None
                 for plane in planes:

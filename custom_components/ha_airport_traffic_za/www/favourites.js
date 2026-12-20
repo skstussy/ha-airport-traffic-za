@@ -5,6 +5,7 @@ const flight = p => p?.booking_code || p?.flight_number || (p?.callsign!==p?.id 
 
 export function favourite(card,p) {
   return card.stars?.some(item => {
+    if (item.manual) return false;
     const values=item.kind==="registration" ? [p.registration] : [p.callsign,p.booking_code,p.flight_number];
     return values.some(v=>normal(v)===normal(item.value));
   });
@@ -124,6 +125,8 @@ function logbook(rows) {
   return `<section class="logbook"><b>Spotting logbook</b>
     <small>Configured airports · A visit ends after 30 minutes without a sighting. Up to 100 visits per favourite, stored locally. SAST.</small>
     ${rows.length?`<div class="log-totals"><span><b>${rows.length}</b>Visits</span><span><b>${planes.length}</b>Aircraft</span><span><b>${ports.length}</b>Airports</span></div>
+      <small class="milestone">${planes.length} unique aircraft · ${planes.filter(([,n])=>n>1).length} returning · ${counts(rows.filter(v=>v.aircraft_type),v=>v.aircraft_type).length} types<br>
+        Next milestone · ${[5,10,25,50,100,250,500,1000].find(n=>n>planes.length) || (Math.floor(planes.length/1000)+1)*1000} aircraft</small>
       <small>First · ${stamp(first)}<br>Latest · ${stamp(rows[0].last)}</small>
       <small>Visits by airport · ${totals}</small><small>Most seen · ${top}</small>
       <button type="button" data-export>Export CSV</button>
@@ -157,7 +160,9 @@ export function openFavourites(card,plane,openHistory) {
   dialog.innerHTML=`<div class="alert-top"><strong>★ Favourite aircraft</strong>
     <button class="dismiss" aria-label="Close">×</button></div>
     <div class="library-body">
-      <form><label>Save by<select name="kind"><option value="registration">Registration</option>
+      <form>${plane?`<small class="verify">Check identifiers · Registration ${esc(plane.registration || "unknown")} · Callsign ${esc(plane.callsign || "unknown")}
+        ${plane.registration && /^Z[STU][A-Z]{3}$/.test(normal(plane.callsign)) && normal(plane.registration)!==normal(plane.callsign)?" · Identifiers differ. Verify the registration before logging.":""}</small>`:""}
+      <label>Save by<select name="kind"><option value="registration">Registration</option>
         <option value="flight">Flight number or callsign</option></select></label>
         <input name="value" aria-label="Registration or flight" placeholder="ZS-ABC or SA327" required minlength="2" maxlength="16">
         <textarea name="note" maxlength="280" rows="2" aria-label="Private note" placeholder="Private note · optional"></textarea>
@@ -165,6 +170,11 @@ export function openFavourites(card,plane,openHistory) {
         <label>Notify on sighting<select name="phone"><option value="">Off</option></select></label>
         <small>Alerts use your configured airports, even with the dashboard closed. Quick view only highlights matches. Alerts reset after 30 minutes without a sighting.</small>
         <button type="submit" disabled>Save favourite</button>
+        <div class="manual-spot" hidden>
+          <button type="button" data-once>Spotted once</button>
+          <small>Log this retained visit only. No favourite, future tracking or alerts.</small>
+        </div>
+        <small class="duplicate amber" aria-live="polite"></small>
       </form>
       <small role="status">Loading your favourites…</small>
       <div class="spotter"></div><div class="saved"></div>
@@ -176,12 +186,24 @@ export function openFavourites(card,plane,openHistory) {
   const list=dialog.querySelector(".saved");
   const command={type:"ha_airport_traffic_za/watches",icao:card.preview?.source || card.icao,view:card.icao};
   let items=[],selection,busy=false;
+  const once=form.querySelector(".manual-spot");
+  const duplicate=form.querySelector(".duplicate");
+  function refreshSpot() {
+    const record=plane?.record;
+    const valid=record && !card.preview && input.value && normal(input.value)===normal(kind.value==="registration"?plane.registration:flight(plane));
+    const exists=valid && items.some(i=>i.visits?.some(v=>v.icao===card.icao && (v.track===record.key ||
+      (normal(v.id)===normal(plane.id) && v.first<=record.end && v.last>=record.start))));
+    once.hidden=!valid;
+    once.querySelector("button").disabled=!!exists || busy;
+    duplicate.textContent=exists?"Already in your logbook · Overlapping reports count once.":"";
+  }
   function fill() {
     input.value=kind.value==="registration" ? plane?.registration || "" : flight(plane);
   }
   if (plane) kind.value=plane.registration?"registration":"flight";
   function loadSaved() {
-    const match=items.find(i=>i.kind===kind.value && normal(i.value)===normal(input.value));
+    refreshSpot();
+    const match=items.find(i=>!i.manual && i.kind===kind.value && normal(i.value)===normal(input.value));
     const check=form.elements.sighting;
     if (check) {
       check.disabled=!plane || !input.value || normal(input.value)!==normal(kind.value==="registration"?plane.registration:flight(plane));
@@ -189,6 +211,7 @@ export function openFavourites(card,plane,openHistory) {
     }
     phone.value=match?.phone || "";
     note.value=match?.note || "";
+    if (once && plane?.record) once.querySelector("button").title="Save this visit only for "+input.value;
   }
   kind.onchange=()=>{if(plane) fill();loadSaved();};
   input.oninput=loadSaved;
@@ -208,7 +231,8 @@ export function openFavourites(card,plane,openHistory) {
       const data=await card._hass.callWS({...command,action,...fields});
       if (!dialog.isConnected || !Array.isArray(data.favourites)) throw Error();
       card.watchToken=null;
-      items=card.stars=data.favourites;
+      items=data.favourites;
+      card.stars=items.filter(item=>!item.manual);
       const rows=logRows(items);
       const spotter=dialog.querySelector(".spotter");
       spotter.innerHTML=logbook(rows);
@@ -231,10 +255,10 @@ export function openFavourites(card,plane,openHistory) {
       const download=spotter.querySelector("[data-export]");
       if(download) download.onclick=()=>exportLog(rows);
       phone.innerHTML='<option value="">Off</option>'+data.phones.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
-      if (action==="save_favourite") {input.value="";plane=null;form.querySelector(".save-visit")?.remove();}
+      if (action==="save_favourite") {input.value="";plane=null;form.querySelector(".verify")?.remove();form.querySelector(".save-visit")?.remove();}
       loadSaved();
       input.disabled=note.disabled=kind.disabled=false;
-      status.textContent=action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":fields.sighting?"Favourite saved · Sighting added to logbook":"Favourite saved";
+      status.textContent=fields.manual?(action==="remove_favourite"?"Manual sightings removed":"Sighting logged · No alerts or automatic tracking"):action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":fields.sighting?"Favourite saved · Sighting added to logbook":"Favourite saved";
       list.innerHTML=items.map((item,i)=>{
         const device=data.phones.find(d=>d.id===item.phone);
         const sightings=item.sightings || [];
@@ -242,18 +266,23 @@ export function openFavourites(card,plane,openHistory) {
         const places=counts(visits,v=>v.icao).map(([id,n])=>esc(id)+" × "+n).join(" · ");
         const sighting=s=>`${esc(s.icao)} · ${esc(s.name)} · ${new Date(s.time+7200000).toISOString().slice(0,10)} ${clock(s.time)}`;
         return `<section class="star-item">
-          <b>${esc(item.value)}</b> · ${item.kind==="flight"?"Flight":"Registration"}
+          <b>${esc(item.value)}</b> · ${item.manual?"Manual sightings":item.kind==="flight"?"Flight":"Registration"}
           ${item.note?`<small class="private-note">${esc(item.note)}</small>`:""}
           <small>${item.phone?"Notify · "+esc(device?.name || "Phone unavailable"):"Alerts off"}</small>
-          <small>${sightings.length?"Last seen · "+sighting(sightings[0]):"No retained sightings"}</small>
+          ${item.manual?"":`<small>${sightings.length?"Last seen · "+sighting(sightings[0]):"No retained sightings"}</small>`}
           ${visits.length?`<small class="log-visit">${visits.length} visit${visits.length===1?"":"s"} · ${places}<br>First · ${stamp(visits.at(-1).first)}<br>Latest · ${stamp(visits[0].last)}</small>`:""}
-          <button data-edit="${i}">Edit</button><button data-delete="${i}">${visits.length?"Remove & clear visits":"Remove"}</button>
+          ${item.manual?"":`<button data-edit="${i}">Edit</button>`}<button data-delete="${i}">${visits.length?"Remove & clear visits":"Remove"}</button>
           ${sightings.length?`<details><summary>Recent sightings</summary>${sightings.map((s,j)=>
             s.icao===card.icao?`<button data-sighting="${i}" data-index="${j}">${sighting(s)} ›</button>`:`<small>${sighting(s)}</small>`).join("")}</details>`:""}
         </section>`;
       }).join("") || "<small>No favourites yet.</small>";
     } catch (e) {status.textContent=e?.message || "Favourites unavailable. Please retry.";}
-    finally {busy=false;save.disabled=input.disabled;}
+    finally {busy=false;save.disabled=input.disabled;refreshSpot();}
+  }
+  once.querySelector("button").onclick=()=>{
+    if (!plane?.record || once.hidden || busy) return;
+    request("save_favourite",{manual:true,sighting:plane.record.key,kind:kind.value,value:input.value,
+      ...(note.value.trim()?{note:note.value.trim()}:{}),phone:""});
   }
   form.onsubmit=e=>{
     e.preventDefault();
@@ -266,6 +295,7 @@ export function openFavourites(card,plane,openHistory) {
     if (d.edit!=null) {
       const item=items[d.edit];
       form.querySelector(".save-visit")?.remove();
+      form.querySelector(".verify")?.remove();plane=null;refreshSpot();
       kind.value=item.kind;input.value=item.value;phone.value=item.phone || "";note.value=item.note || "";
       dialog.scrollTop=0;dialog.querySelector(".library-body").scrollTop=0;note.focus();
     } else if (d.delete!=null) {
@@ -273,10 +303,10 @@ export function openFavourites(card,plane,openHistory) {
       if (items[d.delete].visits?.length && !e.target.closest("button").hasAttribute("data-confirm")) {
         const button=e.target.closest("button");
         button.dataset.confirm="true";
-        button.textContent="Confirm removal of favourite and visits";
+        button.textContent=items[d.delete].manual?"Confirm removal of manual sightings":"Confirm removal of favourite and visits";
         return;
       }
-      request("remove_favourite",{kind,value});
+      request("remove_favourite",{kind,value,...(items[d.delete].manual?{manual:true}:{})});
     } else if (d.sighting!=null) {
       const item=items[d.sighting];
       selection={label:item.value,keys:[item.sightings[d.index].key]};
@@ -286,4 +316,19 @@ export function openFavourites(card,plane,openHistory) {
   card.shadowRoot.append(dialog);
   dialog.showModal();
   request("favourites");
+  // Offer the same one-off action on live aircraft only when that exact report
+  // is in this airport's archive. A late response must not retarget the form.
+  if (plane?.id && !plane.record && !card.preview && !plane.uncertain && plane.observed) {
+    const selected=plane;
+    Promise.resolve().then(()=>card._hass.callWS({type:"ha_airport_traffic_za/history",
+      icao:card.icao,source:card.icao,follow:plane.id})).then(({track})=>{
+      if (!dialog.open || plane!==selected || track?.id!==selected.id ||
+          !track.key || !track.points?.some(point=>!point.uncertain &&
+            Math.abs(point.time-Date.parse(selected.observed))<=1 &&
+            point.x===selected.east_km && point.y===selected.north_km)) return;
+      if (selected.registration && normal(track.registration)!==normal(selected.registration)) return;
+      plane={...selected,record:{key:track.key,start:track.points[0].time,end:track.points.at(-1).time}};
+      refreshSpot();
+    }).catch(()=>{ /* The standard favourite action works without history. */ });
+  }
 }

@@ -217,3 +217,52 @@ def test_follow_profile_station_and_weekly_links():
     assert stored.weather_at(h.weather[-1]["time"] + 5400001) is None
     stored.prune(now + timedelta(days=1))
     assert not stored.weather
+
+
+def test_fortnight_and_elapsed_day_comparison():
+    h = FlightHistory(14)
+    for seconds in [-7 * 86400 - 3600, -7 * 86400, -86400, -86400 + 210, -3600, 0]:
+        h.record(
+            [
+                sample(
+                    seconds,
+                    airline="Local",
+                    id="different" if seconds == -86400 + 210 else "adc001",
+                )
+            ],
+            210,
+            NOW + timedelta(seconds=seconds),
+        )
+    data = h.read(day="2026-12-19", now=NOW)
+    assert data["same_day"]["totals"] == [1, 1]  # Ignore yesterday's later report
+    assert data["same_week"]["hours"] == 2
+    assert data["same_week"]["airline"] == [("Local", 2, 2)]
+    assert data["same_week"]["type"] == [("C172", 2, 2)]
+    assert data["week"]["returns"] == [("ZS-ABC", 3)]
+    assert data["trend"][-1]["elapsed_coverage"] == round(420 / 504, 1)
+    assert data["trend"][-1]["partial"]
+    assert h.read(day="2026-12-05", now=NOW)["same_day"] is None
+
+
+def test_restart_gap_and_local_profile():
+    h = FlightHistory(1)
+    h.record(
+        [
+            sample(),
+            *[sample(id=str(i), registration=f"ZS-{i}", aircraft_type="A320") for i in range(20)],
+        ],
+        210,
+        NOW,
+    )
+    resumed = FlightHistory(1)
+    resumed.restore(h.snapshot(), NOW)
+    resumed.record([sample(30)], 210, NOW + timedelta(seconds=30))
+    track = resumed.read(follow="adc001", now=NOW + timedelta(seconds=30))["track"]
+    assert track["points"][-1]["break_reason"] == "restart"
+    track["outcome"] = "Possible landing"
+    data = resumed.read(day="2026-12-19", now=NOW + timedelta(seconds=30))
+    assert data["activity"]["possible"] == 1
+    assert data["activity"]["arrivals"] == 0
+    assert data["activity"]["groups"]["totals"]["Possible landings"] == [track["key"]]
+    profile = resumed.profile("zsabc")
+    assert profile["sample"] == 21 and profile["type_count"] == 1

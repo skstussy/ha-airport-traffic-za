@@ -83,6 +83,25 @@ function trend(value, unit) {
   return `<span class="trend" title="Change since previous report" aria-label="${change} since previous report">${value > 0 ? "↑" : value < 0 ? "↓" : "→"} ${Math.abs(value)} ${unit}</span>`;
 }
 
+// Local side profiles illustrate the airframe class. Never imply a specific livery.
+function illustration(kind,type,name) {
+  if (!name || kind==="Aircraft" || kind==="Military aircraft") return jet(0,42,type);
+  const heli=kind==="Helicopter",prop=["Light aircraft","Turboprop","Twin turboprop"].includes(kind);
+  const wide=kind==="Wide-body";
+  const path=heli?"M10 17L55 21Q81 15 92 25Q104 37 86 39H67L50 27L12 21L5 28L9 9Z":
+    prop?"M7 10L15 12L22 25L54 23L65 14H77L84 23L101 25V35L75 37L13 30Z":
+    `M4 5H13L28 20H83Q92 20 98 26Q115 30 102 35H35L12 29Z`;
+  const cabin=heli?"M75 22L86 23L93 31H76Z":prop?"M67 16H76L81 24H65Z":"M87 23L94 26H86Z";
+  return `<svg viewBox="0 0 112 50" role="img" aria-label="${esc(name)} · ${kind} illustration" width="96">
+    <path fill="currentColor" d="${path}"/>
+    <path d="${cabin}" fill="var(--surface,#0a1423)"/>
+    ${heli?'<path stroke="currentColor" stroke-width="2" d="M72 22V9M31 9H110M62 44H96L100 41M70 37V44M86 37V44"/><circle cx="10" cy="18" r="9" fill="none" stroke="currentColor"/>':
+    prop?'<path stroke="currentColor" stroke-width="2" d="M104 16V44M48 14H85M53 14L65 32"/>' :
+    `<path d="M33 26H82${wide?"M33 30H82":""}" stroke="var(--surface,#0a1423)" stroke-width="2" stroke-dasharray="2 3"/>
+     <path d="M66 30L37 43H27L48 30Z" fill="var(--sky)"/><rect x="53" y="35" width="17" height="8" rx="3" fill="currentColor"/>`}
+  </svg>`;
+}
+
 function profile(p, home, places) {
   const code = p.operator;
   const country = Object.hasOwn(countries, code) && countries[code];
@@ -112,7 +131,7 @@ function profile(p, home, places) {
   if (p.trend?.altitude != null) metrics.push(["Altitude change", trend(p.trend.altitude, "ft")]);
   if (p.trend?.speed != null) metrics.push(["Speed change", trend(p.trend.speed, "kt")]);
   return `<div class="extra">
-    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${jet(0,42,p.aircraft_type)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
+    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${illustration(kind,p.aircraft_type,name)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
       <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
       ${hardware?`<small class="spec">${esc(hardware)}</small>`:""}
       ${nation?`<small>Registry · ${esc(nation)}</small>`:""}
@@ -144,6 +163,9 @@ export function profileVisits(card) {
     label.className="profile-visits";
     const stamp=t=>new Date(t+7200000).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"})+" "+clock(t);
     label.textContent=`Retained visits · ${result.visits} · First ${stamp(result.first)} · Last ${stamp(result.last)} SAST`;
+    if (result.visits===1) label.textContent+=" · First visit in retained history";
+    if (result.sample>=20 && result.type_count===1 && result.model)
+      label.textContent+=` · Locally rare · Only ${result.model} among ${result.sample} typed aircraft`;
     target.after(label);
   };
   if (card.profileQuery?.key===key) return display(card.profileQuery.result);
