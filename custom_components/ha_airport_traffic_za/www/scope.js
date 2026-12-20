@@ -143,7 +143,7 @@ export function basemap(data, scale, options, [east, north], home) {
     <rect width="600" height="500" fill="url(#lattice)"/><rect width="600" height="500" fill="url(#vignette)"/></g>
     ${strips ? runwayLayer(strips, project, scale, extensions, ends,options.activeEnd) : ""}
     ${home ? `<g class="home" transform="translate(${point(hx,hy)})"><title>Home</title><path d="M-11 0L0-10 11 0H8V9H2V2H-2V9H-8V0Z" fill="#61f2d2" stroke="#071421" stroke-width="2"/></g>` : ""}
-    ${strips && scale >= 12 ? "" : `<g transform="translate(${point(x, y)})" fill="#c5d8ff">
+    ${strips && scale >= 12 ? "" : `<g class="airport-pin" transform="translate(${point(x, y)})" fill="#c5d8ff">
       <circle r="6" fill="#0d233c" stroke="#a7bcff" stroke-width="2"/>
       <path d="M0-3 3 0 0 3 -3 0Z"/>
       <text y="27" stroke="#0b1b30" paint-order="stroke" stroke-width="4" text-anchor="middle" font-size="13" font-weight="750">${esc(data.iata)}</text>

@@ -24,6 +24,17 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.32.0
+
+Open **Runways → Replay airport → Runway clips** to watch takeoffs, landings or a filtered sequence. Search by runway, flight, aircraft or airline. Choose **Watch matches** to skip quiet periods and **Loop** for continuous playback.
+
+- The runway camera follows the roll and returns to the previous radar range. The side view shows aircraft profiles, rotation, flare, lights, gear and shadows.
+- Runway estimates explain the evidence behind a match. Ambiguous clips keep a schematic view.
+- **Illustrate lost final** in Follow can show an unconfirmed landing while waiting for contact. This is optional and uses no extra radar requests.
+- Resetting zoom preserves Follow and replay. Longer recordings now show hours, minutes and seconds.
+
+[Read the replay guide](docs/guide.md#new-controls-in-0320). Motion is illustrative. Recorded tracks, statistics and exports stay unchanged. Native Home Assistant themes and Midnight remain available.
+
 ## What’s new in 0.31.0
 
 **Replay airport** animates consecutive observations for multiple aircraft. Where a runway and movement can be matched, see an illustrated roll and a magnified side view of the landing or takeoff. Open **Runway clips** to replay a single movement. Turn off **Illustrate** to step through the original snapshots.

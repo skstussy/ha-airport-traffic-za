@@ -1,5 +1,6 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
-import { openClips } from "./airport-motion.js";
+import { openClips, directorAction } from "./director.js";
+import { animateContinuation } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets, runwayActivity } from "./scope.js";
 import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
@@ -283,6 +284,8 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action==="runway-clips") return openClips(this);
+        if (["loop","camera","movement","step-movement","all-scans"].includes(action))
+          return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
           this.boost=this.boost?.left?null:{session:this.session,left:3,note:"Early scans complete"};
           this.render();
@@ -344,6 +347,7 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action==="inspect-record" && this.session?.airport) {
+          this.replay.queue=null;
           this.replay.plane=el.dataset.plane;
           this.replay.playing=false;
         }
@@ -415,7 +419,10 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action === "clear-search") this.query = "";
-        else if (action === "reset") resetView(this);
+        else if (action === "reset") {
+          if (this.session) setZoom(this,1);
+          else resetView(this);
+        }
         else if (action === "fullscreen") {
           fullscreen(this);
           return;
@@ -425,7 +432,7 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) { rememberFlight(this); resetView(this); }
           else startFollow(this, el.dataset.plane);
-        } else if (["auto-replay","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
+        } else if (["auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
@@ -457,6 +464,7 @@ class AirportTrafficZA extends HTMLElement {
         }
         if (this.session?.archived && el.classList.contains("target")) {
           if (this.session.airport) {
+            this.replay.queue=null;
             this.replay.plane=el.dataset.id;
             this.replay.playing=false;
             this.render();
@@ -1286,6 +1294,7 @@ class AirportTrafficZA extends HTMLElement {
     drawField(this,fieldFrame,scale,cloudTransition(this,fieldFrame));
     refreshModel(this);
     animateReplay(this, scale);
+    if (this.lost) animateContinuation(this,scale);
     if (wide && this.reveal && panel) {
       const target=root.querySelector(this.reveal);
       if (target) {

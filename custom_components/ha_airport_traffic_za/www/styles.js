@@ -978,13 +978,43 @@ main.expanded{display:block}
 .spot-periods,.rare-settings{margin-block:10px}
 .rare-settings select{max-width:100%}
 
-.clips-body{padding:15px;display:grid;gap:12px;font-size:14px}
+.alerts.runway-clips{width:min(540px,94vw)}
+.clips-body{padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font-size:14px}
+.clip-search{display:grid;grid-template-columns:minmax(0,2fr) minmax(88px,1fr);gap:10px}
+.clip-search label,.clips-body label{min-width:0}
+.clip-search input{display:block;width:100%;box-sizing:border-box;padding:9px;border:1px solid var(--line);background:var(--raised);color:var(--ink);border-radius:8px;margin-top:5px}
+.director-actions,.clip-filters{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.director-actions button,.clip-filters button{padding:6px 9px;border:1px solid var(--line);font-size:12px;border-radius:8px;background:var(--raised);color:var(--ink)}
+.clip-filters button{flex:auto;padding-block:9px}
+.director-actions button[aria-pressed=true],.clip-filters button[aria-pressed=true],.clip-filters .watch:enabled{background:var(--active);color:var(--mint);border-color:var(--mint)}
+.clip-filters button:disabled{opacity:.55}
+.director{margin-block:6px}
+.director small,.runway-reason,.clips-body small{display:block;color:var(--sub);margin-top:5px;overflow-wrap:anywhere}
+.movement-rail{position:relative;height:24px;margin:0 6px 4px;background:linear-gradient(transparent 47%,var(--line) 47% 53%,transparent 53%)}
+.movement-rail button{position:absolute;transform:translateX(-50%);padding:0;width:9px;height:12px;border:none;border-radius:2px;background:transparent;top:0}
+.movement-rail button.inbound{top:12px}
+.movement-rail button:after{display:block;content:"";margin:auto;width:3px;height:9px;border-radius:2px;background:var(--amber)}
+.movement-rail button.inbound:after{background:var(--mint)}
+.movement-rail button:is(:hover,:focus-visible,[aria-current=true]){outline:1px solid var(--ink);z-index:1}
+.world.runway-camera :is(.airport-pin,.rings,.towns,.tag,.runway-ends,.leaders,.home){visibility:hidden}
+.world.runway-camera .basemap path,.world.runway-camera .runway path{vector-effect:non-scaling-stroke}
+.world.runway-camera .runway path:nth-last-child(2){stroke-width:12px}
+.world.runway-camera .runway path:last-child{stroke-width:10px}
+.world.runway-camera .airframe{transform-origin:0 0}
+.runway-inset{position:absolute;top:78px;left:50%;transform:translateX(-50%);display:grid;pointer-events:none;width:min(90%,345px)}
+.runway-inset .roll-strip{grid-area:1/1;margin:0;box-shadow:0 3px 10px #0002}
+.runway-inset .runway-reason,:host(:is([map-only],[panels-hidden])) .runway-inset{display:none}
+@media(max-height:610px){.runway-inset{display:none}}
+@media(max-height:620px){.scope-info.compact-follow.airport-replay .timeline{position:static}}
+.continuation{font-size:12px;color:var(--amber)}
+.compact-follow:has(.continuation){max-height:80%;overflow:auto}
+.compact-follow.airport-replay .timeline{position:sticky;top:0;z-index:2;background:var(--surface);padding:4px}
 .clips-body select{display:block;max-width:100%;width:100%;margin-top:6px}
 .clips-body .roll-strip svg{max-height:125px}
 .roll-strip{background:var(--raised,#102639);border:1px solid var(--line);border-radius:8px;margin:5px 0;padding:5px;color:var(--amber)}
-.roll-strip svg{display:block;max-height:62px;width:100%}
-.roll-plane{transform:translate(24px,30px)}
-.roll-shadow{transform:translate(24px,37px)}
+.roll-strip svg{display:block;max-height:84px;width:100%}
+.roll-plane{transform:translate(32px,43px)}
+.roll-shadow{transform:translate(32px,51px)}
 .ops-visual{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,1fr);align-items:center;gap:10px}
 .ops-visual svg{max-height:325px}
 .ops-dist{display:grid;gap:6px}

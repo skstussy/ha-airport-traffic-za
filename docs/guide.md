@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.31.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.32.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,29 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.32.0
+
+### Watch a sequence of runway movements
+
+1. Open **Runways → Replay airport**. Choose **Play** for the complete recording or open **Runway clips** to skip straight to movements.
+2. Choose **Takeoffs**, **Landings** or **All**. Search by callsign, registration, aircraft type or airline. Enter a runway such as **01** or type **unknown** for movements with no match.
+3. Use **Previous**, **Next** and **Play again** to preview side views. **Show recorded scan** opens the actual report. **Watch matches** starts at the first match and skips the time between movements. Turn on **Loop** to keep watching.
+4. In the replay panel, amber ticks mark departures and mint ticks mark landings, including estimates. Select a tick to cue a movement and press **Play**. Use the arrows beside **Runway clips** to reach movements that share a marker. **All scans** returns to the timeline. **Go live** ends replay.
+
+**Camera** follows illustrated runway movements automatically, then returns to your previous range. Switch it off for a fixed view. Manual zoom overrides the camera for the current scan. The zoom multiplier resets the range without ending replay or Follow. On a phone, try fullscreen in portrait. Reduced motion keeps playback on the recorded snapshots and disables the moving camera.
+
+### Read the evidence
+
+**Matched** means a runway hint was stored with the report. It is still an estimate. For missing hints, the card checks runway alignment and descent or climb, using earlier positions, changes in altitude, recent aligned traffic and archived wind when available. **Tentative** and **Strong estimate** describe this supporting evidence. Wind alone cannot select a runway. Ambiguous matches remain **Unresolved**. Clips without a usable runway path show a schematic side view only.
+
+The side view illustrates a typical roll, rotation, flare and gear movement. The aircraft profile depends on the reported type. Speeds, runway use, exact touchdown and lift-off positions in the animation are illustrative. Times and instrument values come from recorded reports. Illustrations never add reports to history, statistics or GPX.
+
+### Continue a lost final in Follow
+
+Enable **Illustrate lost final** while following a flight. It starts off and shares the contact-loss action with **Auto replay**. Choosing one turns the other off. If contact is lost during a reliable, descending final close to a matched runway, an amber illustration shows a possible landing. The last observed position stays on the map. A countdown appears while the estimated touchdown time is ahead. A passed estimate does not confirm arrival.
+
+Follow keeps listening for the same aircraft during its normal contact window. A new valid report replaces the illustration. Use the flight summary and replay controls to review the recorded track. This feature makes no additional radar requests. It is for hobby viewing only.
 
 ## New controls in 0.31.0
 
@@ -334,7 +357,7 @@ The expanded panel shows the recognised airline, its home-country flag and logo,
 | --- | --- |
 | **Airborne**, **On ground**, **Overhead** | Filter the map and the traffic list. Counts refer to the configured circles, independent of zoom. |
 | **Calc. ETA** | Open the live arrivals list. The displayed time belongs to the next qualifying approach. Once a calculated ETA passes, **Awaiting update** replaces the expired time until another observation arrives. The selected flight can have a different ETA. |
-| **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. The mouse wheel zooms around the pointer. Drag the map to pan. Tap the multiplier to reset zoom and position and end Follow. |
+| **−**, **1×**, **+** | Adjust the local zoom from 1× to 8×. The mouse wheel zooms around the pointer. Drag the map to pan. Tap the multiplier to reset zoom while keeping Follow or replay open. |
 | **Follow** | Keep a live aircraft centred, adjust the zoom automatically and chart its reported altitude and speed. [Recover a lost track](#smart-aircraft-follow). |
 | Layers | Toggle runway overlays, HA home, last seen rows, altitude labels, track lines and predictions. Changes last for the current view unless you opt to remember weather layers. Use the card editor to save defaults. |
 | Fullscreen | Enlarge the radar. The selected aircraft’s model, available route, position age and basic flight data stay on screen. Tap the same button to exit. Some embedded browsers can only expand within the dashboard. |

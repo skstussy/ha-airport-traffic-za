@@ -175,6 +175,8 @@ def open_dashboard(browser, width, *, requests=None):
         if name in {
             "airport-traffic-za.js",
             "airport-motion.js",
+            "director.js",
+            "runway-evidence.js",
             "airports.js",
             "library.js",
             "favourites.js",
@@ -3635,6 +3637,174 @@ def test_illustrated_airport_replay(browser, width):
     page.evaluate("card.replay.index=0;card.render()")
     page.locator("[data-action=play-follow]").click()
     assert not page.locator(".illustrated-track,.roll-strip").count()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [340, 1280])
+def test_runway_director_camera_and_filters(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """async ([h,path])=>{
+          window.card=document.querySelector("airport-traffic-za");
+          const {showHistory,tickReplay}=await import(path+"/follow.js");
+          window.advance=()=>tickReplay(card,card.replay.next);
+          card.setConfig({entity:"sensor.cpt_airborne",theme:"midnight"});card.hass=h;
+          const start=Date.now()-5000000;
+          const a={id:"a",key:"a",name:"ETH844",registration:"ET-AUP",airline:"Ethiopian",
+             type:"B789",x:-1.8,y:7,event:"departure",runway_hint:"01",track:345,alt:3000,speed:190};
+          const b={...a,id:"b",key:"b",name:"SFR305",type:"B738",airline:"FlySafair",
+              registration:"ZS-SJJ",x:1.4,y:-5,event:null,approach:true,outcome:"Probable landing"};
+          const c={...a,id:"c",key:"c",name:"LIGHT",type:"C172",runway_hint:null,track:null,airline:null};
+          const frame=(i,planes)=>({time:start+i*1000,planes:planes.map(p=>({...p,time:start+i*1000}))});
+          showHistory(card,{id:"airport",name:"FACT",airport:true,day:"2026-12-16",
+            points:[frame(0,[]),frame(210,[a]),frame(420,[b]),frame(4500,[c])]});
+          window.initial=JSON.stringify(card.replay.points);
+          card.rate=.25;
+        }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    assert "1h 15m" in loc(".replay-duration").inner_text()
+    loc("[data-action=play-follow]").click()
+    assert loc(".runway-camera").evaluate("el=>el.getAnimations().length>0")
+    assert loc(".roll-plane").get_attribute("data-family") == "Wide-body"
+    assert loc(".roll-gear").evaluate("el=>el.getAnimations().length===1")
+    loc("[data-action=camera]").click()
+    assert not loc(".runway-camera").count()
+    loc("[data-action=camera]").click()
+    loc("[data-action=play-follow]").click()
+    page.get_by_label("Zoom in").click()
+    page.get_by_label("Reset zoom").click()
+    assert page.evaluate("card.zoom===1 && card.replay.index===0")
+    loc(".movement-rail .inbound").click()
+    assert "SFR305" in loc(".director").inner_text()
+    page.get_by_label("Previous movement").click()
+    assert "ETH844" in loc(".director").inner_text()
+    page.get_by_label("Next movement").click()
+    loc("[data-action=runway-clips]").click()
+    loc(".clips-body [data-kind=Takeoffs]").click()
+    assert loc(".clips-body option").count() == 2
+    assert loc(".clip-stage .roll-plane").get_attribute("data-family") == "Light aircraft"
+    loc(".clips-body .next").click()
+    assert "ETH844" in loc(".clip-stage").inner_text()
+    page.get_by_label("Aircraft or airline").fill("nobody")
+    assert loc(".clips-body .watch").is_disabled()
+    page.get_by_label("Aircraft or airline").fill("ethiop")
+    assert loc(".clips-body option").count() == 1
+    loc(".clip-search input").last.fill("01")
+    assert "ETH844" in loc(".clip-stage").inner_text()
+    assert loc(".clips-body").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    loc(".clips-body [data-kind=Landings]").click()
+    page.get_by_label("Aircraft or airline").fill("ZS-SJJ")
+    assert loc(".clip-stage .roll-plane").get_attribute("data-family") == "Airliner"
+    loc(".clips-body .loop").click()
+    loc(".clips-body .watch").click()
+    loc(".queue-controls").wait_for()
+    assert page.evaluate("card.replay.queue.length===1 && card.replay.index===2")
+    page.evaluate("advance()")
+    assert page.evaluate("card.replay.playing && card.replay.index===2")
+    loc("[data-action=loop]").click()
+    page.evaluate("advance()")
+    assert page.evaluate("card.replay.finished && !card.replay.playing")
+    loc("[data-action=all-scans]").click()
+    assert page.evaluate("JSON.stringify(card.replay.points)===initial")
+    loc("[data-action=loop]").click()
+    loc("[data-action=play-follow]").click()
+    page.evaluate("advance()")
+    assert page.evaluate("card.replay.index===3 && card.replay.playing")
+    page.evaluate("advance()")
+    assert page.evaluate("card.replay.index===0 && card.replay.playing")
+    loc("[data-action=play-follow]").click()
+    loc("[data-action=loop]").click()
+    page.emulate_media(reduced_motion="reduce")
+    loc("[data-action=play-follow]").click()
+    assert not loc(".runway-camera,.illustrated-track,.roll-strip").count()
+    assert not errors
+    page.close()
+
+
+def test_estimated_runway_evidence(browser):
+    page, errors = open_dashboard(browser, 1100)
+    result = page.evaluate(
+        """async ([h,path])=>{
+      const {matchRunway,strip}=await import(path+"/runway-evidence.js");
+      const card={icao:"FACT",data:h.states["sensor.cpt_airborne"].attributes};
+      const axis=strip(card,"01");
+      const p={...axis.at(-1.2),approach:true,time:400000,vertical:-720,alt:900,track:345};
+      const prev={...axis.at(-2.4),time:190000,alt:1800};
+      const wind={wind:330,speed_kt:10,time:100000};
+      return [
+        matchRunway(card,p,prev,wind),
+        matchRunway(card,p,null,null),
+        matchRunway(card,{...p,gap:true},prev,wind),
+        matchRunway(card,{...p,vertical:500},prev,wind),
+        matchRunway(card,{...p,track:112},prev,wind),
+        matchRunway(card,{...p,uncertain:true},prev,wind),
+        matchRunway(card,p,null,null,[{end:"01",key:"prior",time:100000}]),
+        matchRunway(card,{...p,maneuver:"Go-around"},prev,wind),
+        matchRunway(card,p,null,{...wind,time:500000})
+      ];
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    assert [r["end"] for r in result] == [
+        "01",
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown",
+        "01",
+        "unknown",
+        "unknown",
+    ]
+    assert "prior position" in result[0]["reason"] and "headwind" in result[0]["reason"]
+    assert "recent aligned" in result[6]["reason"]
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("aligned", [True, False])
+def test_optional_lost_final_reconnect(browser, aligned):
+    page, errors = open_dashboard(browser, 1240)
+    page.evaluate(
+        """([h,aligned])=>{
+          window.card=document.querySelector("airport-traffic-za");
+          card.setConfig({entity:"sensor.cpt_airborne"});
+          const a=h.states["sensor.cpt_airborne"].attributes, p=a.aircraft[0];
+          window.report=(visible,alt)=>{
+            const time=new Date(Date.now()-2000).toISOString();
+            const attrs={...a,updated:time,aircraft:visible?[{...p,observed:time,altitude_ft:alt,
+               approach:"final",track:aligned?345:240,speed_kt:135,runway_hint:"01",east_km:1.4,north_km:-5,
+               flight_phase:"Final approach",distance_km:5.2}]:[]};
+            card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],attributes:attrs}}};
+          };
+          report(true,1600);
+        }""",
+        [snapshot(), aligned],
+    )
+    page.locator("[data-action=follow]").click()
+    page.get_by_label("Reset zoom").click()
+    assert page.evaluate("!!card.follow")
+    assert (
+        page.locator(".tracker [data-action=continue-landing]").get_attribute("aria-pressed")
+        == "false"
+    )
+    page.locator(".tracker [data-action=continue-landing]").click()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(true,800)")
+    page.clock.fast_forward(210000)
+    page.evaluate("report(false)")
+    assert page.evaluate("card.lost && card.session.points.length===2")
+    assert bool(page.locator(".continuation").count()) == aligned
+    assert bool(page.locator(".landing-preview").count()) == aligned
+    assert "unconfirmed" in page.locator(".flight-summary").inner_text()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(true,600)")
+    assert page.evaluate("!card.lost && !!card.follow && card.session.points.length===3")
+    assert not page.locator(".landing-preview,.continuation").count()
+    assert "Contact restored" in page.locator(".tracker").inner_text()
     assert not errors
     page.close()
 
