@@ -1162,13 +1162,13 @@ export function updateEstimate(card) {
       const sx=300+(last.x-card.view[0])*scale,sy=250-(last.y-card.view[1])*scale;
       if (Math.hypot(sx-x,sy-y)<64) {
         const fade=marker.cloneNode(true);
+        fade.setAttribute("class","prior-estimate");
         host.insertBefore(fade,marker);
         const anim=fade.animate([{transform:`translate(${sx}px,${sy}px)`,opacity:.7},
           {transform:`translate(${x}px,${y}px)`,opacity:0}],{duration:520,fill:"both"});
         anim.onfinish=()=>fade.remove();
       }
     }
-    marker.animate([{opacity:.05},{opacity:1}],{duration:480});
   }
   remember();
   const position=t=>{
@@ -1177,8 +1177,11 @@ export function updateEstimate(card) {
     return `translate(${x+Math.sin(angle)*d}px,${y-Math.cos(angle)*d}px)`;
   };
   if (reduced) marker.style.transform=position(age);
-  else marker.animate(Array.from({length:31},(_,i)=>({transform:position(end*i/30)})),
-    {duration:end*1000,delay:-age*1000,fill:"both"});
+  else {
+    marker.animate(Array.from({length:31},(_,i)=>({transform:position(end*i/30)})),
+      {duration:end*1000,delay:-age*1000,fill:"both"});
+    marker.animate([{opacity:.05},{opacity:1}],{duration:480});
+  }
 }
 
 function gauges(card,p) {
