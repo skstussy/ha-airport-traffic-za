@@ -1,5 +1,5 @@
 import { ageLabel, airframe, registry, compass, countries, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
-import { aircraftIcon, approachLabel, phase, readingWarning } from "./tracking.js";
+import { aircraftIcon, approachLabel, phase, readingWarning, identityCheck } from "./tracking.js";
 
 const esc = (value) =>
   String(value ?? "—").replace(
@@ -107,10 +107,11 @@ function profile(p, home, places) {
   const country = Object.hasOwn(countries, code) && countries[code];
   const carrier = country ? `<img class="carrier" alt="" src="${routeIcon(code + ".png")}">
     <img class="nation" alt="${country}" title="Operator country · ${country}" src="${routeIcon("flag-" + country + ".svg")}">` : "";
-  const kind = aircraftIcon(p.aircraft_type)[0];
+  const idCheck=identityCheck(p);
+  const kind = aircraftIcon(idCheck.type)[0];
   const name = modelName(p.aircraft_type);
   const nation=registry(p.registration);
-  const hardware=airframe(p.aircraft_type,kind);
+  const hardware=airframe(idCheck.type,kind);
   const normal=v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
   const registered=p.registration && normal(displayName(p))===normal(p.registration);
   const conflict=p.registration && /^Z[STU][A-Z]{3}$/.test(normal(p.callsign)) && !registered;
@@ -131,8 +132,9 @@ function profile(p, home, places) {
   if (p.trend?.altitude != null) metrics.push(["Altitude change", trend(p.trend.altitude, "ft")]);
   if (p.trend?.speed != null) metrics.push(["Speed change", trend(p.trend.speed, "kt")]);
   return `<div class="extra">
-    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${illustration(kind,p.aircraft_type,name)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
+    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${illustration(kind,idCheck.type,name)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
       <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
+      <small class="${idCheck.warning?"amber":"identity-note"}">ID confidence · ${idCheck.confidence}${idCheck.warning?" · "+esc(idCheck.warning):""}</small>
       ${hardware?`<small class="spec">${esc(hardware)}</small>`:""}
       ${nation?`<small>Registry · ${esc(nation)}</small>`:""}
       <small class="identity-note">${anonymous?"Unidentified ground contact · Radar ID only. This may be a surface vehicle.":name && p.registration?"Type and registration reported":name?"Type identified · Partial identity":"Limited identification"}</small>
@@ -182,7 +184,7 @@ export function details(p, open, home, places) {
   const metric = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`;
   return `<section class="details">
    <button data-action="detail" aria-expanded="${open}" aria-label="Flight details for ${esc(displayName(p))}">
-    <span class="mark">${jet(p.track, 25, p.aircraft_type)}</span>
+    <span class="mark">${jet(p.track, 25, identityCheck(p).type)}</span>
     <span class="identity"><strong>${esc(displayName(p))}</strong><small>${esc(p.aircraft_type)} · ${route}</small></span>
     ${metric("Altitude", p.ground ? "Ground" : num(p.altitude_ft, " ft"))}
     ${metric("Speed", num(p.speed_kt, " kt"))}
@@ -199,7 +201,8 @@ export function scopeInfo(p) {
   const status = p.historical ? "Last seen" : p.uncertain ? "Uncertain" : p.ground ? "Ground" :
     [num(p.altitude_ft, " ft"), num(p.speed_kt, " kt"), trackKnown(p.track) ? compass(p.track) : "Track unknown"].join(" · ");
   return `<div class="scope-info"><b>${esc(displayName(p))}</b> ${esc(name + route)}
-    <small>${status} · ${positionAge(p)}</small></div>`;
+    <small>${status} · ${positionAge(p)}</small>
+    ${readingWarning(p)?`<small class="amber">⚠ ${esc(readingWarning(p))}</small>`:""}</div>`;
 }
 
 export function lastPosition(p, selectable = true) {
@@ -207,7 +210,7 @@ export function lastPosition(p, selectable = true) {
   const tag = selectable ? "button" : "div";
   const number = p.flight_number || p.booking_code;
   return `<${tag} class="history" ${selectable ? `data-id="${esc(p.id)}"` : ""}>
-    ${jet(p.track, 22, p.aircraft_type)}
+    ${jet(p.track, 22, identityCheck(p).type)}
     <span><b>${esc(displayName(p))}${number && number !== p.callsign ? " · " + esc(number) : ""}</b>
     <small>${p.outcome ? esc(p.outcome)+(["Possible landing","Probable landing"].includes(p.outcome)?" · Unconfirmed":"") : inbound ? approachLabel[p.approach] + " · Landing unconfirmed" : "Last known position"}</small></span>
     <span>Last seen<small>${clock(p.observed)} SAST</small></span>
@@ -219,7 +222,7 @@ export function trafficRow(p, current) {
   const climb = Number(p.vertical_fpm) || 0;
   const status = p.ground ? "Ground" : num(p.altitude_ft, " ft");
   return `<button class="row traffic ${p === current ? "chosen" : ""}" data-id="${esc(p.id)}" aria-pressed="${p === current}">
-    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track, 21, p.aircraft_type)}</span>
+    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track, 21, identityCheck(p).type)}</span>
     <div><b>${p.starred?'<span class="amber">★ </span>':""}${esc(displayName(p))}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small>${warning ? `<small class="amber quality">⚠ ${esc(warning)}</small>` : ""}</div>
     <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
     <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(phase(p))}</small></div>

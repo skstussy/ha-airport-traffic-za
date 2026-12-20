@@ -3,7 +3,7 @@ import runways from "./runways.js";
 import geography from "./map.js";
 import { displayName, trackKnown } from "./aircraft.js";
 import { esc, neutral, num } from "./ui.js";
-import { aircraftIcon } from "./tracking.js";
+import { aircraftIcon, identityCheck } from "./tracking.js";
 
 function contrast(hex) {
   const [red, green, blue] = hex.slice(1).match(/../g).map((v) => parseInt(v, 16));
@@ -291,7 +291,8 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
   const markers = visible
     .map(({ p, xy: [x, y], origin }) => {
       const active = p.id === selected;
-      const [kind, , plane] = aircraftIcon(p.aircraft_type);
+      const identity=identityCheck(p);
+      const [kind, , plane] = aircraftIcon(identity.type);
       const color = p.historical ? colours.history : active ? colours.selected : p.colour;
       if (vectors) tails.push(vector(p, origin, scale, color, active ? options.projection : 60,
         active && options.projection !== undefined));
@@ -340,8 +341,9 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
         }
       }
       return `<g class="target ${p.historical ? "historical" : ""} ${active ? "locked" : ""}" tabindex="0" data-id="${esc(p.id)}" role="button" aria-pressed="${active}" aria-label="${p.historical ? "Last seen " : ""}${name}" transform="translate(${point(x, y)})">
-       <title>${p.historical ? "Last seen · " : ""}${name} · ${kind} · ${esc(p.aircraft_type)} · ${esc(p.registration)}${oriented ? "" : " · Track unknown"}</title>
+       <title>${p.historical ? "Last seen · " : ""}${name} · ${kind} · ${esc(p.aircraft_type)} · ${esc(p.registration)} · ID confidence ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}${oriented ? "" : " · Track unknown"}</title>
        <circle r="21" fill="transparent"/>
+       ${identity.warning?'<text x="11" y="-13" font-size="15" fill="#ffd286" stroke="#061625" stroke-width="3" paint-order="stroke">⚠</text>':""}
        ${p.starred?'<text class="star-marker" x="-18" y="-13" fill="#ffcb79" stroke="#071626" stroke-width="3" paint-order="stroke" font-size="16">★</text>':""}
        ${p.historical ? '<circle r="22" stroke="#bfd0de" stroke-width="2" stroke-dasharray="5 4" fill="#081421" fill-opacity=".7"/>' : active ? `<circle r="21" stroke="${color}" stroke-width="1.3" fill="#4dffdb" fill-opacity=".12"/><circle r="25" stroke="${color}" fill="none" stroke-opacity=".5" stroke-dasharray="8 31.27" stroke-width="2"/>` : ""}
        <path class="jet${oriented ? "" : " unknown-track"}" d="${oriented ? plane : neutral}" fill-rule="${oriented ? "nonzero" : "evenodd"}" transform="${oriented ? "rotate(" + p.track + ")" : ""} scale(${active ? 1.14 : 1})" fill="${color}" stroke="#03101d" stroke-width=".9"/>

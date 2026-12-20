@@ -93,7 +93,11 @@ export function navigation(card) {
   });
   card.addEventListener("fullscreenchange", () => redrawFullscreen(card));
   root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && card.hasAttribute("wide-map")) fullscreen(card);
+    if (e.key!=="Escape" || e.defaultPrevented || root.querySelector("dialog[open]")) return;
+    if (card.deckOpen || card.layers) {
+      card.deckOpen=card.layers=false;
+      card.render();
+    } else if (card.hasAttribute("wide-map")) fullscreen(card);
   });
   // Chromium needs a rendered element for its non-passive wheel hit region.
   // A ShadowRoot listener alone can miss native scroll wheel input.

@@ -24,6 +24,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.33.0
+
+Open **Runways → Replay airport → Runway clips** and choose **Highlights** to watch up to ten well-supported movements from the recording.
+
+- Switch between **Track**, **Fixed** and **Overview**. Overview includes a miniature radar. The runway shows threshold and touchdown markings, and the aircraft casts a changing shadow.
+- Pause a runway illustration, drag the movement slider through rotation or flare, then resume at the same point. The speed button cycles through 1×, 2×, 0.25× and 0.5×.
+- Filter by confidence or choose **On-map only**. Save a favourite filter in this browser and see which flight comes next.
+- Follow frames aligned final approaches automatically with Auto zoom. If coverage ends, you can preview an estimated landing and replay the recorded flight.
+- Conflicting aircraft details now trigger a warning and a generic symbol across the radar and replay.
+
+[See the 0.33.0 guide](docs/guide.md#new-controls-in-0330). All new features use existing local data. Native Home Assistant themes and Midnight remain available.
+
 ## What’s new in 0.32.0
 
 Open **Runways → Replay airport → Runway clips** to watch takeoffs, landings or a filtered sequence. Search by runway, flight, aircraft or airline. Choose **Watch matches** to skip quiet periods and **Loop** for continuous playback.

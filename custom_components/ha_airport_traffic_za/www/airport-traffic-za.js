@@ -1,5 +1,5 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
-import { openClips, directorAction } from "./director.js";
+import { openClips, directorAction, seekClip } from "./director.js";
 import { animateContinuation } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets, runwayActivity } from "./scope.js";
@@ -109,7 +109,7 @@ class AirportTrafficZA extends HTMLElement {
     // Keep the native range input attached while the pointer is down. A drag
     // back to its starting value need not generate a change event.
     this.shadowRoot.addEventListener("pointerdown", ({target}) => {
-      if (target.matches("[data-timeline],[data-opacity]")) this.scrubbing = true;
+      if (target.matches("[data-timeline],[data-opacity],[data-clip-position]")) this.scrubbing = true;
     });
     for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
       this.shadowRoot.addEventListener(event, () => {
@@ -122,6 +122,12 @@ class AirportTrafficZA extends HTMLElement {
     }
     bindDividers(this);
     this.shadowRoot.addEventListener("change", ({ target }) => {
+      if (target.matches("[data-clip-position]")) {
+        this.scrubbing=false;
+        seekClip(this,target);
+        this.render();
+        return;
+      }
       if (target.matches("[data-appearance]")) {
         const field=target.dataset.appearance;
         applyAppearance(this,field,target.value);
@@ -206,6 +212,7 @@ class AirportTrafficZA extends HTMLElement {
         `[data-layer="${target.dataset.layer}"]`)?.focus({preventScroll:true});
     });
     this.shadowRoot.addEventListener("input", (e) => {
+      if (e.target.matches("[data-clip-position]")) return seekClip(this,e.target);
       if (e.target.matches("input[data-appearance]")) {
         const k=e.target.dataset.appearance,v=e.target.valueAsNumber;
         this.style.setProperty(k==="width"?"--radar-split":"--"+k+"-height",k==="width"?v/(100-v)+"fr":v+"vh");
@@ -284,7 +291,7 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action==="runway-clips") return openClips(this);
-        if (["loop","camera","movement","step-movement","all-scans"].includes(action))
+        if (["loop","camera","camera-mode","movement","step-movement","all-scans"].includes(action))
           return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
           this.boost=this.boost?.left?null:{session:this.session,left:3,note:"Early scans complete"};
@@ -347,6 +354,7 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action==="inspect-record" && this.session?.airport) {
+          delete this.replay.hold;
           this.replay.queue=null;
           this.replay.plane=el.dataset.plane;
           this.replay.playing=false;
@@ -464,6 +472,7 @@ class AirportTrafficZA extends HTMLElement {
         }
         if (this.session?.archived && el.classList.contains("target")) {
           if (this.session.airport) {
+            delete this.replay.hold;
             this.replay.queue=null;
             this.replay.plane=el.dataset.id;
             this.replay.playing=false;
@@ -534,6 +543,7 @@ class AirportTrafficZA extends HTMLElement {
     stopWind(this);
     this.rainView = null;
     clearTimeout(this.playTimer);
+    cancelAnimationFrame(this.clipFrame);
     this.labelObserver.disconnect();
     this.visibility.disconnect();
     clearInterval(this.timer);
@@ -1099,7 +1109,7 @@ class AirportTrafficZA extends HTMLElement {
        </div>` : ""}
        <div class="zoom">
          <button aria-label="Zoom out" data-zoom=".5" ${this.zoom === 1 ? "disabled" : ""}>${icon("minus")}</button>
-         <button aria-label="Reset zoom" data-action="reset" title="Reset zoom">${this.zoom}×</button>
+         <button aria-label="Reset zoom" data-action="reset" title="Reset zoom">${+this.zoom.toFixed(1)}×</button>
          <button aria-label="Zoom in" data-zoom="2" ${this.zoom === 8 ? "disabled" : ""}>${icon("plus")}</button>
        </div>
        ${frame ? "" :
@@ -1191,7 +1201,7 @@ class AirportTrafficZA extends HTMLElement {
           ${frame ? "" : starButton(this,current)}
           ${!this.preview && !frame && current && !current.historical && air(current) ? `<button class="watch" data-watch="${esc("traffic|" + current.id + "|" + current.callsign)}">${icon("bell", 16)} Watch ${esc(displayName(current))}</button>` : ""}
         </div>
-        ${followPanel(this, selected, home)}
+        ${wide && this.session?.airport ? "" : followPanel(this, selected, home)}
         <aside>
           <nav aria-label="Flight boards">${["traffic", "arrivals", "departures"].map((t) => `<button data-tab="${t}" aria-pressed="${t === this.tab}">${t}${t === this.tab && tabCount != null && (this.online || !live) ? `<span>${tabCount}</span>` : ""}</button>`).join("")}</nav>
           ${
@@ -1294,7 +1304,7 @@ class AirportTrafficZA extends HTMLElement {
     drawField(this,fieldFrame,scale,cloudTransition(this,fieldFrame));
     refreshModel(this);
     animateReplay(this, scale);
-    if (this.lost) animateContinuation(this,scale);
+    if (this.lost || this.follow) animateContinuation(this,scale);
     if (wide && this.reveal && panel) {
       const target=root.querySelector(this.reveal);
       if (target) {
@@ -1317,7 +1327,7 @@ class AirportTrafficZA extends HTMLElement {
     if (searching || focus?.isConnected) return;
     if (focus?.matches(".name select")) {
       root.querySelector(".name select")?.focus({preventScroll:true});
-    } else if (focus?.matches("[data-timeline]")) {
+    } else if (focus?.matches("[data-timeline],[data-clip-position]")) {
       root.querySelector(".timeline input")?.focus({preventScroll:true});
     } else if (focus?.matches(".search input")) {
       const input = root.querySelector(".search input");

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.32.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.33.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,30 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.33.0
+
+### Watch highlights or build a playlist
+
+Open **Runways → Replay airport → Runway clips**. Choose a flight, airline, type, registration or runway. **On-map only** keeps movements with a usable runway path. The confidence button cycles through the evidence levels described below. The counts show how many clips have an on-map path and how many use the side view alone.
+
+**Watch matches** plays the filtered list in time order. **Highlights** takes up to ten on-map movements with a matched runway hint or strong estimate, spread across the selection. If none qualify, the button is disabled. **Save filters** remembers one combination for this Home Assistant user and airport in this browser. **Clear filters** deletes that preference. **Loop** repeats the current sequence.
+
+### Control the camera and timing
+
+Use the button beside **Camera** to change the angle. **Track** follows the illustrated aircraft, **Fixed** holds the runway in view, and **Overview** shows a wider area and a small north-up radar. The gold marker shows the illustration. Other dots represent recorded positions. Switch **Camera** off to keep the normal radar range. Manual zoom takes precedence for the current scan.
+
+Pause to inspect a movement. Within a playlist, drag **Movement progress** to a phase or use the arrow keys on the slider. Seeking pauses playback. Press **Play** to continue. The speed button cycles through 1×, 2×, 0.25× and 0.5×. The next flight appears below the controls. **All scans** returns to the recording. **Go live** returns to current traffic.
+
+The phase and percentage describe the animation. The time, altitude and speed readings belong to recorded reports. The camera is a rendered map view. Runway use, rotation, touchdown, shadows and gear motion are illustrative. They do not confirm an arrival or change the logbook, analytics or GPX exports.
+
+### Follow an arrival
+
+Keep **Auto zoom** and the runway layer enabled. On a supported, descending final, Follow frames the last observed aircraft position and the runway together. Manual zoom takes control back. If contact is lost, **Illustrate lost final** can show a possible landing. It is optional and mutually exclusive with automatic track replay. A gap, conflicting reading, manoeuvre or poor alignment can prevent the illustration. A fresh report restores tracking. The flight summary offers **Replay track** when at least two reports are available.
+
+### Read identity warnings
+
+Identity confidence describes the available information. The card compares reported aircraft type with ground speed and vertical rate and checks registration-like callsigns. An inconsistency shows a low-confidence warning and a generic marker while retaining the reported data. These checks cannot establish the true aircraft model. The history list checks the latest report, and replay checks each report individually.
 
 ## New controls in 0.32.0
 

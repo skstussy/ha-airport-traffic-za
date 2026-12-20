@@ -3,6 +3,7 @@ import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
 import { openFavourites } from "./favourites.js";
 import { operationsBoard } from "./weather.js";
+import { identityCheck } from "./tracking.js";
 import { showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
@@ -128,7 +129,9 @@ export function openLibrary(card, action, filter=null) {
           star.textContent="☆";
           if (!star.parentNode) row.append(star);
         } else row.children[1]?.remove();
+        const identity=identityCheck(t);
         const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,t.type,t.registration].filter(Boolean).join(" · "))}</small>
+          <small class="${identity.warning?"amber":""}">ID confidence · ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
           <span><small>${sastDate(t.start)}${sastDate(t.start)!==sastDate(t.end)?" → "+sastDate(t.end):""}</small>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
           <small>${t.expired?"Expired":t.count > 1 ? "Replay · " + t.count + " reports" : "View · 1 report"}</small></span>`;

@@ -42,17 +42,33 @@ export const approachLabel = {
 
 // Advisory only. A callsign can legitimately differ from a registration.
 export function readingWarning(p) {
+  const speed=p.speed_kt??p.speed;
+  const climb=p.vertical_fpm??p.vertical;
   const reg = String(p.registration || "").toUpperCase().replace(/-/g,"");
-  const call = String(p.callsign || "").toUpperCase().trim();
-  const type = String(p.aircraft_type || "").toUpperCase();
-  if (p.speed_kt < 0 || p.speed_kt > 800 || (p.ground && p.speed_kt > 180))
+  const call = String(p.callsign || p.name || "").toUpperCase().trim();
+  const type = String(p.aircraft_type || p.type || "").trim().toUpperCase();
+  if (speed < 0 || speed > 800 || (p.ground && speed > 180))
     return "Check reported speed";
-  if ((/^(PA18|C150|C152|C172|P28A|R22|R44)$/.test(type) && p.speed_kt > 230) ||
-      (aircraftIcon(type)[0] === "Helicopter" && p.speed_kt > 255))
+  // Conservative plausibility flags for ground speed, not flight limits.
+  const family=aircraftIcon(type)[0];
+  if ((/^(R22|R44|R66)$/.test(type) && speed>185) ||
+      (/^(PA18|C150|C152|C172|P28A)$/.test(type) && speed>230) ||
+      (family==="Helicopter" && speed>255) ||
+      (family==="Light aircraft" && speed>370) ||
+      (family.toLowerCase().includes("turboprop") && speed>480))
     return "Check aircraft type and speed";
+  if (!p.ground && /^(R22|R44|C150|C152|C172)$/.test(type) && Math.abs(climb)>4500)
+    return "Check aircraft type and vertical rate";
   if (/^Z[STU][A-Z]{3}$/.test(call) && reg && call !== reg)
     return "Callsign differs from registration · Verify both identifiers";
   return "";
+}
+
+export function identityCheck(p) {
+  const warning=readingWarning(p)||p.warning;
+  const type=p.aircraft_type||p.type;
+  const confidence=warning?"Low":!type?"Unknown":p.registration && modelName(type)?"Reported type and registration":"Partial";
+  return {warning,confidence,type:warning?null:type};
 }
 
 export function phase(p) {

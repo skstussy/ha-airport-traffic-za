@@ -1628,8 +1628,10 @@ def test_tracking(browser, width):
     attrs = state["states"]["sensor.cpt_airborne"]["attributes"]
     planes = attrs["aircraft"]
     planes[0].update(approach="final", booking_code="SA327", airline="South African Airways")
-    planes[1]["aircraft_type"] = "R44"
-    planes[3]["aircraft_type"] = "C172"
+    # Keep the silhouette search fixture plausible. Conflicting reports
+    # intentionally share the generic marker, tested separately below.
+    planes[1].update(aircraft_type="R44", speed_kt=95)
+    planes[3].update(aircraft_type="C172", speed_kt=115)
     page.evaluate(
         """hass => {
         window.card=document.querySelector('airport-traffic-za');
@@ -3623,7 +3625,10 @@ def test_illustrated_airport_replay(browser, width):
     assert not page.locator('.target[data-id="d"]').evaluate("p=>p.getAnimations().length")
     assert page.evaluate("JSON.stringify(card.replay.points)===recording")
     page.locator("[data-action=play-follow]").click()
-    assert not page.locator(".illustrated-track").count()
+    assert page.locator(".illustrated-track").count() == 2
+    assert page.locator(".roll-plane").first.evaluate(
+        "p=>p.getAnimations()[0].playState==='paused'"
+    )
     page.locator("[data-action=runway-clips]").click()
     assert page.locator(".clips-body option").count() == 3
     page.locator(".clips-body select").select_option(index=2)
@@ -3724,6 +3729,121 @@ def test_runway_director_camera_and_filters(browser, width):
     page.close()
 
 
+@pytest.mark.parametrize("width", [340, 1280])
+def test_cinematic_controls(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """async ([h,path])=>{
+          window.card=document.querySelector("airport-traffic-za");
+          const {showHistory,tickReplay}=await import(path+"/follow.js");
+          window.advance=()=>tickReplay(card,card.replay.next);
+          h.user={id:"test"};
+          card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<400?"ha":"midnight"});
+          card.hass=h;
+          const a={id:"a",key:"a",name:"TEST01",type:"B789",x:-1.8,y:7,event:"departure",
+            runway_hint:"01",track:345,alt:3000,speed:190};
+          const b={...a,id:"b",key:"b",name:"TEST02",type:"B738",x:1.4,y:-5,event:null,
+            approach:true,outcome:"Probable landing"};
+          const c={...a,id:"c",key:"c",name:"OTHER",type:"R44",speed:336,runway_hint:null};
+          const frame=(i,p)=>({time:Date.now()+i,planes:[{...p,time:Date.now()+i}]});
+          showHistory(card,{id:"airport",name:"FACT",airport:true,day:"2026-12-16",
+            points:[frame(-420000,a),frame(-210000,b),frame(0,c)]});
+          window.original=JSON.stringify(card.replay.points);
+          card.setAttribute("wide-map","");card.render();
+        }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc("[data-action=runway-clips]").click()
+    assert loc(".clips-body select").get_attribute("size") == "3"
+    loc(".clips-body .map-only").click()
+    assert loc(".clips-body option").count() == 2
+    loc(".confidence").click()
+    assert loc(".clips-body option").count() == 2
+    loc(".remember").click()
+    page.keyboard.press("Escape")
+    loc(".runway-clips").wait_for(state="detached")
+    assert page.evaluate('card.hasAttribute("wide-map")')
+    loc("[data-action=runway-clips]").click()
+    assert loc(".clips-body option").count() == 2
+    loc(".clips-body .reset").click()
+    assert loc(".clips-body option").count() == 3
+    loc(".highlights").click()
+    loc(".queue-controls").wait_for()
+    assert "Up next · TEST02" in loc(".director").inner_text()
+    assert page.evaluate("card.replay.queue.length===2")
+    page.evaluate("card.replay.next=Date.now()+card.replay.duration*.53;card.render()")
+    loc(".queue-controls [data-action=play-follow]").click()
+    assert loc(".runway-camera .air-shadow").count() == 1
+    assert page.evaluate("card.replay.progress>.45 && card.replay.progress<.8")
+    assert page.evaluate(
+        "card.replay.animations.length>=5 && card.replay.animations.every(a=>a.playState==='paused')"
+    )
+    slider = loc("[data-clip-position]")
+    slider.fill("550")
+    assert "Rotation" in loc(".clip-phase").inner_text()
+    assert loc(".roll-plane").evaluate(
+        "el=>Math.abs(el.getAnimations()[0].effect.getComputedTiming().progress-.55)<.001"
+    )
+    loc(".queue-controls [data-action=rate]").click()
+    loc(".queue-controls [data-action=rate]").click()
+    assert page.evaluate("card.rate===.25 && card.replay.progress===.55")
+    loc("[data-action=camera-mode]").click()
+    assert page.evaluate("card.replay.cameraMode==='Fixed'")
+    assert loc(".runway-paint").count()
+    loc("[data-action=camera-mode]").click()
+    assert loc(".radar-inset .inset-plane").evaluate(
+        "p=>p.getAnimations().length===1 && p.getCTM().e>0"
+    )
+    assert loc(".scope-info").evaluate("el=>el.scrollWidth<=el.clientWidth+2")
+    loc(".queue-controls [data-action=play-follow]").click()
+    assert page.evaluate("card.replay.next-Date.now()<12000 && card.replay.next>Date.now()")
+    page.evaluate("advance()")
+    slider.fill("480")
+    assert "Touchdown" in loc(".clip-phase").inner_text()
+    loc("[data-action=all-scans]").click()
+    assert not loc(".radar-inset").count()
+    assert page.evaluate("JSON.stringify(card.replay.points)===original")
+    loc("[data-action=next]").click()
+    assert "TEST02 · Selected aircraft absent" in loc(".airport-replay").inner_text()
+    loc(".replay-planes button").click()
+    assert "Check aircraft type and speed" in loc(".airport-replay").inner_text()
+    assert not errors
+    page.close()
+
+
+def test_identity_conflict_in_follow(browser):
+    page, errors = open_dashboard(browser, 1250)
+    data = snapshot()
+    data["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"][0].update(
+        aircraft_type="R44", speed_kt=221
+    )
+    page.evaluate(
+        """h=>{
+          window.card=document.querySelector("airport-traffic-za");
+          card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+        }""",
+        data,
+    )
+    assert "Check aircraft type and speed" in page.locator(".quality").inner_text()
+    assert "ID confidence Low" in page.locator('.target[data-id="ZS-SZF"] title').text_content()
+    assert page.locator('.target[data-id="ZS-SZF"] .jet').evaluate(
+        """async (el,path)=>{
+          const {aircraftIcon,identityCheck}=await import(path+"/tracking.js");
+          return el.getAttribute("d")===aircraftIcon(null)[2] &&
+            identityCheck({type:"C172",speed:260}).confidence==="Low" &&
+            identityCheck({type:"C172",vertical:4800}).confidence==="Low" &&
+            identityCheck({type:"R44",speed:95}).type==="R44";
+        }""",
+        CARD_PATH,
+    )
+    page.locator("[data-action=follow]").click()
+    page.get_by_label("Fullscreen radar").click()
+    assert "Check aircraft type and speed" in page.locator(".compact-follow").inner_text()
+    assert not errors
+    page.close()
+
+
 def test_estimated_runway_evidence(browser):
     page, errors = open_dashboard(browser, 1100)
     result = page.evaluate(
@@ -3785,7 +3905,10 @@ def test_optional_lost_final_reconnect(browser, aligned):
         [snapshot(), aligned],
     )
     page.locator("[data-action=follow]").click()
+    assert bool(page.locator(".runway-paint").count()) == aligned
+    assert ("Runway camera" in page.locator(".tracker").inner_text()) == aligned
     page.get_by_label("Reset zoom").click()
+    assert not page.locator(".runway-paint").count()
     assert page.evaluate("!!card.follow")
     assert (
         page.locator(".tracker [data-action=continue-landing]").get_attribute("aria-pressed")
