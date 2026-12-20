@@ -365,8 +365,8 @@ nav span{display:inline-block;font-size:11px;line-height:18px;min-width:19px;pad
 }
 @container(max-width:400px){.outlook-button{padding:10px 7px;font-size:12px;gap:5px}.outlook-button small{font-size:10px}}
 .risk-strip{display:flex;flex-wrap:wrap;gap:6px;scrollbar-width:thin;scrollbar-color:#407789 #0b1b2a}
-.risk-strip button{flex:1 1 100px;max-width:100%;padding:6px 9px;background:#152635;border:1px solid #395467;border-left:3px solid currentColor;border-radius:7px;font-size:11px;color:var(--amber)}
-.risk-strip b{display:block;color:#f2f7fb}
+.risk-strip button{display:block;text-align:left;flex:1 1 100px;max-width:100%;padding:6px 9px;background:#152635;border:1px solid #395467;border-left:3px solid currentColor;border-radius:7px;font-size:11px;color:var(--amber)}
+.risk-strip b{display:block;white-space:nowrap;color:#f2f7fb}
 .risk-strip .storm{color:#ff9c84}
 .risk-strip .wet{color:var(--sky)}
 .risk-strip .better{color:var(--mint)}

@@ -244,11 +244,11 @@ export function forecastPanel(card) {
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
       </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}
+      <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
+      <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>
       <button class="trend-toggle" data-action="toggle-trends" aria-expanded="${!hideTrends}">${hideTrends?"Show":"Hide"} trends ${icon("chevron",13)}</button>
       ${hideTrends?"":trends(cells,frames)}
-      ${changePanel(card,frames,cells)}
-      <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
-      <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>`:
+      ${changePanel(card,frames,cells)}`:
       `<small role="status">${card.model?.frames?"Forecast unavailable · retries automatically":"Loading forecast…"}</small>`}
     </div></section>`;
 }
