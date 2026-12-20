@@ -5,6 +5,7 @@ import { favourite, starButton } from "./favourites.js";
 import { phase, refreshStatus, readingWarning } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
 import { routeWeather, followModel, airportProgress, localWind } from "./forecast.js";
+import runways from "./runways.js";
 import { followWeather } from "./weather.js";
 
 const limit = 120;
@@ -51,7 +52,7 @@ function restore(card) {
 }
 
 export function startFollow(card, id) {
-  card.endedFlight=null;
+  card.endedFlight=card.finished=null;
   const p = card.planes.find(p => p.id === id);
   if (!p || !Number.isFinite(Date.parse(p.observed))) return;
   card.query = "";
@@ -178,7 +179,8 @@ export function pathOverview(card,scale) {
     const dy=i===0?-21:30;
     const dot=`<circle role="button" tabindex="0" pointer-events="all" data-action="fix-pick" data-index="${i}" aria-label="${esc(sampleLabel(p))}" aria-pressed="${i===card.replay.index}" cx="${x}" cy="${y}" r="${i===card.replay.index?7:name?5:4}" stroke="#071322" fill="${p.uncertain?"#ffc67d":"#8acaff"}"><title>${sampleLabel(p)}</title></circle>`;
     const label=name?`<text x="${x}" y="${y+dy}" fill="#fff" stroke="#071322" stroke-width="3" paint-order="stroke" text-anchor="middle" font-size="11">${name} · ${clock(p.time)}</text>`:"";
-    return {cmd:(start?"M":"L")+x+" "+y,mark:dot+label};
+    const halo=i===card.replay.index?`<ellipse class="point-halo" cx="${x}" cy="${y}" rx="12" ry="12" stroke="#ffca76" fill="none" stroke-width="2.5"/>`:"";
+    return {cmd:(start?"M":"L")+x+" "+y,mark:halo+dot+label};
   });
   return `<g class="flight-path" pointer-events="none"><path d="${path.map(p=>p.cmd).join("")}" stroke="#a9d6ff" stroke-dasharray="4 4" stroke-width="2.4" fill="none"/>${path.map(p=>p.mark).join("")}</g>`;
 }
@@ -419,9 +421,12 @@ export function animateReplay(card, scale) {
   if (!r?.playing || !card.isConnected) return;
   const duration = Math.max(1,r.next-Date.now());
   card.playTimer = setTimeout(() => tickReplay(card,Date.now()),duration);
-  if (card.session.airport || !card.smooth || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (card.session.airport || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const a = r.points[r.index], b = r.points[r.index+1];
   if (!b || b.gap || a.uncertain || b.uncertain) return;
+  const cursor=card.shadowRoot.querySelector(".profile-cursor");
+  if (cursor) cursor.animate([{transform:"translateX(0)"},{transform:"translateX("+cursor.dataset.advance+"%)"}],{duration,fill:"forwards"});
+  if (!card.smooth) return;
   const x = (b.x-a.x)*scale, y = (a.y-b.y)*scale;
   const marker = card.shadowRoot.querySelector(".map .target");
   const ox=300+(a.x-card.view[0])*scale, oy=250-(a.y-card.view[1])*scale;
@@ -589,6 +594,10 @@ export function tickFollow(card) {
     }
   }
   if (card.replay) return;
+  for (const label of card.shadowRoot.querySelectorAll("[data-touchdown]")) {
+    const t=Number(label.dataset.touchdown);
+    label.textContent=t>Date.now()?"in "+elapsedTime(Date.now(),t):"awaiting another report";
+  }
   for (const eta of card.shadowRoot.querySelectorAll("[data-eta-until]")) {
     if (Date.now()>=Number(eta.dataset.etaUntil)) eta.remove();
   }
@@ -674,11 +683,11 @@ export function trackGPX(points,[lat0,lon0]) {
   return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Airport Traffic ZA" xmlns="http://www.topografix.com/GPX/1/1"><trk>${segments.map(s=>`<trkseg>${s.join("")}</trkseg>`).join("")}</trk></gpx>`;
 }
 
-export function downloadTrack(card) {
-  const xml=trackGPX(card.replay?.points || card.session.points,card.data.centre);
+export function downloadTrack(card,session=card.session) {
+  const xml=trackGPX(card.replay?.points || session.points,session.centre || card.data.centre);
   if (!xml) return;
   const link=document.createElement("a");
-  link.download=`${card.icao}-${String(card.session.name || "flight").replace(/[^a-z0-9_-]/gi,"_")}.gpx`;
+  link.download=`${card.icao}-${String(session.name || "flight").replace(/[^a-z0-9_-]/gi,"_")}.gpx`;
   link.href=URL.createObjectURL(new Blob([xml],{type:"application/gpx+xml"}));
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
@@ -693,8 +702,11 @@ function trackTools(card) {
 export function rememberFlight(card) {
   const s=card.session;
   if (!s?.archived && s?.points?.length && s.points.at(-1).time<=Date.now()+10000) {
+    card.finished={icao:card.icao,id:s.id,name:s.name,registration:s.registration,points:s.points.slice(),centre:card.data.centre};
     card.endedFlight=`<div class="ended-flight"><button data-action="dismiss-summary" aria-label="Dismiss flight summary">×</button>
-      <b>Follow ended · ${esc(s.name)}</b>${summary(card,s.points,true)}</div>`;
+      <b>Follow ended · ${esc(s.name)}</b>${summary(card,s.points,true)}
+      ${s.points.length>1?'<button data-action="ended-replay">Replay flight</button>':""}
+      ${s.points.some(validFix)?'<button data-action="ended-export">Export GPX</button>':""}</div>`;
   }
 }
 
@@ -721,10 +733,14 @@ function summary(card,points,ended=false) {
   const stamp=p=>new Date(p.time+7200000).toISOString().slice(0,10)+" "+clock(p.time,true);
   return `<div class="flight-summary"><b>Flight summary · ${label}</b>
     <small>${stamp(first)}${first.time===last.time?"":" → "+stamp(last)} SAST</small>
+    ${gapDistance(points)}
     ${stats.legs?`<small>Recorded distance ${stats.km.toFixed(1)} km · Peak ${peakReading(points,"alt"," ft")}</small>`:""}
     ${maneuver?`<small>${esc(maneuver.maneuver)}</small>`:""}
     ${outcome?`<small>${esc(outcome)}</small>`:""}
     <small>${points.every(p=>p.ground)?"Ground reports only":legs?`Climb ${num(up," ft")} · Descent ${num(down," ft")}`:"Insufficient altitude samples"} · ${points.length} report${points.length===1?"":"s"}</small>
+    <details class="summary-detail" ${card.summaryOpen?"open":""}><summary>Flight breakdown</summary>
+      <small>Peak speed ${peakReading(points,"speed"," kt")} · ${valid.length} reliable reports</small>
+      ${observation(points)}</details>
     ${!ended && !card.replay && points.length>1?'<button class="instrument-toggle" data-action="summary-replay">Replay track</button>':""}</div>`;
 }
 
@@ -732,6 +748,21 @@ const validFix = p => !p.uncertain;
 function peakReading(points,k,unit) {
   const values=points.filter(validFix).map(p=>p[k]).filter(Number.isFinite);
   return values.length ? num(Math.max(...values),unit) : "—";
+}
+
+function gapDistance(points) {
+  let previous,km=0,missing=false,bridges=0;
+  for (const p of points) {
+    if (p.uncertain) { missing=true;continue; }
+    if (previous && (missing || p.gap)) {
+      km+=Math.hypot(p.x-previous.x,p.y-previous.y);
+      bridges++;
+    }
+    previous=p;
+    missing=false;
+  }
+  if (!bridges && points.every(validFix)) return "";
+  return `<small class="amber">Partial track · Distance, climb and descent exclude gaps and uncertain legs.${bridges?" Straight-line gap estimate "+km.toFixed(1)+" km (excluded).":""}</small>`;
 }
 
 function distanceStats(points) {
@@ -840,6 +871,68 @@ function changeMarker(points,i,key) {
   return "";
 }
 
+function threshold(card,p) {
+  if (!p.runway_hint || !p.approach || p.uncertain || p.ground || (!card.replay && card.lost) ||
+      !trackKnown(p.track) || !(p.speed>=35 && p.speed<=380)) return "";
+  const row=runways[card.icao]?.find(r=>r[0]===p.runway_hint || r[3]===p.runway_hint);
+  if (!row) return "";
+  const i=row[0]===p.runway_hint?1:4;
+  const [lat,lon]=card.data.centre;
+  const dx=(row[i]-lon)*111.195*Math.cos((row[i+1]+lat)*Math.PI/360)-p.x;
+  const dy=(row[i+1]-lat)*111.195-p.y;
+  const km=Math.hypot(dx,dy),r=p.track*Math.PI/180;
+  const closing=(dx*Math.sin(r)+dy*Math.cos(r))/km;
+  if (!(km>.1 && km<=16.2 && closing>.9)) return "";
+  const t=p.time+km*3600000/(p.speed*1.852*closing);
+  const remaining=card.replay?elapsedTime(p.time,t)+" from report":t>Date.now()?"in "+elapsedTime(Date.now(),t):"awaiting another report";
+  return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} threshold · ${km.toFixed(1)} km at report<br>Est. touchdown <b data-touchdown="${t}">${remaining}</b> · At current speed</small>`;
+}
+
+function section(card,id,label,body) {
+  if (!body) return "";
+  const open=!card.folded?.has(id);
+  return `<button class="instrument-toggle" data-action="fold" data-section="${id}" aria-expanded="${open}">${open?"▾":"▸"} ${label}</button>${open?body:""}`;
+}
+
+// Shared time scale with independent units. Leave breaks in every trace.
+function profileChart(points,index) {
+  const span=points.at(-1).time-points[0].time;
+  if (!(span>0)) return "";
+  const x=i=>7+186*(points[i].time-points[0].time)/span;
+  const fields=[["alt","Altitude"," ft","#84c8ff"],["speed","Speed"," kt","#60e4be"],["vertical","Vertical"," ft/min","#ffc36c"]];
+  const fix=points[index];
+  let legend="",lines="";
+  for (const [key,name,unit,colour] of fields) {
+    const valid=p=>!p.uncertain && Number.isFinite(p[key]);
+    const values=points.filter(valid).map(p=>p[key]);
+    if (!values.length) continue;
+    const lo=Math.min(...values),hi=Math.max(...values);
+    let path="";
+    points.forEach((p,i)=>{
+      if (!valid(p)) return;
+      const y=hi===lo?31:55-48*(p[key]-lo)/(hi-lo);
+      path+=(i && !p.gap && valid(points[i-1])?"L":"M")+x(i)+","+y;
+      lines+=`<circle cx="${x(i)}" cy="${y}" r="${index===i?2.7:1.3}" fill="${colour}" />`;
+    });
+    lines+=`<path d="${path}" fill="none" stroke="${colour}" stroke-width="1.4"/>`;
+    legend+=`<span><i style="background:${colour}"></i>${name} ${valid(fix)?num(fix[key],unit):"—"}</span>`;
+  }
+  if (!legend) return "";
+  const phases=points.map((p,i)=>{
+    if (p.uncertain) return "Unknown";
+    if (p.ground) return "Ground";
+    if (p.approach) return p.phase==="Final approach"?"Final approach":"Approach";
+    const prev=points[i-1];
+    const rate=p.vertical ?? (prev && !prev.uncertain && !p.gap && !prev.ground && [p.alt,prev.alt].every(Number.isFinite)?(p.alt-prev.alt)*60000/(p.time-prev.time):null);
+    return rate==null?"Unknown":rate>125?"Climb":rate< -125?"Descent":p.alt>=10000?"Cruise":"Level";
+  });
+  const advance=index+1<points.length?(x(index+1)-x(index))/2:0;
+  return `<div class="flight-profile"><div>${legend}</div>
+    <svg viewBox="0 0 200 62" data-profile-chart role="slider" tabindex="0" aria-label="Combined flight profile" aria-valuemin="1" aria-valuemax="${points.length}" aria-valuenow="${index+1}" aria-valuetext="${esc(sampleLabel(fix))}">
+      ${lines}<line class="profile-cursor" data-advance="${advance}" x1="${x(index)}" x2="${x(index)}" y1="0" y2="62" stroke="white" stroke-dasharray="2 2"/></svg>
+    <small>Independent scales · Estimated phases</small><div class="phase-list">${phases.map((name,i)=>i && name===phases[i-1] && !points[i].gap?"":`<button data-action="fix-pick" data-index="${i}" aria-pressed="${i<=index && !phases.slice(i+1,index+1).some((n,j)=>n!==name || points[i+1+j].gap)}">${clock(points[i].time)} ${name}</button>`).join("")}</div></div>`;
+}
+
 function graphs(card) {
   const points = card.replay?.points || card.session.points;
   const index = card.replay?.index ?? points.length-1;
@@ -849,7 +942,7 @@ function graphs(card) {
   const onlySpeed=points.every(p=>p.ground);
   const events=["alt","speed"].map(key=>changeMarker(points,index,key)).filter(Boolean);
   const marked=points.some((_,i)=>changeMarker(points,i,"alt") || changeMarker(points,i,"speed"));
-  return `<div class="series-grid">${onlySpeed?"":chart(points,index,"alt","Altitude"," ft")}${points.some(p=>Number.isFinite(p.speed))?chart(points,index,"speed","Ground speed"," kt"):""}</div>
+  return `${onlySpeed?"":section(card,"profile","Flight profile",profileChart(points,index))}<div class="series-grid">${onlySpeed?"":chart(points,index,"alt","Altitude"," ft")}${points.some(p=>Number.isFinite(p.speed))?chart(points,index,"speed","Ground speed"," kt"):""}</div>
     ${points.length>1?"<small>Tap a graph or use arrow keys to replay a report</small>":""}
     ${points.some((p,i)=>i && (p.gap || p.uncertain))?"<small>Shading marks gaps or uncertain readings.</small>":""}
     ${marked?`<small class="amber">◆ ${events.join(" · ") || "Climb / descent on altitude · Turn on speed"}</small>`:""}`;
@@ -874,7 +967,7 @@ export function seekChart(card, event, chart) {
   replayAction(card, "scrub", next);
   card.render();
   if (event.type === "keydown")
-    card.shadowRoot.querySelector(`.${card.matches(":fullscreen,[wide-map]")?"compact-follow":"tracker"} [data-chart="${chart.dataset.chart}"]`)?.focus({preventScroll:true});
+    card.shadowRoot.querySelector(`.${card.matches(":fullscreen,[wide-map]")?"compact-follow":"tracker"} ${chart.hasAttribute("data-profile-chart")?"[data-profile-chart]":`[data-chart="${chart.dataset.chart}"]`}`)?.focus({preventScroll:true});
 }
 
 function projectionLabel(card, points) {
@@ -991,8 +1084,8 @@ export function compactFollow(card, p) {
     ${r ? "" : `<small data-countdown>${signal(card)[2].replace("Next in","Radar in")}</small>${projectionLabel(card,points)}`}
     ${timeline(card,true)}${saveRecorded(card)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
-    ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${airportProgress(card,fix)}
-      ${trackTools(card)}${observation(points)}${autoReplay(card)}${summary(card,points)}${graphs(card)}${weatherInstruments(card,fix,points)}${progress(points)}</div>` : ""}
+    ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${airportProgress(card,fix)}${threshold(card,fix)}
+      ${trackTools(card)}${observation(points)}${autoReplay(card)}${summary(card,points)}${section(card,"charts","Charts",graphs(card))}${weatherInstruments(card,fix,points)}${section(card,"progress","Track statistics",progress(points))}</div>` : ""}
   </div>`;
 }
 
@@ -1039,16 +1132,17 @@ export function followPanel(card, p, home) {
       ${metric("Instant vertical speed",(Number.isFinite(last.vertical)?last.vertical>0?"↗ ":last.vertical<0?"↘ ":"":"")+num(last.vertical," ft/min"))}
     </div>`}
     ${bearing ? `<small>From home · ${esc(bearing)}</small>` : ""}
-    ${airportProgress(card,last)}${weatherInstruments(card,last,points)}
+    ${threshold(card,last)}${airportProgress(card,last)}${weatherInstruments(card,last,points)}
     <div class="track-meta timing">
       <small>${r ? "Recorded" : card.lost ? "Last known" : "Observed"} · ${r ? clock(last.time,true) + " SAST" : `<span data-age="${last.time}">${ageLabel(last.time)}</span>`}</small>
       ${r ? `<small>${card.online ? "List shows live data" : "Radar offline"}</small>` : `<small data-refresh>${signal(card)[2].replace("Next in","Radar in")}</small>`}
     </div>
     ${last.warning ? `<small class="amber">${esc(last.warning)}</small>` : ""}
     ${summary(card,points)}
-    ${graphs(card)}
+    ${section(card,"charts","Charts",graphs(card))}
     ${note && (!last.ground || card.lost || last.gap || last.uncertain)?`<small>${note}</small>`:""}
-    ${progress(points)}${observation(points)}
+    ${section(card,"progress","Track statistics",progress(points)+observation(points))}
+    <button class="instrument-toggle" data-action="focus-follow" aria-pressed="${card.hasAttribute("focus-follow")}">${card.hasAttribute("focus-follow")?"Show flight board":"Focus on Follow"}</button>
     ${projectionLabel(card,points)}${autoReplay(card)}${trackTools(card)}
 
   </section>`;

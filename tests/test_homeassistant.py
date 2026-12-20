@@ -200,6 +200,12 @@ async def test_companion_watch_websocket(hass, hass_ws_client, hass_admin_user):
         assert (await client.receive_json())["result"]["type_phone"] == phone.entry_id
         await client.send_json({**alert, "id": 10, "phone": ""})
         assert (await client.receive_json())["result"]["type_phone"] is None
+        for i, mode in enumerate(("on", "pause", "clear"), 11):
+            await client.send_json(
+                {**command, "id": i, "action": "discovery", "discovery_mode": mode}
+            )
+            state = (await client.receive_json())["result"]["discovery"]
+            assert state["enabled"] == (mode == "on")
         assert len(messages) == 1
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)

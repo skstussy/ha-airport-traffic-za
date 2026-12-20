@@ -102,7 +102,7 @@ function trend(rows,label,colour,read,unit,precision=0,interactive=false) {
   let line="", dots="",start=true;
   values.forEach((v,i)=>{
     if (!finite(v)) {start=true;return;}
-    const x=interactive?160*(i+.5)/values.length:5+150*i/(values.length-1),y=hi===lo?15:26-22*(v-lo)/(hi-lo);
+    const x=interactive?160*(i+.5)/values.length:values.length===1?80:5+150*i/(values.length-1),y=hi===lo?15:26-22*(v-lo)/(hi-lo);
     line+=(start?"M":"L")+x+","+y;
     dots+=interactive?`<path d="M${x} ${y}h.01" stroke="currentColor" stroke-linecap="round" stroke-width="6" vector-effect="non-scaling-stroke"/>`:
       `<circle cx="${x}" cy="${y}" r="2"/>`;
@@ -168,6 +168,27 @@ export function changesAt(before,after) {
   return labels;
 }
 
+function windComparison(cells,head,cross) {
+  const readings=cells.map(c=>[head(c),cross(c)]);
+  const limit=Math.max(1,...readings.flat().filter(finite).map(Math.abs));
+  const x=i=>160*(i+.5)/cells.length;
+  return `<svg class="wind-comparison" viewBox="0 0 160 48" role="img" aria-label="Headwind and absolute crosswind, same scale, below zero indicates tailwind">
+    <path d="M0 24H160" stroke="var(--sub)" stroke-dasharray="2 2" stroke-width=".7"/>
+    ${readings.map(([along,across],i)=>[along,across].map((v,j)=>!finite(v)?"":`<path d="M${x(i)+(j?2:-2)} 24v${-20*v/limit}" stroke="${j?"var(--sky)":"var(--mint)"}" stroke-width="3"><title>${j?"Crosswind":"Headwind"} ${fmt(v," kt",1)}</title></path>`).join("")).join("")}</svg>`;
+}
+
+function watchList(card,cells,frames) {
+  if (!card.options.hazards || !card.limits) return "";
+  const limits=card.limits;
+  const alerts=cells.map((cell,i)=>{
+    if (!cell) return "";
+    const w=cell[4]||{};
+    const reasons=[cell[2]>=limits.wind && wind(cell[2],cell[3]),finite(w.vis) && w.vis<limits.vis*1000 && "Vis "+vis(w.vis),limits.storm && storm(w.code) && "Storm risk"].filter(Boolean);
+    return reasons.length?`<button data-action="forecast-pick" data-watch-hour="${i}" ${card.online?"":"disabled"}>${clock(frames[i].time*1000)} · ${reasons.join(" · ")}</button>`:"";
+  }).join("");
+  return alerts?`<small class="amber">Forecast warnings · Your thresholds</small><div class="change-events weather-watch">${alerts}</div>`:"";
+}
+
 function changePanel(card,frames,cells) {
   const events=frames.map((f,i)=>{
     const labels=changesAt(frames[i-1],f);
@@ -192,7 +213,7 @@ function changePanel(card,frames,cells) {
     if (low) drift.push("Low cloud "+low);
   }
   const selected=card.runwayHour ?? i;
-  const charts=crosswinds(card.icao).map(({label,read})=>{
+  const charts=crosswinds(card.icao).map(({label,read,head})=>{
     const line=trend(cells,"RWY "+label,"#85c5ff",read," kt",1,true);
     if (!line) return "";
     const bars=cells.map((cell,h)=>{
@@ -201,7 +222,7 @@ function changePanel(card,frames,cells) {
       return `<button data-action="runway-hour" data-pair="${label}" data-runway-hour="${h}" title="${title}" aria-label="${title}"
         aria-pressed="${selected===h}" ${finite(v)?"":"disabled"}>${time.slice(0,2)}</button>`;
     }).join("");
-    return `<div class="runway-chart">${line}<div class="runway-picks">${bars}</div></div>`;
+    return `<div class="runway-chart">${windComparison(cells,head,read)}${line}<div class="runway-picks">${bars}</div></div>`;
   }).join("");
   const sample=cells[selected];
   const detail=sample?`<div class="runway-readout" aria-live="polite"><b>Model · ${clock(frames[selected].time*1000)} SAST · ${wind(sample[2],sample[3])}</b>
@@ -210,7 +231,7 @@ function changePanel(card,frames,cells) {
     ${drift.length?`<small>Grid shift · ${clock(a.time*1000)} → ${clock(b.time*1000)} SAST<br>${drift.join(" · ")} · Model pattern only</small>`:""}
     ${events?`<small>Change timeline · SAST · Select an hour to inspect</small><div class="change-events">${events}</div>`:""}
     ${charts?`<details ${card.crossOpen?"open":""}><summary>Crosswind trend · Next ${frames.length-1} h</summary>
-      <small>Select an hour to compare runway ends · Absolute crosswind in kt</small>
+      <small>Select an hour to compare runway ends · Bars for first end · Mint headwind (below zero = tailwind), blue absolute crosswind · Line shows crosswind in kt</small>
       <div class="cross-charts">${charts}</div>${detail}<small>Hourly surface estimates · L/R relative to runway heading · Runway use unknown</small></details>`:""}
   </section>`;
 }
@@ -227,6 +248,11 @@ function verification(card) {
   return `<button class="trend-toggle" data-action="verify-weather" aria-expanded="${!!card.showVerification}">Runway wind history &amp; forecast accuracy ${icon("chevron",13)}</button>
     ${card.showVerification?`<div class="verification">
     <b>Next-hour forecasts · Mean absolute error</b>
+    ${matches.length?`<div class="error-history">
+      ${trend(matches,"Wind error","#82beff",m=>m.speed_kt," kt",1)}
+      ${trend(matches,"Temperature error","#ffc574",m=>m.temperature_c,"°C",1)}</div>
+      <small>Matched hours only · ${date(matches[0].time)} → ${date(matches.at(-1).time)} · Lower is closer</small>`:
+      `<small>Open the forecast before the hour to save a prediction. The next check needs a METAR dated ${clock((Math.floor(Date.now()/HOUR)+1)*HOUR)}–${clock((Math.floor(Date.now()/HOUR)+1.5)*HOUR)} SAST. Results update with the weather grid.</small>`}
     <small>${matches.length?"Wind speed "+mean("speed_kt"," kt")+" · Temperature "+mean("temperature_c","°C"):"Awaiting the first matching METAR"}</small>
     <small>First forecast viewed before each hour vs first report within 30 min after the hour · SAST</small>
     ${matches.slice(-6).reverse().map(m=>`<small>${date(m.time)} · ${m.lead} min ahead · Δ ${fmt(m.speed_kt," kt",1)} / ${fmt(m.temperature_c,"°C",1)}</small>`).join("")}
@@ -271,7 +297,7 @@ export function forecastPanel(card) {
       ${ready?`<div class="outlook-options">
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
-      </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}
+      </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}${watchList(card,cells,frames)}
       <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
       <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>
       ${stationComparison(card,frames[0],condition(cells[0]?.[4]?.code))}
@@ -433,16 +459,27 @@ function ahead(card,frame,fix,seconds,row) {
 export function routeWeather(card) {
   if (!card.replay || card.session.airport || !modelEnabled(card) || !card.model?.frames || !card.base) return "";
   const {points,index}=card.replay;
+  let previous=null;
   const samples=points.flatMap((p,i)=>{
+    if (p.gap || p.uncertain) previous=null;
     if (p.uncertain) return [];
     const frame=card.model.frames.findLast(f=>p.time>=f.time*1000 && p.time-f.time*1000<HOUR);
     const cell=frame && cellAt(card,frame,relative(card,p));
-    if (!cell) return [];
-    return [`<button data-action="fix-pick" data-index="${i}" aria-pressed="${i===index}">${clock(p.time)} · ${wind(cell[2],cell[3])} · ${fmt(cell[0]," mm",2)}</button>`];
+    if (!cell) { previous=null;return []; }
+    const changes=[];
+    if (previous) {
+      for (const [key,label,unit] of [[2,"Wind"," kt"],[0,"Precip."," mm"],[1,"Cloud","%"]]) {
+        if (![cell[key],previous[key]].every(finite)) continue;
+        const d=Number((cell[key]-previous[key]).toFixed(2));
+        if (d) changes.push(label+" "+(d>0?"+":"")+d+unit);
+      }
+    }
+    previous=cell;
+    return [`<button data-action="fix-pick" data-index="${i}" aria-pressed="${i===index}">${clock(p.time)} · ${wind(cell[2],cell[3])} · ${fmt(cell[0]," mm",2)}${changes.length?`<small>${changes.join(" · ")}</small>`:""}</button>`];
   });
   if (samples.length<2) return "";
   const stops=samples.length<=8?samples:Array.from({length:8},(_,i)=>samples[Math.round(i*(samples.length-1)/7)]);
-  return `<small>Along track · Hourly surface model where available · Wind and precipitation</small><div class="route-weather">${stops.join("")}</div>`;
+  return `<small>Along track · Hourly surface model where available · Changes from previous continuous report</small><div class="route-weather">${stops.join("")}</div>`;
 }
 
 export function followModel(card,fix,seconds) {

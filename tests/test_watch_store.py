@@ -393,3 +393,53 @@ async def test_first_local_type_alert(environment):
     assert book.deliver.await_count == 2
     fav.configure_types(user, dict(cmd, phone=""), phones, archive)
     assert not fav.enabled()
+
+
+async def test_discovery_is_opt_in_private_and_separate(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+
+    book, entry, user, _, _ = environment
+    store = Mock()
+    fav = book.favourites = Favourites(Mock(), {}, book, discovery_store=store)
+    msg = {"icao": "FACT", "action": "discovery"}
+
+    def set_mode(mode):
+        return fav.discovery(user, dict(msg, discovery_mode=mode))
+
+    now = datetime.now(UTC)
+    plane = dict(
+        id="abc123",
+        registration="ZS-XXY",
+        aircraft_type="A320",
+        observed=now.isoformat(),
+        latitude=-33,
+    )
+    planes = [
+        plane,
+        dict(plane, id="bad", uncertain=True),
+        dict(plane, id="old", observed=(now - timedelta(hours=1)).isoformat()),
+    ]
+    entry.runtime_data["radar"] = SimpleNamespace(
+        last_update_success=True, data={"traffic": {"aircraft": planes}}
+    )
+    assert not fav.enabled()
+    with pytest.raises(ValueError):
+        fav.discovery(user, dict(msg, view="FAOR", discovery_mode="on"))
+    assert set_mode("on")["enabled"] and fav.enabled()
+    book.readable.return_value = False
+    await book.process(entry)
+    assert not fav.discoveries[user.id]["FACT"]["aircraft"]
+    book.readable.return_value = True
+    await book.process(entry)
+    await book.process(entry)
+    saved = store.async_delay_save.call_args.args[0]()
+    fav = book.favourites = Favourites(Mock(), {}, book, discovery_store=store, discoveries=saved)
+    rows = fav.discovery(user, msg)["aircraft"]
+    assert len(rows) == 1 and rows[0]["visits"] == 1 and "latitude" not in rows[0]
+    assert not fav.list(user) and not fav.discovery(SimpleNamespace(id="other"), msg)["aircraft"]
+    assert not set_mode("pause")["enabled"] and not fav.enabled()
+    planes.append(dict(plane, id="more"))
+    await book.process(entry)
+    assert len(fav.discovery(user, msg)["aircraft"]) == 1
+    assert not set_mode("clear")["aircraft"]
+    book.deliver.assert_not_called()

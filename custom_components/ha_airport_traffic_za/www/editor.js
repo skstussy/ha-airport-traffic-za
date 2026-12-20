@@ -42,14 +42,21 @@ const toggles = { ...radarOptions, ...sections };
 const appearances={ha:"Follow Home Assistant",midnight:"Midnight",light:"Light",dark:"Dark"};
 const maps={auto:"Automatic",day:"Day",night:"Night",sun:"HA sunrise / sunset"};
 const densities={compact:"Compact",standard:"Standard",detailed:"Detailed"};
-const splits={even:"Balanced",default:"Standard",radar:"Larger radar"};
+const splits={even:"Balanced",default:"Standard",radar:"Larger radar",custom:"Custom width"};
+const layoutDefaults={density:"standard",split:"default",width:62,board:36,instruments:68,forecast:58,workspace:"board",totals:"show"};
+const rangeLimits={width:[42,75],board:[30,85],instruments:[40,95],forecast:[40,95]};
 const choices=(items,current)=>Object.entries(items).map(([key,label])=>
   `<option value="${key}" ${key===current?"selected":""}>${label}</option>`).join("");
 
 export function appearanceFields(options,local=false) {
   const field=(key,label,items)=>`<label>${label}<select ${local?"data-appearance":"name"}="${key}">${choices(items,options[key])}</select></label>`;
   return field("appearance","Appearance",appearances)+field("radar_theme","Radar map",maps)+
-    (local?field("density","Density",densities)+field("split","Desktop layout",splits):"");
+    (local?field("density","Density",densities)+field("split","Desktop layout",splits)+
+      field("workspace","While following",{board:"Show flight board",focus:"Focus on Follow"})+
+      Object.entries({width:"Radar width",board:"Board height",instruments:"Follow height",forecast:"Forecast height"}).map(([k,label])=>{
+        const [lo,hi]=rangeLimits[k],value=options[k]??layoutDefaults[k];
+        return `<label class="resize-panel">${label}<span><input type="range" aria-label="${label}" min="${lo}" max="${hi}" data-appearance="${k}" value="${value}"><output>${value}${k==="width"?"%":"vh"}</output></span></label>`;
+      }).join(""):"");
 }
 
 export function applyAppearance(card,field,value) {
@@ -66,14 +73,28 @@ export function applyAppearance(card,field,value) {
   let saved;
   try { saved=JSON.parse(localStorage.getItem(key)); } catch { /* Storage may be disabled. */ }
   const options=card.appearance={
+    ...layoutDefaults,
+    workspace:saved?.workspace==="focus"?"focus":"board",
+    totals:saved?.totals==="hide"?"hide":"show",
     density:Object.hasOwn(densities,saved?.density)?saved.density:"standard",
     split:Object.hasOwn(splits,saved?.split)?saved.split:"default",
     appearance:Object.hasOwn(appearances,saved?.appearance)?saved.appearance:defaults.appearance,
     radar_theme:Object.hasOwn(maps,saved?.radar_theme)?saved.radar_theme:defaults.radar_theme,
   };
+  for (const [key,[lo,hi]] of Object.entries(rangeLimits)) {
+    if (Number.isInteger(saved?.[key])) options[key]=Math.min(hi,Math.max(lo,saved[key]));
+  }
+  if (saved?.width==null) options.width=({even:50,radar:70})[options.split]??62;
   if (field) {
-    if (field==="reset") Object.assign(options,{density:"standard",split:"default",appearance:defaults.appearance,radar_theme:defaults.radar_theme});
-    else if (Object.hasOwn(options,field)) options[field]=value;
+    if (field==="reset") Object.assign(options,{...layoutDefaults,appearance:defaults.appearance,radar_theme:defaults.radar_theme});
+    else if (Object.hasOwn(rangeLimits,field)) {
+      const [lo,hi]=rangeLimits[field];
+      options[field]=Math.max(lo,Math.min(hi,Number(value)));
+      if (field==="width") options.split="custom";
+    } else if (Object.hasOwn(options,field)) {
+      options[field]=value;
+      if (field==="split" && value!=="custom") options.width=({even:50,radar:70})[value]??62;
+    }
     try {
       if (field==="reset") localStorage.removeItem(key);
       else localStorage.setItem(key,JSON.stringify(options));
@@ -84,6 +105,10 @@ export function applyAppearance(card,field,value) {
   card.setAttribute("scheme",light?"light":"dark");
   card.setAttribute("density",options.density);
   card.setAttribute("split",options.split);
+  card.hideStats=options.totals==="hide";
+  card.toggleAttribute("focus-follow",options.workspace==="focus");
+  card.style.setProperty("--radar-split",options.width/(100-options.width)+"fr");
+  for (const k of ["board","instruments","forecast"]) card.style.setProperty("--"+k+"-height",options[k]+"vh");
   const day=toDaylight(sun,light);
   card.toggleAttribute("day-map",options.radar_theme==="sun"?day:options.radar_theme==="auto"?light:options.radar_theme==="day");
 }

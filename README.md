@@ -20,6 +20,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.29.0
+
+- **Runway activity** highlights the likely runway end with the number of supporting aircraft. Open Activity for approaches, departures, confirmed arrivals and separate landing estimates.
+- **Follow** adds an interactive flight profile, phase shortcuts, a threshold countdown on aligned approaches and an expandable summary with replay and GPX export.
+- **Weather** adds animated wind streamlines, headwind and crosswind charts, forecast error history and adjustable dashboard warnings.
+- **Automatic spotting** is optional and private. Filter discoveries by manufacturer, airline or type, and see new visitors, rare types and your best day.
+- **Appearance and layout** lets you resize the radar, board, Follow and forecast panels. Focus on Follow hides the desktop list during tracking. Home Assistant themes and Midnight remain available.
+
+[Explore the new controls](docs/guide.md#new-controls-in-0290). The update uses the existing free data feeds. Automatic spotting starts off.
+
 ## What’s new in 0.28.0
 
 - **Movements** now show estimated runway ends where the track supports them. Activity separates probable landings, possible go-arounds and touch-and-goes from ground-confirmed arrivals.

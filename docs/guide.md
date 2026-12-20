@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.28.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.29.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,42 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.29.0
+
+### Read the runway estimate
+
+With runways enabled, look below the live radar for an estimated runway end. Each aircraft contributes one vote from a recent matched movement (under 20 minutes) or a current aligned approach (under six minutes). The card needs a majority and hides the estimate during replay. Enable runway extensions to see the approach corridor. Tap the estimate for **Activity**.
+
+The selected day shows approaches, confirmed arrivals, unconfirmed landing estimates and departures by estimated runway end. Tap a row to review the supporting flights. Repeated approaches and successive alignments can suggest a change of direction. Missing coverage and parallel runways can make these estimates incomplete. Only movements with a runway match appear in the runway breakdown. Use these estimates for hobby tracking only.
+
+### Explore a flight
+
+![Cape Town radar, estimated runway 01 and a three-line flight profile](follow-profile.png)
+
+*Sample data with Focus on Follow and a 72 vh Follow height.*
+
+In **Follow**, open **Charts** and **Flight profile**. Select a point or a phase to replay it. The three lines share time, with separate scales for altitude, ground speed and vertical speed. Breaks indicate missing data. On a close, aligned approach the threshold estimate assumes the reported speed and direction continue. A delayed report or a turn can change it. Replay calculates the interval from the recorded report.
+
+Stop tracking to see a summary. Recorded segments and straight-line estimates across gaps are shown separately. Expand the summary, replay a multi-point flight or export GPX before starting another session. The just-ended summary lives in this card session. Flight history keeps its existing retention rules.
+
+### Compare weather
+
+Open **Radar layers and colour key** and select **Wind streamlines**. Choosing particles switches off streamlines and vice versa. Reduced motion uses static arrows. With **Airport hazards** enabled, set wind, visibility and storm thresholds. Select **Remember** to keep the preferences for this airport. The settings affect the station banner and hourly forecast warnings. Home Assistant automation thresholds stay independent.
+
+Open **Airport forecast** to compare runway headwind and crosswind. Negative headwind indicates a tailwind. Select **Runway wind history & forecast accuracy** for wind and temperature errors. Open a forecast before the hour and allow time for a matching airport report in the first half hour and the next grid refresh. Lower errors indicate closer forecasts. Follow can show weather changes when the track includes comparable reports.
+
+### Build a private spotting collection
+
+Go to **Aircraft → Automatic spotting → Start collecting** at the selected airport. Collection is off by default. Once enabled, Home Assistant records reliable new radar sightings even when the card is closed. It uses the existing scan schedule, saves no coordinates in the collection and sends no alerts. Each user keeps up to 1,000 recently seen aircraft per airport. A gap of at least 30 minutes starts another visit.
+
+Filter by manufacturer, airline, type or highlights. New visitors and best days use first sightings in the retained collection and South African dates. Rare means one aircraft of that type in retained local radar history. **Pause collection** keeps discoveries. **Manage collection** lets you clear this airport’s discoveries and stop collection. Favourites and manual sightings stay separate.
+
+### Adjust your workspace
+
+Use **Appearance and layout** to adjust radar width, board height, Follow height and forecast height. Heights use a percentage of the viewport (vh). Desktop panels reserve space for essential controls. Select **Focus on Follow** to hide the desktop board during tracking. Fold individual instruments to reduce scrolling. The layout is remembered in this browser for your user and card entity. **Use card settings** restores the configured defaults.
+
+On the dedicated airport dashboard, a visible, idle card can offer a timed reconnect if radar updates stop for over ten minutes. Interaction cancels the pending reload. Recovery is rate-limited and disabled during Follow, fullscreen and open dialogs.
 
 ## New controls in 0.28.0
 

@@ -61,9 +61,11 @@ def readable(hass, user, icao, sensor):
                 "save_favourite",
                 "remove_favourite",
                 "type_alert",
+                "discovery",
             )
         ),
         vol.Optional("key"): str,
+        vol.Optional("discovery_mode"): vol.In(("on", "pause", "clear")),
         vol.Optional("kind"): vol.In(("flight", "registration")),
         vol.Optional("manual"): bool,
         vol.Optional("sighting"): vol.All(str, vol.Length(min=1, max=64)),
@@ -92,7 +94,13 @@ def handle(hass, connection, msg):
         return
     try:
         watches = hass.data[WATCHES]
-        if msg["action"] in ("favourites", "save_favourite", "remove_favourite", "type_alert"):
+        if msg["action"] in (
+            "favourites",
+            "save_favourite",
+            "remove_favourite",
+            "type_alert",
+            "discovery",
+        ):
             archives = {
                 code: archive
                 for code, archive in hass.data[HISTORY].items()
@@ -116,6 +124,7 @@ def handle(hass, connection, msg):
                             types.setdefault(p["type"], set()).add(track["id"])
                             break
             result = {
+                "discovery": watches.favourites.discovery(connection.user, msg),
                 "local_types": {k: len(v) for k, v in types.items()},
                 "type_phone": watches.favourites.alerts.get(connection.user.id, {})
                 .get(icao, {})
@@ -329,8 +338,15 @@ async def setup(hass):
     )
     saved = Store(hass, 1, f"{DOMAIN}.favourites", private=True)
     alerts = Store(hass, 1, f"{DOMAIN}.type_alerts", private=True)
+    discovery = Store(hass, 1, f"{DOMAIN}.discovery", private=True)
     watches.favourites = Favourites(
-        saved, await saved.async_load() or {}, watches, alerts, await alerts.async_load()
+        saved,
+        await saved.async_load() or {},
+        watches,
+        alerts,
+        await alerts.async_load(),
+        discovery,
+        await discovery.async_load(),
     )
     watches.clean(datetime.now(UTC))
     websocket_api.async_register_command(hass, handle)

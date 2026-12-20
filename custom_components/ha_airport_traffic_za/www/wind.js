@@ -107,6 +107,42 @@ export function drawField(card,frame,scale,nextFrame) {
   ctx.scale(ctxScale,ctxScale);
   ctx.lineCap="round";
   ctx.lineWidth=1.35;
+  if (card.options.streamlines) {
+    // Integrate through the interpolated vector field once per model frame.
+    // Dashed traces move downwind, with bounded work on high-density screens.
+    const lines=[];
+    for (let row=0;row<9;row++) for (let col=0;col<11;col++) {
+      let x=col*58+14+(row%2)*20,y=row*59+12;
+      const path=new Path2D();
+      path.moveTo(x,y);
+      let speed=0;
+      for (let step=0;step<17;step++) {
+        const dx=sample(x,y,2),dy=sample(x,y,3);
+        if (!finite(dx) || !finite(dy) || Math.hypot(dx,dy)<.2) break;
+        speed=Math.hypot(dx,dy);
+        x+=dx*5/speed;y+=dy*5/speed;
+        path.lineTo(x,y);
+      }
+      if (speed) lines.push({path,speed});
+    }
+    ctx.setLineDash([9,18]);
+    ctx.globalAlpha=.75;
+    let previous=-Infinity;
+    function flow(now) {
+      if (!card.isConnected || !canvas.isConnected || card.offscreen || card.motion.matches) return;
+      card.windFrame=requestAnimationFrame(flow);
+      if (document.hidden || card.drag || now-previous<50) return;
+      previous=now;
+      ctx.clearRect(0,0,W,H);
+      for (const {path,speed} of lines) {
+        ctx.strokeStyle=windColour(speed);
+        ctx.lineDashOffset=-(now*.002*Math.min(50,speed))%27;
+        ctx.stroke(path);
+      }
+    }
+    flow(performance.now());
+    return;
+  }
   const count=card.density;
   const seed=()=>({x:Math.random()*W,y:Math.random()*H,life:1+Math.random()*3});
   const particles=Array.from({length:count},seed);

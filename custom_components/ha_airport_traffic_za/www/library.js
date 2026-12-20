@@ -337,6 +337,12 @@ function activitySummary(a,trend,hours,week,report) {
   return `<div class="activity-stats">${stat("Aircraft",a.aircraft)}${stat("Arrivals",a.arrivals)}${stat("Departures",a.departures)}</div>
     ${a.possible!=null?`<small>${a.arrivals} ground-confirmed arrivals · ${a.possible?`<button data-group="totals" data-label="Possible landings">${a.possible} possible landing${a.possible===1?"":"s"} ›</button>`:"0 possible landings"} · Unconfirmed excluded from arrivals</small>`:""}
     ${Object.entries(a.estimates||{}).filter(([,n])=>n).map(([label,n])=>`<button class="rank" data-group="totals" data-label="${esc(label)}">${esc(label)} · Unconfirmed <b>${n} ›</b></button>`).join("")}
+    ${Object.keys(a.runways||{}).length?`<div class="runway-activity"><b>Runway estimates · Selected day</b>
+      <small>Track alignment only · Movements without a runway match are omitted.</small>
+      ${Object.entries(a.runways).sort().map(([end,r])=>`<button class="rank" data-group="totals" data-label="RWY ${esc(end)}">
+        <b>RWY ${esc(end)} ›</b><span>${r.approach||0} approaches · ${r.arrival||0} confirmed arrivals<br>${r.estimated||0} unconfirmed landings · ${r.departure||0} departures</span></button>`).join("")}
+      ${a.directions?.length?`<small>Repeated alignment · Two aircraft within an hour<br>${a.directions.map(d=>clock(d.time)+" RWY "+esc(d.end)).join(" → ")}</small>`:""}
+    </div>`:""}
     ${trendChart(trend)}
     <div class="activity-title">Aircraft per hour · SAST</div>
     <div class="hour-bars">${a.hourly.map((count,i)=>`<button data-hour-index="${i}" class="${missing(i)?"missing":""}" title="${stamp(i)} · ${missing(i)?"No observations":count+" aircraft"}"

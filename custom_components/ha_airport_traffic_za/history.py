@@ -40,6 +40,11 @@ def activity(samples):
     movements = [[0, 0] for _ in hours]
     visits = Counter()
     hints = defaultdict(set)
+    runway_counts = defaultdict(Counter)
+    approaches = {}
+    runway_signals = []
+    last_phase = {}
+    repeats = set()
     possible = set()
     confirmed = set()
     seen = set()
@@ -63,6 +68,24 @@ def activity(samples):
             groups["totals"]["Aircraft"].append(key)
             links[ident].append(key)
         groups["hours"][str(hour)].append(key)
+        end = p.get("runway_hint")
+        event = p.get("event")
+        if end and event in ("arrival", "departure"):
+            runway_counts[end][event] += 1
+            groups["totals"][f"RWY {end}"].append(key)
+        if end and p.get("approach"):
+            if key in approaches and last_phase.get(key) == "climb":
+                repeats.add(key)
+            if approaches.get(key) != end or last_phase.get(key) == "climb":
+                runway_counts[end]["approach"] += 1
+                runway_signals.append((p["batch"], end, key))
+            approaches[key] = end
+            last_phase[key] = "approach"
+            groups["totals"][f"RWY {end}"].append(key)
+        elif p.get("ground") or p.get("gap"):
+            last_phase[key] = "break"
+        elif last_phase.get(key) == "approach" and (p.get("vertical") or 0) >= 300:
+            last_phase[key] = "climb"
         if p.get("maneuver"):
             hints[p["maneuver"]].add(key)
         if track.get("outcome") == "Probable landing" and p is track["points"][-1]:
@@ -91,6 +114,22 @@ def activity(samples):
                         "time": p["time"],
                         "key": track["key"],
                     }
+    # Two distinct tracks in each direction are required for a change.
+    # A single crossing flight or an isolated outlier cannot change the trend.
+    directions = []
+    previous = None
+    for when, end, key in sorted(runway_signals):
+        if previous and when - previous[0] <= 3600000 and end == previous[1] and key != previous[2]:
+            if not directions or directions[-1]["end"] != end:
+                directions.append({"time": when, "end": end})
+        previous = (when, end, key)
+    if repeats:
+        hints["Repeated approach"] = repeats
+    for track_key, end in approaches.items():
+        if track_key in confirmed:
+            continue
+        if track_key in possible or track_key in hints.get("Probable landing", ()):
+            runway_counts[end]["estimated"] += 1
     for label, keys in hints.items():
         groups["totals"][label] = sorted(keys - confirmed if label == "Probable landing" else keys)
     groups["totals"]["Possible landings"] = sorted(possible - confirmed)
@@ -100,6 +139,8 @@ def activity(samples):
         airlines[airline or "Unknown"] += 1
         types[kind or "Unknown"] += 1
     return {
+        "runways": dict(runway_counts),
+        "directions": directions[-10:],
         "aircraft": len(aircraft),
         "arrivals": events["arrival"],
         "possible": len(possible - confirmed),

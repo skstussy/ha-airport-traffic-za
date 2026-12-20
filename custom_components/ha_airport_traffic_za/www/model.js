@@ -153,7 +153,7 @@ export function modelMap(card,scale,field) {
   const frame=current(card);
   if (!frame || !modelEnabled(card)) return "";
   const {modelWind,modelRain,modelCloud,modelRisk,blend}=card.options;
-  const particles=modelWind && card.options.particles && !card.motion.matches;
+  const particles=modelWind && (card.options.particles || card.options.streamlines) && !card.motion.matches;
   const smooth=blend && (modelRain || modelCloud) || cloudTransition(card,frame);
   const annotations=[];
   const occupied=[...card.base.occupied];

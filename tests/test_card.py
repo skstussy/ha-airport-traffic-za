@@ -841,6 +841,20 @@ def test_forecast_and_particle_layers(browser, width):
     first_frame = canvas.evaluate("c=>c.toDataURL()")
     page.clock.run_for(120)
     assert canvas.evaluate("c=>c.toDataURL()") != first_frame
+    layers.click()
+    page.locator("[data-layer=streamlines]").check()
+    layers.click()
+    assert page.evaluate(
+        "card.options.modelWind && !card.options.particles && card.options.streamlines"
+    )
+    page.clock.run_for(100)
+    stream_frame = canvas.evaluate("c=>c.toDataURL()")
+    page.clock.run_for(120)
+    assert canvas.evaluate("c=>c.toDataURL()") != stream_frame
+    layers.click()
+    page.locator("[data-layer=particles]").check()
+    layers.click()
+    assert not page.evaluate("card.options.streamlines")
     page.locator("[data-action=model-toggle]").click()
     assert page.locator(".model-hours").bounding_box()["y"] < 720
     page.locator('[data-hour="1"]').click()
@@ -1136,7 +1150,8 @@ def test_outlook_periods(browser, width):
     assert "Min visibility 3" in page.locator(".extremes").inner_text()
     assert "Peak gust 35" in page.locator(".extremes").inner_text()
     page.locator(".change-panel summary").click()
-    assert page.locator(".cross-charts svg").count() == 2
+    assert page.locator(".cross-charts svg:not(.wind-comparison)").count() == 2
+    assert page.locator(".cross-charts svg.wind-comparison").count() == 2
     page.locator('[data-runway-hour="3"]').first.click()
     assert "26 kt" in page.locator(".runway-readout").inner_text()
     assert page.locator(".runway-readout .runway-wind").count() == 4
@@ -1987,10 +2002,11 @@ def test_smart_follow(browser, width):
     assert page.evaluate("card.zoom") == 4
     assert "Final approach" in panel.inner_text()
     assert "2 reports" in panel.inner_text()
-    assert panel.locator("circle").count() == 4
+    assert panel.locator(".series circle").count() == 4
+    assert panel.locator(".flight-profile circle").count() == 6
     assert "↓ 27 kt" in panel.inner_text()
     assert "140 – 167 kt" in panel.inner_text()
-    dot = panel.locator("circle").first.bounding_box()
+    dot = panel.locator(".series circle").first.bounding_box()
     assert abs(dot["width"] - dot["height"]) < 0.1
     assert page.locator('.vector circle[data-duration="30000"]').count() == 1
     assert page.locator(".cone").count() == 1
@@ -3265,6 +3281,155 @@ def test_display_shortcut_and_hourly_verification(browser, width):
     page.locator("[data-action=verify-weather]").click()
     assert "2 kt (n=1)" in page.locator(".verification").inner_text()
     assert "RWY" in page.locator(".verification").inner_text()
+    assert page.locator(".error-history svg").count() == 2
+    assert page.locator(".wind-comparison").count() >= 1
+    layers = page.get_by_label("Radar layers and colour key")
+    layers.click()
+    page.locator("[data-layer=hazards]").check()
+    page.locator("[data-limit=wind]").select_option("10")
+    page.locator("[data-limit=vis]").select_option("3")
+    page.locator("[data-limit=storm]").uncheck()
+    layers.click()
+    assert page.evaluate("card.limits.vis===3 && !card.limits.storm")
+    assert page.locator(".weather-watch button").count() == 3
+    page.locator('[data-watch-hour="2"]').click()
+    assert page.evaluate("card.modelHour===2")
     assert page.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width,height", [(1100, 696), (1280, 810), (810, 620)])
+def test_runway_profile_and_follow_board_overlap(browser, width, height):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": height})
+    state = snapshot()
+    state["states"]["sensor.cpt_matched_flights"] = {
+        "entity_id": "sensor.cpt_matched_flights",
+        "state": "0",
+        "attributes": {
+            "airport_icao": "FACT",
+            "za_sensor": "matched_flights",
+            "arrivals": [],
+            "departures": [],
+        },
+    }
+    plane = state["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"][0]
+    plane.update(approach="final", runway_hint="01", east_km=2, north_km=-10, track=345)
+    page.evaluate(
+        """h=>{
+       window.card=document.querySelector("airport-traffic-za");
+       card.setConfig({entity:"sensor.cpt_airborne",extensions:true});card.hass=h;
+    }""",
+        state,
+    )
+    assert "RWY 01" in page.locator(".runway-now").inner_text()
+    assert page.locator(".active-runway polygon").count() == 1
+    page.locator("[data-tab=arrivals]").click()
+    page.locator("[data-action=follow]").click()
+    assert "threshold" in page.locator(".runway-threshold").inner_text()
+    page.evaluate("""()=>{
+      const point=card.session.points[0];
+      card.testPoints=card.session.points=[{...point,approach:false,time:point.time-200000,alt:5400,vertical:300},{...point,time:point.time-120000,alt:4800,gap:true},point];
+      card.render()
+    }""")
+    button = page.locator(".tracker [data-action=stop-follow]")
+    assert (
+        page.locator(".stamp").bounding_box()["y"] + page.locator(".stamp").bounding_box()["height"]
+        <= button.bounding_box()["y"]
+    )
+    assert page.locator(".flight-profile circle").count() == 9
+    page.locator(".tracker").evaluate(
+        "e=>{e.scrollIntoView({block:'center'});e.scrollTop=e.scrollHeight}"
+    )
+    assert button.evaluate("""b=>{
+        const box=b.getBoundingClientRect();
+        return b.getRootNode().elementFromPoint(box.x+box.width/2,box.y+box.height/2)===b
+    }""")
+    button.click()
+    assert page.locator(".ended-flight").is_visible()
+    page.locator("[data-action=follow]").click()
+    page.evaluate("""()=>{card.session.points=card.testPoints;card.render()}""")
+    page.locator("[data-profile-chart]").press("Home")
+    assert page.evaluate("card.replay.index===0")
+    page.locator("[data-profile-chart]").press("End")
+    assert page.evaluate("card.replay.index===2")
+    page.locator(".timeline [data-action=live-follow]").click()
+    page.locator("[data-action=focus-follow]").click()
+    assert not page.locator("aside").is_visible()
+    page.locator("[data-action=focus-follow]").click()
+    page.locator("[data-section=charts]").click()
+    assert not page.locator(".flight-profile").count()
+    page.locator("[data-section=charts]").click()
+    button.click()
+    assert "Straight-line gap estimate" in page.locator(".ended-flight").inner_text()
+    page.locator("[data-action=ended-replay]").click()
+    assert page.evaluate("card.session.archived && card.replay.points.length===3")
+    assert not errors
+    page.close()
+
+
+def test_stale_session_recovery(browser):
+    page, errors = open_dashboard(browser, 960)
+    page.evaluate(
+        """h=>{
+       history.replaceState(null,"","/airport-traffic/0");
+       window.card=document.querySelector("airport-traffic-za");
+       card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.clock.fast_forward(620000)
+    page.locator(".stale-session").wait_for()
+    page.locator(".quota").click()
+    assert page.evaluate("!card.reconnectDue")
+    page.evaluate("card.shadowRoot.activeElement?.blur()")
+    page.clock.fast_forward(34000)
+    page.route(
+        "http://test.local/airport-traffic/0",
+        lambda route: route.fulfill(content_type="text/html", body="<html>Reconnected</html>"),
+    )
+    with page.expect_navigation(timeout=5000):
+        page.clock.fast_forward(18000)
+    assert page.evaluate("!!sessionStorage.getItem('airport-recovery:sensor.cpt_airborne')")
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [345, 1120])
+def test_discovery_and_custom_layout(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      window.auto=false;
+      h.callWS=async m=>{
+        if(m.action==="discovery")window.auto=m.discovery_mode==="on";
+        return {watches:[],favourites:[],phones:[],local_types:{B738:1},discovery:{enabled:window.auto,
+          aircraft:window.auto?[{id:"abc",first:Date.now(),last:Date.now(),registration:"ZS-SJW",airline:"Test",visits:1,aircraft_type:"B738"}]:[]}};
+      };
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator("[data-action=favourites]").click()
+    page.locator(".discovery summary").first.click()
+    page.locator("[data-discovery-mode=on]").click()
+    page.get_by_label("Discovery manufacturer").select_option("Boeing")
+    assert "Locally rare" in page.locator(".discovered").inner_text()
+    assert "No favourites yet" in page.locator(".saved").inner_text()
+    page.locator("[data-discovery-mode=pause]").click()
+    assert not page.evaluate("window.auto")
+    page.locator(".favourites .dismiss").click()
+    page.get_by_label("Appearance and layout").click()
+    page.get_by_label("Radar width", exact=True).press("ArrowLeft")
+    page.get_by_label("Board height", exact=True).press("ArrowRight")
+    page.locator("[data-action=collapse-stats]").click()
+    page.evaluate("card.appearanceKey=null;card.hass=card._hass")
+    assert page.evaluate(
+        "card.appearance.width===61 && card.appearance.board===37 && card.hideStats"
+    )
+    assert page.locator(".display-bar").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.locator("[data-action=appearance-reset]").click()
     assert not errors
     page.close()

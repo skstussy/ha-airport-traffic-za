@@ -100,7 +100,18 @@ def import_track(item, code, track):
 class Favourites:
     """Share favourites across a user's airports, never between users."""
 
-    def __init__(self, store, data, watches, type_store=None, alerts=None):
+    def __init__(
+        self,
+        store,
+        data,
+        watches,
+        type_store=None,
+        alerts=None,
+        discovery_store=None,
+        discoveries=None,
+    ):
+        self.discovery_store = discovery_store
+        self.discoveries = discoveries or {}
         self.type_store = type_store
         self.alerts = alerts or {}
         self.store, self.users, self.watches = store, data, watches
@@ -316,15 +327,122 @@ class Favourites:
             item["ready"] = True
             self.type_store.async_delay_save(lambda: deepcopy(self.alerts), 1)
 
+    def discovery(self, user, msg):
+        """Private opt-in per configured airport. Only sent to its owner's dialog."""
+        code = msg["icao"]
+        mode = msg.get("discovery_mode") if msg["action"] == "discovery" else None
+        if msg.get("view", code) != code or not self.watches.readable(
+            self.watches.hass, user, code, "airborne"
+        ):
+            if mode:
+                raise ValueError("Select a configured airport for discovery.")
+            return None
+        ports = self.discoveries.get(user.id, {})
+        if mode:
+            if mode not in ("on", "pause", "clear"):
+                raise ValueError("Unknown discovery setting.")
+            if mode == "clear":
+                ports.pop(code, None)
+                if not ports:
+                    self.discoveries.pop(user.id, None)
+            else:
+                ports.setdefault(code, {"aircraft": {}})["enabled"] = mode == "on"
+                self.discoveries[user.id] = ports
+            self.discovery_store.async_delay_save(lambda: deepcopy(self.discoveries), 1)
+        state = ports.get(code, {})
+        return {
+            "enabled": state.get("enabled", False),
+            "aircraft": sorted(
+                state.get("aircraft", {}).values(), key=lambda v: v["last"], reverse=True
+            ),
+        }
+
+    async def discover(self, entry):
+        """Keep only the last 1,000 distinct airframes, no location or alerts."""
+        code = entry.data["airport"]
+        watchers = self.watches
+        radar, _ = feeds(entry)
+        now = datetime.now(UTC).timestamp()
+        fresh = []
+        for plane in radar.get("traffic", {}).get("aircraft", []):
+            ident = normal(plane.get("id"))
+            registration = normal(plane.get("registration"))
+            if (
+                plane.get("uncertain")
+                or not ident
+                or ident in ("000000", "FFFFFF", "UNKNOWN")
+                or (not registration and not re.fullmatch("[0-9A-F]{6}", ident))
+            ):
+                continue
+            try:
+                stamp = datetime.fromisoformat(plane.get("observed")).timestamp()
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if -10 <= now - stamp <= 180:
+                fresh.append((ident, plane, round(stamp * 1000)))
+        if not fresh:
+            return
+        dirty = False
+        for uid, ports in list(self.discoveries.items()):
+            state = ports.get(code)
+            if not state or not state.get("enabled"):
+                continue
+            user = await watchers.hass.auth.async_get_user(uid)
+            if (
+                not user
+                or not user.is_active
+                or not watchers.readable(watchers.hass, user, code, "airborne")
+                or self.discoveries.get(uid, {}).get(code) is not state
+                or not state["enabled"]
+            ):
+                continue
+            rows = state["aircraft"]
+            for ident, p, ms in fresh:
+                row = rows.get(ident)
+                if row and row["last"] >= ms:
+                    continue
+                if not row or (
+                    p.get("registration")
+                    and row.get("registration")
+                    and normal(p["registration"]) != normal(row["registration"])
+                ):
+                    row = rows[ident] = {
+                        "id": ident,
+                        "icao": code,
+                        "first": ms,
+                        "last": ms,
+                        "visits": 1,
+                    }
+                elif ms - row["last"] >= 1800000:
+                    row["visits"] += 1
+                row["last"] = ms
+                for k in ("registration", "aircraft_type", "airline", "callsign"):
+                    if p.get(k):
+                        row[k] = p[k][:64]
+                dirty = True
+            if len(rows) > 1000:
+                for key in sorted(rows, key=lambda k: rows[k]["last"])[:-1000]:
+                    del rows[key]
+        if dirty:
+            self.discovery_store.async_delay_save(lambda: deepcopy(self.discoveries), 10)
+
     def enabled(self):
-        return bool(self.alerts) or any(
-            not item.get("manual") for entries in self.users.values() for item in entries.values()
+        return (
+            any(p.get("enabled") for ports in self.discoveries.values() for p in ports.values())
+            or bool(self.alerts)
+            or any(
+                not item.get("manual")
+                for entries in self.users.values()
+                for item in entries.values()
+            )
         )
 
     async def process(self, entry):
         """Run under the existing airport lock. Re-arm after 30 minutes without a sighting."""
         code = entry.data["airport"]
         watches = self.watches
+        if self.discoveries:
+            await self.discover(entry)
         if self.alerts:
             await self.process_types(entry)
         for uid, entries in list(self.users.items()):

@@ -163,6 +163,65 @@ function gallery(rows,local,icao) {
   </details>`;
 }
 
+function discoveryPanel(data,icao) {
+  const {enabled,aircraft:rows}=data.discovery;
+  const today=stamp(Date.now()).slice(0,10);
+  const newToday=rows.filter(r=>stamp(r.first).startsWith(today));
+  const types=new Set(newToday.map(r=>r.aircraft_type).filter(Boolean));
+  const best=counts(rows,r=>stamp(r.first).slice(0,10))[0];
+  const milestone=[1,5,10,25,50,100,250,500,1000].filter(n=>newToday.length>=n).at(-1);
+  const rare=rows.filter(r=>data.local_types?.[r.aircraft_type]===1);
+  const group=(key,unknown)=>[...new Set(rows.map(r=>key(r)||unknown))].sort().map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join("");
+  return `<details class="discovery"><summary>Automatic spotting · ${esc(icao)} · ${enabled?"On":"Off"} · ${rows.length} aircraft</summary>
+    <small>Private · Collects from future reliable scans, even with the card closed. Keeps the 1,000 most recently seen aircraft. No alerts or favourite changes.</small>
+    <button data-discovery-mode="${enabled?"pause":"on"}">${enabled?"Pause collection":"Start collecting"}</button>
+    ${rows.length?`<div class="discovery-stats"><b>Today · ${newToday.length} new visitors · ${types.size} types</b>
+      <small>${milestone?`Daily milestone · ${milestone} new · `:""}${rare.length} locally rare aircraft</small>
+      <small>Best day in collection · ${best[0]} · ${best[1]} new</small></div>
+      <div class="discover-filters">
+      <select aria-label="Discovery airline" data-discover="airline"><option value="">All airlines</option>${group(r=>r.airline,"Unknown")}</select>
+      <select aria-label="Discovery manufacturer" data-discover="maker"><option value="">All manufacturers</option>${group(r=>manufacturer(r.aircraft_type),"Unidentified")}</select>
+      <select aria-label="Discovery type" data-discover="type"><option value="">All types</option>${group(r=>r.aircraft_type,"Unknown")}</select>
+      <select aria-label="Discovery highlights" data-discover="highlight"><option value="">All sightings</option><option value="new">New today</option><option value="rare">Locally rare</option></select></div>
+      <small>Rare means one aircraft of this type in retained local radar history. Dates use SAST.</small>
+      <div class="discovered"></div>
+      <details><summary>Manage collection</summary><small>Clear this airport’s discoveries and stop collection. Personal sightings remain saved.</small>
+      <button data-discovery-mode="clear">Clear discoveries at ${esc(icao)}</button></details>`:"<small>New visitors will appear here after enabling collection.</small>"}
+    </details>`;
+}
+
+function bindDiscovery(dialog,data,request) {
+  const panel=dialog.querySelector(".discovery");
+  const rows=data.discovery.aircraft;
+  for (const b of panel.querySelectorAll("[data-discovery-mode]")) b.onclick=()=>{
+    const mode=b.dataset.discoveryMode;
+    if (mode!=="clear" || confirm("Clear this airport’s discovery list and stop collection?")) request("discovery",{discovery_mode:mode});
+  };
+  if (!rows.length) return;
+  let limit=18;
+  const today=stamp(Date.now()).slice(0,10);
+  function draw() {
+    const value=k=>panel.querySelector(`[data-discover="${k}"]`).value;
+    const airline=value("airline"),maker=value("maker"),type=value("type"),highlight=value("highlight");
+    const isNew=r=>stamp(r.first).startsWith(today);
+    const isRare=r=>data.local_types?.[r.aircraft_type]===1;
+    const selected=rows.filter(r=>(!airline || (r.airline||"Unknown")===airline) &&
+      (!maker || manufacturer(r.aircraft_type)===maker) && (!type || (r.aircraft_type||"Unknown")===type) &&
+      (!highlight || (highlight==="new"?isNew(r):isRare(r))));
+    panel.querySelector(".discovered").innerHTML=`<small>${selected.length} matching aircraft</small>${selected.slice(0,limit).map(r=>{
+      const type=r.aircraft_type,name=modelName(type)||type||"Unidentified";
+      return `<article>${type?illustration(aircraftIcon(type)[0],type,name):""}
+        <b>${esc(visitLabel(r))}</b><small>${esc(name)} · ${esc(r.airline||"Unknown airline")}</small>
+        <small>${r.visits} visit${r.visits===1?"":"s"} · ${stamp(r.last).slice(5,16)}</small>
+        <strong>${[isNew(r)&&"New today",isRare(r)&&"Locally rare"].filter(Boolean).join(" · ")}</strong></article>`;
+    }).join("")}${selected.length>limit?'<button data-more-discoveries>Show more discoveries</button>':""}`;
+    const more=panel.querySelector("[data-more-discoveries]");
+    if (more) more.onclick=()=>{limit+=18;draw();};
+  }
+  panel.onchange=()=>{limit=18;draw();};
+  draw();
+}
+
 function logbook(rows,local,icao) {
   const ports=counts(rows,v=>v.icao);
   const planes=counts(rows,v=>v.id);
@@ -228,7 +287,7 @@ export function openFavourites(card,plane,openHistory) {
         <label>Notify on new type<select disabled data-type-phone></select></label><button disabled data-set-type>Apply alerts</button>
       </details>`}
       <small role="status">Loading your favourites…</small>
-      <div class="spotter"></div><div class="saved"></div>
+      <div class="autolog"></div><div class="spotter"></div><div class="saved"></div>
     </div>`;
   const form=dialog.querySelector("form"), input=form.elements.value;
   const {kind,phone,note}=form.elements;
@@ -284,6 +343,13 @@ export function openFavourites(card,plane,openHistory) {
       card.watchToken=null;
       items=data.favourites;
       card.stars=items.filter(item=>!item.manual);
+      if (data.discovery && !card.preview) {
+        const host=dialog.querySelector(".autolog");
+        const open=host.querySelector("details")?.open;
+        host.innerHTML=discoveryPanel(data,card.icao);
+        host.querySelector("details").open=open || action==="discovery";
+        bindDiscovery(dialog,data,request);
+      }
       const rows=logRows(items);
       const spotter=dialog.querySelector(".spotter");
       spotter.innerHTML=logbook(rows,card.preview?null:data.local_types,card.icao);
@@ -317,7 +383,7 @@ export function openFavourites(card,plane,openHistory) {
       if (action==="save_favourite") {input.value="";plane=null;form.querySelector(".verify")?.remove();form.querySelector(".save-visit")?.remove();}
       loadSaved();
       input.disabled=note.disabled=kind.disabled=false;
-      status.textContent=action==="type_alert"?(data.type_phone?"First-time type alerts enabled":"Type alerts off"):fields.manual?(action==="remove_favourite"?"Manual sightings removed":"Sighting logged · No alerts or automatic tracking"):action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":fields.sighting?"Favourite saved · Sighting added to logbook":"Favourite saved";
+      status.textContent=action==="discovery"?(data.discovery.enabled?"Automatic spotting enabled":"Automatic spotting off"):action==="type_alert"?(data.type_phone?"First-time type alerts enabled":"Type alerts off"):fields.manual?(action==="remove_favourite"?"Manual sightings removed":"Sighting logged · No alerts or automatic tracking"):action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":fields.sighting?"Favourite saved · Sighting added to logbook":"Favourite saved";
       list.innerHTML=items.map((item,i)=>{
         const device=data.phones.find(d=>d.id===item.phone);
         const sightings=item.sightings || [];

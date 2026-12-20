@@ -199,11 +199,11 @@ main{display:grid;grid-template-columns:minmax(0,var(--radar-split,1.65fr)) minm
 .compact-follow .timeline button{padding:5px 8px}
 [data-projection-end]{color:var(--sky);margin-top:4px}
 @container(min-width:756px){
-  .following:not(.expanded){grid-template-rows:minmax(292px,36vh) 1fr;align-content:start}
+  .following:not(.expanded){grid-template-rows:minmax(min-content,var(--board-height,36vh)) 1fr;align-content:start}
   .following:not(.expanded) .chart{grid-area:1/1/3/2;align-self:start}
-  .following:not(.expanded) aside{grid-area:1/2/2/3}
+  .following:not(.expanded) aside{grid-area:1/2/2/3;min-height:min-content;overflow:clip}
   .following:not(.expanded) .list{min-height:125px}
-  .following:not(.expanded) .tracker{grid-area:2/2/3/3;max-height:clamp(415px,68vh,780px);overflow:auto;align-self:start;scrollbar-width:thin;border-left:1px solid var(--line);padding:13px 15px}
+  .following:not(.expanded) .tracker{grid-area:2/2/3/3;max-height:max(310px,var(--instruments-height,68vh));overflow:auto;align-self:start;scrollbar-width:thin;border-left:1px solid var(--line);padding:13px 15px}
 }
 @container(max-width:755px){
   main.following{display:flex;flex-direction:column}
@@ -844,7 +844,7 @@ main.expanded{display:block}
 :host([density=detailed]) .row :is(small,b){white-space:normal;overflow-wrap:anywhere}
 :host([density=detailed]) .tracker small{font-size:13px;line-height:1.55}
 @container(max-width:460px){header img{display:none}header{gap:6px;padding-inline:8px}}
-@container(min-width:756px){.chart>.outlook .outlook-body{overflow:auto;max-height:clamp(350px,58vh,660px);scrollbar-width:thin}}
+@container(min-width:756px){.chart>.outlook .outlook-body{overflow:auto;max-height:max(280px,var(--forecast-height,58vh));scrollbar-width:thin}}
 .flight-path circle{cursor:pointer;touch-action:manipulation}
 .flight-path circle:is(:hover,:focus-visible,[aria-pressed=true]){fill:#61f2d2;stroke:#fff;stroke-width:2}
 .route-weather{display:flex;flex-wrap:wrap;gap:5px}
@@ -868,4 +868,62 @@ main.expanded{display:block}
 .type-alert label{display:grid;gap:6px;margin:8px 0}
 .type-alert select{background:var(--raised,#13273b);color:inherit;border-radius:6px;padding:8px;border:1px solid var(--line);font:inherit;max-width:100%}
 .type-alert button{color:var(--mint);padding:7px 10px;background:var(--raised,#13273b);border-radius:6px}
+.resize-panel span{display:flex;align-items:center;gap:6px}
+.resize-panel input{min-width:0;width:100%;accent-color:var(--mint);cursor:ew-resize}
+.resize-panel output{min-width:38px;font-variant-numeric:tabular-nums}
+@container(min-width:756px){
+  .following:not(.expanded) aside>*:not(.list){flex-shrink:0}
+  :host([focus-follow]) .following:not(.expanded){grid-template-rows:auto}
+  :host([focus-follow]) .following:not(.expanded) .tracker{grid-area:1/2/2/3;max-height:var(--instruments-height,68vh)}
+  :host([focus-follow]) .following:not(.expanded) .chart{grid-area:1/1/2/2}
+}
+:host([focus-follow]) .following:not(.expanded) aside{display:none}
+@container(min-width:761px){
+  :host(:is(:fullscreen,[wide-map])) .wx-hud:has(.outlook-body,.model-hours,.model-detail){
+    max-height:min(var(--forecast-height,58vh),calc(100% - 145px));pointer-events:auto;scrollbar-width:thin
+  }
+}
+:host(:is(:fullscreen,[wide-map])) .instrument-body{max-height:min(var(--instruments-height,68vh),48dvh);overflow:auto}
+.runway-now{padding:9px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;width:100%;font-size:12px;color:var(--mint);background:var(--raised,#152839)}
+.runway-now small,.runway-activity small{color:var(--sub);font-size:11px}
+.runway-activity{margin-top:12px;font-size:13px}
+.runway-activity .rank{gap:10px;text-align:right;font-size:12px}
+.runway-activity .rank>b{white-space:nowrap}
+.flight-profile{padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0}
+.flight-profile>div{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:11px}
+.flight-profile i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.flight-profile svg{display:block;width:100%;border-radius:6px;background:#0b1a2d;cursor:crosshair;margin:8px 0}
+.profile-cursor{transform-box:view-box}
+.phase-list{max-height:95px;overflow:auto}
+.phase-list button,.ended-flight>button[data-action^=ended]{color:var(--sky);padding:5px 7px;border:1px solid var(--line);border-radius:6px;margin-top:5px;float:none;width:auto;height:auto;font-size:11px}
+.runway-threshold{display:block;margin:6px 0;line-height:1.5}
+.runway-threshold b{white-space:nowrap}
+@container(min-width:756px){
+  .following:not(.expanded) .tracker{scroll-padding-top:68px}
+  .following:not(.expanded) .tracker>.track-row:first-child{position:sticky;top:-13px;z-index:2;background:var(--surface,#0d2034);margin:-13px -15px 8px;padding:10px 15px;border-bottom:1px solid var(--line)}
+}
+.phase-list button[aria-pressed=true],.runway-threshold{color:var(--mint);font-weight:600}
+.summary-detail summary{cursor:pointer;color:var(--sky);margin:6px 0}
+.instrument-toggle[data-section]{display:block;text-align:left;min-height:30px}
+@media(prefers-reduced-motion:no-preference){.point-halo{animation:pointGlow 1.6s ease-in-out infinite alternate}}
+@keyframes pointGlow{from{opacity:.55}to{opacity:1}}
+.error-history{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.error-history svg{display:block;width:100%}
+.wind-comparison{max-height:90px;margin-top:8px}
+.route-weather button small{display:block;font-size:10px;color:var(--sub)}
+.layers select[data-limit]{background:var(--raised,#10283b);color:inherit;border-radius:6px;font:inherit;max-width:100%}
+.layers .resize-panel{display:grid;grid-template-columns:minmax(0,1fr);width:100%}
+.layers .resize-panel input{flex:1 1 0;width:0;min-width:0}
+.layers .appearance-fields{min-width:0;grid-template-columns:minmax(0,1fr)}
+.layers label:has(select[data-limit]){grid-column:1/-1;justify-content:space-between}
+.discovery{font-size:13px;overflow-wrap:anywhere;padding:12px 0}
+.discovery summary,.discovered strong{color:var(--mint);cursor:pointer}
+.discovery small{display:block;margin:5px 0;color:var(--sub)}
+.discovery button{background:var(--active,#13374d);color:var(--sky);padding:8px;border-radius:7px;margin:5px 0}
+.discovered,.discover-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:7px}
+.discovered{max-height:370px;overflow:auto;margin-bottom:10px}
+.discovered>small{grid-column:1/-1}
+.discovered article{padding:9px;background:var(--raised,#112538);border:1px solid var(--line);border-radius:9px}
+.discovered svg{display:block;color:var(--sky)}
+.discover-filters select{width:100%;max-width:100%}
 `;

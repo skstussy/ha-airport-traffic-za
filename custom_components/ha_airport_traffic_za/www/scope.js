@@ -32,7 +32,30 @@ const bounds = Object.fromEntries(
     }),
   ]),
 );
-function runwayLayer(rows, project, scale, extensions, labels) {
+// Live estimates only. One vote per aircraft, prefer its latest evidence.
+export function runwayActivity(card) {
+  if (!card.online || card.replay || !card.options.runways || !card.data || Date.now()-Date.parse(card.data.updated)>600000) return;
+  const votes=new Map();
+  const recent=[...(card.movements?.arrivals||[]),...(card.movements?.departures||[])];
+  for (const r of recent.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time))) {
+    const age=Date.now()-Date.parse(r.time);
+    if (r.runway_hint && r.id && r.time_source!=="calculated" && age>=0 && age<1200000)
+      votes.set(r.id,{end:r.runway_hint,source:"movement"});
+  }
+  for (const p of card.planes||[]) {
+    if (p.id && p.runway_hint && p.approach && !p.uncertain && !p.ground && Date.now()-Date.parse(p.observed)<360000)
+      votes.set(p.id,{end:p.runway_hint,source:"approach"});
+  }
+  const totals=new Map();
+  for (const {end} of votes.values()) totals.set(end,1+(totals.get(end)||0));
+  const best=[...totals].sort((a,b)=>b[1]-a[1])[0];
+  if (!best || best[1]*2<=votes.size) return;
+  const [end,n]=best;
+  const inbound=[...votes.values()].filter(v=>v.end===end && v.source==="approach").length;
+  return {end,n,inbound,total:votes.size};
+}
+
+function runwayLayer(rows, project, scale, extensions, labels,active) {
   const strips = rows.map(([a, lon, lat, b, lon2, lat2, width]) => {
     const [x, y] = project([lon, lat]), [u, v] = project([lon2, lat2]);
     const length = Math.hypot(u - x, v - y);
@@ -42,7 +65,20 @@ function runwayLayer(rows, project, scale, extensions, labels) {
     if (scale >= 12) {
       labels.push([a,x,y,-dx,-dy], [b,u,v,dx,dy]);
     }
+    const chosen=active===a || active===b;
+    const ax=active===a?x:u,ay=active===a?y:v,sign=active===a?1:-1;
+    // Match the backend lateral tolerance at the near and far gates.
+    const gate=(km,side)=>{
+      const width=Math.min(1.2,.45+km*.055)*scale*side;
+      return point(ax-sign*dx*km*scale+dy*width,ay-sign*dy*km*scale-dx*width);
+    };
     return `<g class="runway"><title>Runway ${esc(a)} / ${esc(b)}</title>
+      ${chosen?`<g class="active-runway" pointer-events="none">
+        <title>Estimated RWY ${esc(active)} · Geometric alignment only</title>
+        ${extensions?`<polygon points="${gate(0,-1)} ${gate(13.64,-1)} ${gate(16,-1)} ${gate(16,1)} ${gate(13.64,1)} ${gate(0,1)}" fill="#61f2d2" fill-opacity=".16" stroke="#61f2d2" stroke-dasharray="4 3"/>`:""}
+        <path d="M${point(x,y)}L${point(u,v)}" stroke="#61f2d2" stroke-width="${w+6}" stroke-linecap="round"/>
+        <circle cx="${ax}" cy="${ay}" r="6" stroke="#071421" fill="#ffca76"/>
+      </g>`:""}
       ${extensions ? `<path class="extension" d="M${point(x, y)}l${point(-dx * extent, -dy * extent)}M${point(u, v)}l${point(dx * extent, dy * extent)}" stroke="#8de2dc" opacity=".72" stroke-width="1.6" stroke-dasharray="6 5"/>` : ""}
       <path d="M${point(x,y)}L${point(u,v)}" stroke="#d6efff" stroke-width="${w + 2}"/>
       <path d="M${point(x,y)}L${point(u,v)}" stroke="#243f56" stroke-width="${w}"/>
@@ -105,7 +141,7 @@ export function basemap(data, scale, options, [east, north], home) {
     <defs><radialGradient id="vignette"><stop offset="53%" stop-color="#04101e" stop-opacity="0"/><stop offset="100%" stop-color="#04101e" stop-opacity=".5"/></radialGradient>
     <pattern id="lattice" width="40" height="40" patternUnits="userSpaceOnUse" x="20" y="10"><path d="M0 40V0H40" stroke="#83ddff" stroke-opacity=".14" fill="none"/></pattern></defs>
     <rect width="600" height="500" fill="url(#lattice)"/><rect width="600" height="500" fill="url(#vignette)"/></g>
-    ${strips ? runwayLayer(strips, project, scale, extensions, ends) : ""}
+    ${strips ? runwayLayer(strips, project, scale, extensions, ends,options.activeEnd) : ""}
     ${home ? `<g class="home" transform="translate(${point(hx,hy)})"><title>Home</title><path d="M-11 0L0-10 11 0H8V9H2V2H-2V9H-8V0Z" fill="#61f2d2" stroke="#071421" stroke-width="2"/></g>` : ""}
     ${strips && scale >= 12 ? "" : `<g transform="translate(${point(x, y)})" fill="#c5d8ff">
       <circle r="6" fill="#0d233c" stroke="#a7bcff" stroke-width="2"/>

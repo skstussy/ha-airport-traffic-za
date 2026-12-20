@@ -3,11 +3,12 @@ import {clock, esc, icon, num} from "./ui.js";
 import {compass} from "./aircraft.js";
 import runways from "./runways.js";
 
-const layers=["windsock","sky","hazards","rain","modelRain","modelCloud","modelWind","windCompass","particles","blend","modelRisk"];
+const layers=["windsock","sky","hazards","rain","modelRain","modelCloud","modelWind","windCompass","particles","streamlines","blend","modelRisk"];
 const preferenceKey=card=>"airport-weather-v1:"+(card._hass.user?.id || "local")+":"+card.icao;
 
 export function loadWeather(card,defaults) {
   card.weatherKey=preferenceKey(card);
+  card.limits={wind:20,vis:5,storm:true};
   card.rememberWeather=card.storageError=false;
   card.forecastOpen=false;
   card.hideTrends=null;
@@ -25,6 +26,9 @@ export function loadWeather(card,defaults) {
     const saved=JSON.parse(localStorage.getItem(card.weatherKey));
     if (!saved || typeof saved!=="object") return;
     card.rememberWeather=true;
+    if ([10,15,20,25,30,40].includes(saved.limits?.wind)) card.limits.wind=saved.limits.wind;
+    if ([1,3,5,8,10].includes(saved.limits?.vis)) card.limits.vis=saved.limits.vis;
+    if (typeof saved.limits?.storm==="boolean") card.limits.storm=saved.limits.storm;
     if (["surface","850","700","auto"].includes(saved.windLevel)) card.windLevel=saved.windLevel;
     if ([180,450,900].includes(saved.density)) card.density=saved.density;
     for (const k of layers) if (typeof saved[k]==="boolean") card.options[k]=saved[k];
@@ -38,7 +42,7 @@ export function saveWeather(card) {
   try {
     if (card.rememberWeather) {
       const values=Object.fromEntries(layers.map(k=>[k,card.options[k]]));
-      localStorage.setItem(card.weatherKey,JSON.stringify({...values,windLevel:card.windLevel,density:card.density,opacity:card.opacity,modelOpacity:card.modelOpacity,shadeOpacity:card.shadeOpacity}));
+      localStorage.setItem(card.weatherKey,JSON.stringify({...values,limits:card.limits,windLevel:card.windLevel,density:card.density,opacity:card.opacity,modelOpacity:card.modelOpacity,shadeOpacity:card.shadeOpacity}));
     } else localStorage.removeItem(card.weatherKey);
     card.storageError=false;
   } catch { card.storageError=true; }
@@ -70,12 +74,12 @@ const speed = n => finite(n) ? num(n," kt")+" · "+num(n*1.852," km/h") : "—";
 const direction = w => finite(w.wind) && w.wind >= 0 && w.wind <= 360 && w.speed_kt > 0;
 const from = w => w.speed_kt === 0 ? "Calm" : direction(w) ?
   String(w.wind).padStart(3,"0")+"° "+compass(w.wind) : w.wind === "VRB" ? "Variable" : "—";
-function warnings(w) {
+function warnings(w,limits={wind:20,vis:5,storm:true}) {
   const heavy=w.weather_codes?.some(c=>c.startsWith("+") && c.includes("RA"));
-  const alerts=(w.phenomena || []).map(k=>k==="rain" && heavy?"Heavy rain":descriptions[k]).filter(Boolean);
-  if (w.speed_kt>=20) alerts.push("Strong wind");
+  const alerts=(w.phenomena || []).filter(k=>k!=="storm" || limits.storm).map(k=>k==="rain" && heavy?"Heavy rain":descriptions[k]).filter(Boolean);
+  if (w.speed_kt>=limits.wind) alerts.push("Strong wind · "+w.speed_kt+" kt");
   if (w.gust_kt>=30) alerts.push("Gusts "+w.gust_kt+" kt");
-  if (finite(w.visibility_km) && !w.visibility_minimum && w.visibility_km<5) alerts.push("Reduced visibility");
+  if (finite(w.visibility_km) && !w.visibility_minimum && w.visibility_km<limits.vis) alerts.push("Reduced visibility");
   if (w.clouds?.some(c=>["BKN","OVC","VV"].includes(c.cover) && finite(c.base_ft) && c.base_ft<1000)) alerts.push("Low ceiling");
   return alerts.join(" · ");
 }
@@ -85,7 +89,7 @@ export const weatherAge=t=>finite(t)?Math.max(0,Math.floor((Date.now()-t)/60000)
 const severity=w=>w.phenomena?.some(k=>["hail","storm"].includes(k)) ? "severe" : "caution";
 const bearingOf=([,x,y,,u,v])=>Math.atan2((u-x)*Math.cos((v+y)*deg/2),v-y);
 const crosswind=(icao,w)=>direction(w) && runways[icao]?.some(row=>Math.abs(w.speed_kt*Math.sin(w.wind*deg-bearingOf(row)))>=15);
-const hazards=(icao,w)=>[warnings(w),crosswind(icao,w) && "Runway crosswind ≥15 kt"].filter(Boolean).join(" · ");
+const hazards=(icao,w,limits)=>[warnings(w,limits),crosswind(icao,w) && "Runway crosswind ≥15 kt"].filter(Boolean).join(" · ");
 const visibility = w => finite(w.visibility_km) ?
   (w.visibility_minimum ? "≥ " : "")+(w.visibility_km < 1 ? num(w.visibility_km*1000," m") : w.visibility_km+" km") : "—";
 const cloudText = w => (w.clouds || []).map(c =>
@@ -190,7 +194,11 @@ export function windAlignment(icao,w) {
 export function crosswinds(icao) {
   return (runways[icao] || []).map(row=>{
     const bearing=bearingOf(row);
-    return {label:row[0]+" / "+row[3],read:cell=>{
+    return {label:row[0]+" / "+row[3],head:cell=>{
+      const speed=cell?.[2],dir=cell?.[3];
+      if (speed===0) return 0;
+      return finite(speed) && finite(dir)?speed*Math.cos(dir*deg-bearing):null;
+    },read:cell=>{
       const speed=cell?.[2], dir=cell?.[3];
       if (speed===0) return 0;
       return finite(speed) && finite(dir) ? Math.abs(speed*Math.sin(dir*deg-bearing)) : null;
@@ -350,10 +358,10 @@ export function station(card) {
 export function stationBadge(card) {
   const {weather:w,options:o} = card;
   if (!o.weather || !w || card.browsingWeather || card.replay || (!o.sky && !o.hazards)) return "";
-  const report = [o.hazards && (hazards(card.icao,w) || w.weather_codes?.join(" ")),
+  const report = [o.hazards && (hazards(card.icao,w,card.limits) || w.weather_codes?.join(" ")),
     o.sky && cloudText(w),o.sky && finite(w.visibility_km) && "Vis "+visibility(w)].filter(Boolean);
   if (!report.length) return "";
-  return `<button class="wx-station ${o.hazards && hazards(card.icao,w) ? "wx-alert "+severity(w) : ""}" data-action="weather-info">
+  return `<button class="wx-station ${o.hazards && hazards(card.icao,w,card.limits) ? "wx-alert "+severity(w) : ""}" data-action="weather-info">
     ${esc(card.icao)} · ${clock(w.observed)} · ${esc(report.join(" · "))} · ${age(w)}</button>`;
 }
 
@@ -365,6 +373,11 @@ export function weatherLayers(card) {
       .map(([k,v])=>`<button data-action="weather-preset" data-preset="${k}">${v}</button>`).join("")}</div>
     ${Object.entries({windsock:"Windsock",sky:"Clouds & visibility",hazards:"Airport hazards",rain:"Rain radar",windCompass:"Wind compass"})
       .map(([k,v])=>`<label><input type="checkbox" data-layer="${k}" ${o[k]?"checked":""}>${v}</label>`).join("")}
+    ${o.hazards?`<b class="wx-title">Dashboard warnings</b>
+      <label>Wind ≥<select data-limit="wind" aria-label="Wind warning threshold">${[10,15,20,25,30,40].map(n=>`<option value="${n}" ${n===card.limits.wind?"selected":""}>${n} kt</option>`).join("")}</select></label>
+      <label>Visibility below<select data-limit="vis" aria-label="Visibility warning threshold">${[1,3,5,8,10].map(n=>`<option value="${n}" ${n===card.limits.vis?"selected":""}>${n} km</option>`).join("")}</select></label>
+      <label><input type="checkbox" data-limit="storm" ${card.limits.storm?"checked":""}>Storm warning</label>
+      <small>Station banner and hourly watch list only. METAR details and Home Assistant automations keep their existing thresholds.</small>`:""}
     <label><input type="checkbox" data-remember ${card.rememberWeather?"checked":""}>Remember at ${esc(card.icao)}</label>
     ${card.storageError?"<small>Browser storage unavailable</small>":""}
     <small>${card.replay ? "Current station reports hidden in replay." : card.weather ?
@@ -373,7 +386,7 @@ export function weatherLayers(card) {
     ${o.rain ? `<label class="wx-opacity">Radar opacity <input aria-label="Rain opacity" type="range" min="10" max="100" step="5" data-opacity value="${card.opacity}"><output>${card.opacity}%</output></label>
       <small>${card.replay ? "Rain follows recorded time." : "Past 2 hours · 10-minute frames"} · Coverage can vary.</small>` : ""}
     <b class="wx-title">Hourly model · Open-Meteo</b>
-    ${Object.entries({modelRain:"Model rain",modelCloud:"Model clouds",modelWind:"Model wind",particles:"Wind particles",blend:"Blend shading",modelRisk:"Model risks"})
+    ${Object.entries({modelRain:"Model rain",modelCloud:"Model clouds",modelWind:"Model wind",particles:"Wind particles",streamlines:"Wind streamlines",blend:"Blend shading",modelRisk:"Model risks"})
       .map(([k,v])=>`<label><input type="checkbox" data-layer="${k}" ${o[k]?"checked":""}>${v}</label>`).join("")}
     <label class="wx-opacity">Wind altitude <select data-wind-level>
       ${[["surface","Surface · 10 m"],["850","850 hPa · ~5,000 ft"],["700","700 hPa · ~10,000 ft"],["auto","Auto · Follow / replay"]].map(([v,label])=>

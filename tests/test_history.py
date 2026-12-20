@@ -292,3 +292,33 @@ def test_future_forecast_verified_only_after_matching_report():
     ]
     other.prune(later + timedelta(days=2))
     assert not other.forecasts
+
+
+def test_daily_runway_counts_and_change_evidence():
+    h = FlightHistory(1)
+    for i, end in enumerate(["01", "01", "19", "19"]):
+        at = i * 90
+        h.record(
+            [sample(at, id=str(i), runway_hint=end, approach="final")],
+            90,
+            NOW + timedelta(seconds=at),
+        )
+    h.record([sample(360, id="3", vertical_fpm=700)], 90, NOW + timedelta(seconds=360))
+    h.record(
+        [sample(450, id="3", runway_hint="19", approach="final")], 90, NOW + timedelta(seconds=450)
+    )
+    h.record(
+        [
+            sample(540, id="3", runway_hint="19", airport_event="arrival", ground=True),
+            sample(540, id="4", runway_hint="19", airport_event="departure"),
+        ],
+        90,
+        NOW + timedelta(seconds=540),
+    )
+    list(h.tracks.values())[0]["outcome"] = "Probable landing"
+    a = h.read(day="2026-12-19", now=NOW + timedelta(minutes=10))["activity"]
+    assert a["runways"]["01"] == {"approach": 2, "estimated": 1}
+    assert a["runways"]["19"] == {"approach": 3, "arrival": 1, "departure": 1}
+    assert a["arrivals"] == 1 and a["estimates"]["Repeated approach"] == 1
+    assert [d["end"] for d in a["directions"]] == ["01", "19"]
+    assert len(a["groups"]["totals"]["RWY 19"]) == 3
