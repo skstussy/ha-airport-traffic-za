@@ -6,7 +6,51 @@ from datetime import UTC, datetime, timedelta, timezone
 from math import isfinite
 from uuid import uuid4
 
+from .flight_events import AIRLINES, flight_code
 from .route_data import PLACES
+
+FOREIGN_OPERATORS = {
+    name
+    for prefix, (_, name) in AIRLINES.items()
+    if prefix not in {"LNK", "KEM", "SFR", "GBB", "SAA"}
+}
+
+
+def scheduled_routes(services, tracks, event):
+    """Link only one service to one visit. Invalidate matches that become ambiguous."""
+    by_number = defaultdict(list)
+    for t in tracks:
+        number, operator = flight_code(t.get("booking_code") or t.get("flight_number") or t["name"])
+        if operator not in AIRLINES:
+            continue
+        for p in t["points"]:
+            if (
+                p.get("event") == event
+                and not p.get("uncertain")
+                and not p.get("maneuver")
+                and (not p.get("airline") or p["airline"] == AIRLINES[operator][1])
+            ):
+                by_number[number].append((t, p["time"]))
+    matches = defaultdict(list)
+    for row in services:
+        number, _ = flight_code(row["flight"])
+        if number not in by_number:
+            continue
+        scheduled = datetime.fromisoformat(row["scheduled"]).timestamp() * 1000
+        visits = [
+            t
+            for t, when in by_number[number]
+            if abs(when - scheduled) <= 5400000
+            and (not row.get("id") or row["id"] == t["id"])
+            and (not row.get("registration") or row["registration"] == t["registration"])
+        ]
+        for t in visits:
+            matches[t["key"]].append(
+                row["airport"] if len(visits) == 1 and not row.get("cancelled") else None
+            )
+    for key, codes in matches.items():
+        yield key, codes[0] if len(codes) == 1 and codes[0] in PLACES else None
+
 
 WINDOW = 2 * 3600 * 1000
 MAX_TRACKS = 100
@@ -581,10 +625,19 @@ class FlightHistory:
                 ]
                 if len(visits) == 1:
                     candidates[visits[0]["key"]].add(row[field])
+            services = board.get("_services", {}).get(direction, [])
+            if services:
+                for key, code in scheduled_routes(services, self.tracks.values(), direction[:-1]):
+                    if key not in candidates:
+                        candidates[key].add(code)
             for key, codes in candidates.items():
                 t = self.tracks[key]
                 code = next(iter(codes))
-                if len(codes) != 1 or any(p.get(field) and p[field] != code for p in t["points"]):
+                if (
+                    not code
+                    or len(codes) != 1
+                    or any(p.get(field) and p[field] != code for p in t["points"])
+                ):
                     if t.pop("matched_" + field, None):
                         modified = True
                     continue
@@ -901,6 +954,7 @@ class FlightHistory:
                                         if route and not p.get(endpoint)
                                         else {}
                                     ),
+                                    "foreign_operator": p.get("airline") in FOREIGN_OPERATORS,
                                     "international": route in PLACES and PLACES[route][2] != "ZA",
                                     **(
                                         {"outcome": t["outcome"]}

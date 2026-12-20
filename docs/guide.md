@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.35.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.36.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,32 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.36.0
+
+### Set up Airport TV
+
+Start **Automatic airport director** and choose **TV**. The radar fills the screen and hides the usual panels. The Director shows the selected flight, operator, aircraft and route when known. **Next** lists up to three other eligible aircraft. New reports can reorder this list. Tap an aircraft for a 30-second inspection or use **Resume** to return sooner. **Exit TV** brings back the controls. **■ Director** ends automatic selection.
+
+Open the gear beside Director to opt into **Early scans on reliable descents**. This preference is saved per airport and user in this browser. The option appears for administrators with one free radar airport on the standard 210-second interval and 500-request daily allowance. A selection can request up to three earlier scans while the dashboard is visible. An early timing retry counts towards that limit. Home Assistant checks the shared budget and can decline. The normal radar schedule continues. Turn the option off to use scheduled polls only.
+
+### Read the approach display
+
+Choose **Follow → Illustrate lost final** or let Director select a flight. The solid aircraft stays at its last report. A hollow symbol estimates progress along a supported final to the runway threshold. The countdown uses the reported ground speed. At zero, wait for another report. If contact drops, an eligible approach can continue as a short, unconfirmed landing illustration. Aircraft family and speed influence the roll and braking. A new report replaces the estimate. The calculated positions stay out of history, sensors and alerts.
+
+**Show instruments** adds ground speed in knots, true track in degrees and reported altitude in feet. On aligned approaches a runway marker shows direction. The approach profile uses a dashed 3° line ending 50 ft above airport elevation. Height within 50 ft of field elevation is described as approximately ground level. Terrain directly beneath the aircraft can differ. These estimates are for hobby viewing only.
+
+### Replay a runway movement
+
+In **Airport replay → Runway clips**, choose **Watch matches**. Switch on **Track side view** to follow the aircraft along the strip. Try **Large side view** and **Slow motion** together. Drag the slider to examine the gear at touchdown. Mist, rain and wet runway effects depend on an airport observation from the preceding 90 minutes. The illustrated scene cannot establish the actual runway surface condition.
+
+**Sound** starts off. Turn it on to hear a locally generated engine and a brief tyre sound on landing. Pausing or seeking quiets the audio. Leaving the movement queue closes it. No aircraft recordings or sound downloads are used.
+
+### Review daily spotting
+
+Open **Daily spotting** in **Runway clips**. The summary counts distinct aircraft in the selected SAST recording, including aircraft without runway events. If there are no clips, look in the airport replay panel. A partial recording covers only its own time range. Busiest hour uses distinct aircraft in each clock hour. Least common types are relative to this recording.
+
+Choose a collection for up to ten supported movements across the recording. These buttons ignore search filters. Use **Highlights** instead to work within your current filters. A warning flags conflicting identities and keeps them out of automatic collections. The **International** playlist requires a known foreign endpoint. A retained movement can match a unique timetable flight within 90 minutes. **International operator** uses the identified airline and makes no claim about its route.
 
 ## New controls in 0.35.0
 

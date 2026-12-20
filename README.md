@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.36.0
+
+- **Airport TV.** Start Automatic airport director and choose **TV** for a fullscreen radar with flight details and up to three upcoming aircraft. Tap an aircraft to inspect it for 30 seconds, or choose **Resume**.
+- **Landing continuation.** A hollow marker estimates progress to the threshold on supported close and extended finals. Follow shows the countdown and confidence. After signal loss, the illustrated rollout varies with aircraft family and speed.
+- **Cinematic replay.** Try **Track side view** for a moving runway, more distinct aircraft profiles, animated fans and landing gear, and weather effects from recorded airport reports. **Sound** adds locally synthesised engines and touchdown sounds. It starts off.
+- **Follow instruments.** Read ground speed, true track and reported altitude on scales. Compare an aligned approach with a geometric 3° reference and see how old the report is.
+- **Daily spotting.** Open **Airport replay → Runway clips → Daily spotting** for the busiest hour, airline and type counts, and curated collections. Separate filters distinguish international routes from foreign operators.
+
+Early scans are optional and off by default. Eligible administrators can enable them in Director settings. The existing free quota and regular radar interval still apply. Native Home Assistant themes and Midnight remain available. No new key, subscription or external service is required.
+
+Illustrations are for hobby viewing. They never confirm a landing, change a recorded position or trigger an airport event.
+
+[See the 0.36.0 guide](docs/guide.md#new-controls-in-0360).
+
 ## What’s new in 0.35.0
 
 - **Longer final approaches.** Follow can illustrate a well-supported descent from up to 16 km away. A hollow marker shows estimated progress towards the threshold while the reported aircraft stays visible.

@@ -1,6 +1,7 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
 import { identify, editType } from "./identification.js";
-import { directLive, toggleDirector, directorSettings, directorBadge, animateDirector } from "./live-director.js";
+import { muteReplay } from "./cinema.js";
+import { inspectAircraft, directLive, toggleDirector, directorSettings, directorBadge, animateDirector } from "./live-director.js";
 import { openClips, directorAction, seekClip } from "./director.js";
 import { animateContinuation } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
@@ -303,12 +304,30 @@ class AirportTrafficZA extends HTMLElement {
         if (action==="edit-type") return editType(this,el.dataset.plane);
         if (action==="director-options") return directorSettings(this);
         if (action==="live-director") return toggleDirector(this);
-        if (["follow","play-follow","auto-replay","previous","next","boost"].includes(action)) this.director=null;
+        if (this.director && action==="airport-tv") {
+          const d=this.director;
+          d.tv=!d.tv;
+          if (d.tv && !this.matches(":fullscreen,[wide-map]")) {
+            d.tvEntered=true;
+            return fullscreen(this);
+          }
+          if (!d.tv && d.tvEntered) {d.tvEntered=false;return fullscreen(this);}
+          return this.render();
+        }
+        if (this.director && action==="resume-director") {
+          this.director.until=0;
+          return this.render();
+        }
+        if (["follow","stop-follow","play-follow","auto-replay","previous","next"].includes(action)) {
+          if (this.boost?.automatic) this.boost=null;
+          this.director=null;
+        }
         if (action==="runway-clips") return openClips(this);
-        if (["loop","camera","camera-mode","side-size","slow-focus","bookmark","movement","step-movement","all-scans"].includes(action))
+        if (["loop","camera","camera-mode","side-size","slow-focus","side-track","replay-sound","bookmark","movement","step-movement","all-scans"].includes(action))
           return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
-          this.boost=this.boost?.left?null:{session:this.session,left:3,note:"Early scans complete"};
+          if (this.director) this.director.holdScans=true;
+          this.boost=this.boost?.left || this.boost?.waiting?null:{session:this.session,left:3,note:"Early scans complete"};
           this.render();
           return;
         }
@@ -494,7 +513,8 @@ class AirportTrafficZA extends HTMLElement {
           }
           return;
         }
-        if (this.session && (this.session.archived || this.session.id !== el.dataset.id)) resetView(this);
+        if (this.director) inspectAircraft(this,el.dataset.id);
+        else if (this.session && (this.session.archived || this.session.id !== el.dataset.id)) resetView(this);
         this.replay = null;
         this.selected = el.dataset.id;
         this.mode = "live";
@@ -550,6 +570,7 @@ class AirportTrafficZA extends HTMLElement {
     this.timer = setInterval(() => this.tick(), 1000);
   }
   disconnectedCallback() {
+    muteReplay(this);
     syncHeading(this,true);
     this.cancelUpgrade();
     for (const event of ["pointerdown","keydown","wheel","visibilitychange"])
@@ -1028,6 +1049,8 @@ class AirportTrafficZA extends HTMLElement {
       this.mapKey = mapKey;
     }
     const wide = this.matches(":fullscreen") || this.hasAttribute("wide-map");
+    const tv=wide && this.director?.tv;
+    this.toggleAttribute("airport-tv",!!tv);
     const fieldFrame=windFrame(this,modelFrame(this));
     const outlook=forecastPanel(this);
     const routes = current && !current.historical ? [
@@ -1101,7 +1124,7 @@ class AirportTrafficZA extends HTMLElement {
        ${station(this)}
        ${pathOverview(this,scale)}${exitMarker(this,scale)}
        ${markers}${this.estimatePosition && this.follow && !frame?`<g class="position-estimate" data-scale="${scale}" pointer-events="none" stroke="#ffd28a" stroke-width="2" fill="none"></g>`:""}</g></svg>
-       ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : miniPanel(this)}
+       ${tv ? "" : wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : miniPanel(this)}
        ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay · Scan" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
@@ -1321,7 +1344,6 @@ class AirportTrafficZA extends HTMLElement {
     const section = this.tab + this.mode + this.filter + this.query;
     if (this.previousTab === section) list.scrollTop = scroll;
     this.previousTab = section;
-    updateEstimate(this);
     drawRain(this, scale);
     drawField(this,fieldFrame,scale,cloudTransition(this,fieldFrame));
     refreshModel(this);
@@ -1329,6 +1351,7 @@ class AirportTrafficZA extends HTMLElement {
     if (wide) positionPanel(this);
     animateReplay(this, scale);
     if (this.lost || this.follow) animateContinuation(this,scale);
+    updateEstimate(this);
     if (wide && this.reveal && panel) {
       const target=root.querySelector(this.reveal);
       if (target) {

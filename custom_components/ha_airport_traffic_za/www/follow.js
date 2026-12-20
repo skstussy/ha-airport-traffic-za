@@ -1,5 +1,6 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
+import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
 import { approachDisplay, extendedEvidence } from "./approach.js";
 import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
@@ -9,7 +10,7 @@ import { clock, esc, num } from "./ui.js";
 import { routeWeather, followModel, airportProgress, localWind } from "./forecast.js";
 import { airportMotion, animateAirport, rollStrip, runwayClips, continuation, finalLeg } from "./airport-motion.js";
 import { recordingMatches, strip as runwayAxis } from "./runway-evidence.js";
-import { cameraPreferences, movementRail, selectMovement, advanceMovement, cue, updateProgress, clipPosition } from "./director.js";
+import { spottingReport, cameraPreferences, movementRail, selectMovement, advanceMovement, cue, updateProgress, clipPosition } from "./director.js";
 import runways from "./runways.js";
 import { followWeather } from "./weather.js";
 
@@ -339,6 +340,7 @@ export function showHistory(card, track, index=0) {
   card.session = {...track, archived:true};
   if (track.airport) {
     for (const frame of track.points) for (const p of frame.planes) applyArchiveTypes(card,[p]);
+    card.session.spotting=spottingReport(track.points);
     card.session.tracks=indexFlights(track.points);
     card.session.matches=recordingMatches(card,track.points);
     card.session.clips=runwayClips(card,track.points);
@@ -493,6 +495,7 @@ export function animateReplay(card, scale) {
   const r = card.replay;
   cancelAnimationFrame(card.clipFrame);
   if (r) r.animations=[];
+  mixReplay(card);
   if (!r || (!r.playing && !r.queue && r.hold==null) || !card.isConnected) return;
   const duration = r.queue?r.duration*(1-clipPosition(r)):
     r.hold!=null?r.duration*(1-r.hold):Math.max(1,r.next-Date.now());
@@ -502,6 +505,7 @@ export function animateReplay(card, scale) {
       if (!card.isConnected || card.replay!==r || !r.queue) return;
       const t=clipPosition(r);
       updateProgress(card,t);
+      mixReplay(card,t);
       if (r.slow && r.playing) for (const a of r.animations) {
         a.pause();
         a.currentTime=t*r.duration+a.effect.getTiming().delay;
@@ -823,8 +827,9 @@ function summary(card,points,ended=false) {
   const movement=valid.findLast(p=>p.event==="arrival" || p.event==="departure")?.event;
   const approach=valid.some(p=>p.approach);
   const outcome=card.session.outcome || (card.lost && !card.replay ? phaseText(card) : "");
+  const landing=outcome?.match(/^(Possible|Probable) landing/)?.[0];
   const label=movement==="arrival"?"Arrival · ground confirmed":movement==="departure"?"Probable departure":
-    approach?"Possible arrival · unconfirmed":valid.some(p=>p.phase==="Taking off")?"Probable departure":
+    landing?landing+" · unconfirmed":approach?"Possible landing · unconfirmed":valid.some(p=>p.phase==="Taking off")?"Probable departure":
     legs>=2 && !points.some(p=>p.gap || p.ground || p.uncertain) && valid.every(p=>p.alt>=10000) &&
       Math.hypot(first.x-last.x,first.y-last.y)>=card.data.radius_km?"Possible overflight":"Movement undetermined";
   const stats=distanceStats(points);
@@ -835,7 +840,7 @@ function summary(card,points,ended=false) {
     ${gapDistance(points)}
     ${stats.legs?`<small>Recorded distance ${stats.km.toFixed(1)} km · Peak ${peakReading(points,"alt"," ft")}</small>`:""}
     ${maneuver?`<small>${esc(maneuver.maneuver)}</small>`:""}
-    ${outcome?`<small>${esc(outcome)}</small>`:""}
+    ${outcome && !landing?`<small>${esc(outcome)}</small>`:""}
     <small>${points.every(p=>p.ground)?"Ground reports only":legs?`Climb ${num(up," ft")} · Descent ${num(down," ft")}`:"Insufficient altitude samples"} · ${points.length} report${points.length===1?"":"s"}</small>
     <details class="summary-detail" ${card.summaryOpen?"open":""}><summary>Flight breakdown</summary>
       <small>Peak speed ${peakReading(points,"speed"," kt")} · ${valid.length} reliable reports</small>
@@ -985,26 +990,62 @@ function boostAvailable(card) {
     radar.free_airports===1 && radar.radar_daily_limit===500;
 }
 
+// Give the server a margin beyond its 90 s minimum (clock skew and fetch latency).
+const scanDelay=95000;
+export function armDirectorScan(card,d,p) {
+  if (!d.early || !p.approach || !["likely","final"].includes(p.approach) ||
+      !boostAvailable(card) || !(p.vertical_fpm< -100) || !card.session || card.boost ||
+      d.declined===card.data.updated || d.holdScans) return;
+  card.boost={session:card.session,left:3,automatic:true,note:"Early scans complete"};
+}
+
+function syncScan(card,boost,text) {
+  if (boost!==card.boost) return;
+  const active=boost.left>0 || boost.waiting;
+  for (const el of card.shadowRoot.querySelectorAll('[data-action="boost"]')) {
+    if (el.getAttribute("aria-pressed")===String(active)) continue;
+    el.setAttribute("aria-pressed",String(active));
+    el.textContent=active?"Stop early scans":"Early scans · up to 3";
+  }
+  for (const el of card.shadowRoot.querySelectorAll("[data-boost-state]")) el.textContent=text;
+}
+
 function boostTick(card) {
   const boost=card.boost;
   if (!boost || boost.session!==card.session || !boostAvailable(card)) return;
   const last=card.session.points.at(-1);
   const age=Date.now()-Date.parse(card.data.updated);
-  const eligible=!last.uncertain && !last.ground && (last.approach || last.vertical<=-300);
+  const eligible=!last.uncertain && !last.ground && !last.maneuver && !last.gap && !identityCheck(last).warning &&
+    (boost.automatic ? card.director?.early && (last.final || last.likely) && last.vertical< -100 :
+      last.approach || last.vertical<=-300);
   const active=boost.left>0 && eligible && age<180000;
   const text=boost.waiting?"Requesting earlier scan…":!boost.left?boost.note:
-    !active?"Waiting for descent or next scan":`Early scan check in ${Math.max(0,Math.ceil((90000-age)/1000))}s · ${boost.left} left`;
-  for (const el of card.shadowRoot.querySelectorAll("[data-boost-state]")) el.textContent=text;
-  if (!active || age<90000 || boost.waiting || boost.updated===card.data.updated ||
-      card.offscreen || document.hidden || !card.isConnected || card.shadowRoot.querySelector("dialog[open]")) return;
-  boost.updated=card.data.updated;
+    !active?"Waiting for descent or next scan":`Early scan check in ${Math.max(0,Math.ceil(Math.max(scanDelay-age,(boost.retryAt||0)-Date.now())/1000))}s · ${boost.left} left`;
+  syncScan(card,boost,text);
+  if (!active || age<scanDelay || boost.waiting || boost.updated===card.data.updated ||
+      boost.retryAt>Date.now() || card.offscreen || document.hidden || !card.isConnected ||
+      card.shadowRoot.querySelector("dialog[open]")) return;
+  const stamp=boost.updated=card.data.updated;
   boost.waiting=true;
   boost.left--;
+  const end=note=>{
+    boost.note=note;
+    boost.left=0;
+    if (card.director && boost===card.boost) card.director.declined=stamp;
+  };
   card._hass.callWS({type:"ha_airport_traffic_za/follow_refresh",icao:card.icao,aircraft:last.id||card.session.id})
     .then(result=>{
-      if (!result?.refreshed) {boost.note="Regular scans · No early refresh available";boost.left=0;}
-    }).catch(()=>{boost.note="Regular scans · Early refresh unavailable";boost.left=0;})
-    .finally(()=>{boost.waiting=false;});
+      if (result?.refreshed) return;
+      if (result?.retry_after>0 && !boost.retried && boost.left && age+result.retry_after*1000<178000) {
+        boost.retried=true;
+        boost.updated=null;
+        boost.retryAt=Date.now()+result.retry_after*1000;
+      } else end("Regular scans · No early refresh available");
+    }).catch(()=>end("Regular scans · Early refresh unavailable"))
+    .finally(()=>{
+      boost.waiting=false;
+      if (card.boost===boost) syncScan(card,boost,boost.left?"Checking free quota…":boost.note);
+    });
 }
 
 function estimateControl(card) {
@@ -1087,7 +1128,8 @@ function threshold(card,p) {
   const [dx,dy]=vector;
   const km=Math.hypot(dx,dy),r=p.track*Math.PI/180;
   const closing=(dx*Math.sin(r)+dy*Math.cos(r))/km;
-  if (!(km>.1 && km<=16.2 && closing>.9)) return "";
+  if (km<=.1) return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} · At threshold on last report · Touchdown unconfirmed</small>`;
+  if (!(km<=16.2 && closing>.9)) return "";
   const t=p.time+km*3600000/(p.speed*1.852*closing);
   const descent=Number.isFinite(p.vertical) && p.vertical<0 ?
     `<br>Descent · ${Math.round(-p.vertical*60/p.speed)} ft/NM · ${(-Math.atan(p.vertical*60/(p.speed*6076))*180/Math.PI).toFixed(1)}° at report`:"";
@@ -1150,7 +1192,14 @@ function approachGraph(card,points,index) {
     return [{i,alt:p.alt,d:Math.hypot(...delta)}];
   });
   if (samples.length<2) return "";
-  const range=Math.max(1,...samples.map(s=>s.d)),hi=Math.max(100,...samples.map(s=>s.alt)),lo=Math.min(0,...samples.map(s=>s.alt));
+  const range=Math.max(1,...samples.map(s=>s.d));
+  const field=card.data.airport_elevation_ft;
+  const reference=Number.isFinite(field);
+  const start=reference?field+50:0;
+  const span=Math.min(range,16),top=start+span*3280.84*Math.tan(Math.PI/60);
+  const hi=Math.max(100,...samples.map(s=>s.alt),reference?top:0);
+  const lo=Math.min(reference?field:0,...samples.map(s=>s.alt));
+  const glide=reference?`<path class="glide-line" d="M${286-268*span/range} ${82-72*(top-lo)/(hi-lo)}L286 ${82-72*(start-lo)/(hi-lo)}" stroke="#ffcb72" stroke-width="2" stroke-dasharray="4 3" fill="none"/>`:"";
   let path="";
   const dots=samples.map(({i,alt,d},j)=>{
     const x=286-268*d/range,y=82-72*(alt-lo)/(hi-lo);
@@ -1160,9 +1209,10 @@ function approachGraph(card,points,index) {
   const s=samples.find(p=>p.i===index);
   return `<div class="approach-chart"><b>RWY ${esc(end)} · Approach profile</b>
     <small>${s?`${num(s.alt," ft")} · ${s.d.toFixed(1)} km to threshold`:"Select a recorded point"} · Reported altitude</small>
+    ${reference?'<small>Dashed amber · 3° reference over the last 16 km · 50 ft at threshold</small>':""}
     <svg viewBox="0 0 300 103" aria-label="Altitude versus straight-line distance to runway threshold">
       <path d="M18 82H286V8" fill="none" stroke="#66859c" stroke-dasharray="3 3"/>
-      <path d="${path}" fill="none" stroke="#84c8ff" stroke-width="2"/>${dots}
+      ${glide}<path d="${path}" fill="none" stroke="#84c8ff" stroke-width="2"/>${dots}
       <g fill="#cee6f8" font-size="10"><text x="14" y="97">${range.toFixed(1)} km</text><text x="286" y="97" text-anchor="end">Threshold · 0 km</text></g>
     </svg></div>`;
 }
@@ -1246,6 +1296,10 @@ function identification(p,registration) {
   return `<small class="${id.warning?"amber":"identity-note"}">${p.corrected?"Local type · "+esc(p.type)+" · ":""}ID confidence · ${id.confidence}${id.warning?" · ⚠ "+esc(id.warning):""}</small>`;
 }
 
+function confidence(leg) {
+  return "Landing estimate · "+(leg.confidence==="Matched" && leg.consistent?"Higher confidence":"Tentative");
+}
+
 function landingPanel(card) {
   if (card.replay || card.session.archived) return "";
   const leg=continuation(card);
@@ -1256,16 +1310,20 @@ function landingPanel(card) {
     const p=card.session.points.at(-1);
     const extended=p.runway_hint && (p.final || p.likely) && (Math.hypot(p.x,p.y)>8 || !p.final);
     const reason=p.gap?"Gap in radar reports":p.maneuver?"Possible go-around":p.uncertain || identityCheck(p).warning?"Uncertain reading":
+      Math.hypot(p.x,p.y)>16?"Outside the 16 km preview range":
+      (p.final || p.likely) && !p.runway_hint?"Waiting for a reliable runway match":
       extended && extendedEvidence(card,p,card.session.points.at(-2),p.runway_hint) ||
       (!(p.final || p.likely) || p.ground?"No airborne final":!(p.vertical< -100)?"Descent unconfirmed":"Insufficient runway alignment or speed evidence");
     const camera=aligned && card.session.auto && card.options.runways;
     const offer=card.lost && !enabled && finalLeg(card);
-    return button+(camera?`<small class="mint">Runway camera · Est. RWY ${esc(aligned.end)} · Observed position${aligned.extended && enabled?" · Extended final · Hollow marker estimates progress to threshold":""}</small>`:
+    const forecast=aligned && enabled?`<small class="landing-confidence">${confidence(aligned)} · Est. threshold <b data-touchdown="${aligned.eta}">${aligned.eta>Date.now()?"in "+elapsedTime(Date.now(),aligned.eta):"awaiting another report"}</b></small>`:"";
+    return button+forecast+(camera?`<small class="mint">Runway camera · Est. RWY ${esc(aligned.end)} · Observed position${aligned.extended && enabled?" · Extended final · Hollow marker estimates progress to threshold":""}</small>`:
       offer?'<small class="amber">Contact lost on final · Enable the illustration to preview a possible landing</small>':
       enabled && !aligned?`<small>Waiting for a reliable aligned final · ${reason}${card.lost?" · Last fix retained":""}</small>`:"");
   }
   const eta=leg.eta>Date.now()?"in "+elapsedTime(Date.now(),leg.eta):"awaiting another report";
-  return `${button}<div class="continuation"><small>Unconfirmed · Est. touchdown <b data-touchdown="${leg.eta}">${eta}</b> · Watching for contact</small>
+  leg.kind=phaseText(card).match(/^(Possible|Probable) landing/)?.[0] || "Possible landing";
+  return `${button}<div class="continuation"><small>${confidence(leg)} · Unconfirmed · Est. touchdown <b data-touchdown="${leg.eta}">${eta}</b> · Watching for contact</small>
     ${rollStrip([leg],card)}<small>Last report retained · Illustration only</small></div>`;
 }
 
@@ -1293,6 +1351,7 @@ function airportPanel(card,compact) {
     <small>${esc(card.session.day)} · Scan ${clock(sample.time,true)} SAST · ${r.index+1}/${r.points.length}</small>
     ${compact?timeline(card,true):""}
     ${movementRail(card)}
+    ${!card.session.clips.length && card.session.spotting?`<details><summary>Daily spotting · Selected recording</summary>${card.session.spotting}</details>`:""}
     ${r.illustrate!==false && r.points.length>1?'<small class="amber">Illustrated motion · Times and readings stay on the recorded scan</small>':""}
     ${rollStrip(plans,card)}
     <small>${sample.planes.length} recorded · Live board updates separately</small>
@@ -1328,7 +1387,7 @@ function strip(card,points) {
   const speed=Number.isFinite(fix.speed)?`<span>${num(fix.speed," kt")}</span>`:"";
   return `<div class="flight-strip" aria-label="Flight instruments">
     ${fix.ground?'<span>Ground</span>':`<span>${num(fix.alt," ft")}</span>`}${speed}${vectorReadout(fix)}
-    ${legs?`<span>${km.toFixed(fix.ground?2:1)} km</span>`:""}
+    ${legs?`<span>Track ${km.toFixed(fix.ground?2:1)} km</span>`:""}
     ${live?`<span title="Time following" data-duration-start="${Number(since)}">${elapsedTime(since,Date.now())}</span>`:`<span>${points.length>1?time:"1 report"}</span>`}</div>`;
 }
 

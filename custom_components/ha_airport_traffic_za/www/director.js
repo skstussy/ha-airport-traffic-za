@@ -1,5 +1,6 @@
 // The director has its own movement cursor. Its index always points to a
 // real scan, even when several aircraft share a timestamp.
+import { toggleSound, mixReplay } from "./cinema.js";
 import { rollStrip, animateStrips } from "./airport-motion.js";
 import { clock, esc } from "./ui.js";
 import { aircraftIcon, identityCheck } from "./tracking.js";
@@ -21,7 +22,7 @@ export function cameraPreferences(card) {
 }
 
 const clipId=c=>JSON.stringify([c.p.id,c.p.time,c.kind]);
-const highlight=c=>c.leg && ["Matched","Strong estimate"].includes(c.confidence);
+const highlight=c=>c.leg && !identityCheck(c.p).warning && ["Matched","Strong estimate"].includes(c.confidence);
 
 // Free feeds often lack routes. Only use a unique service already matched
 // by HA to this aircraft and movement. Never infer a country from a callsign.
@@ -38,6 +39,8 @@ function international(card,{takeoff,p}) {
 
 function topicsFor(card,c,airline) {
   const p=c.p, tags=[];
+  if (identityCheck(p).warning) return tags;
+  if (p.foreign_operator) tags.push("International operator");
   if (highlight(c)) tags.push(c.takeoff?"Best departures":"Best approaches");
   if (international(card,c)) tags.push("International");
   if (aircraftIcon(identityCheck(p).type)[0]==="Wide-body") tags.push("Wide-body");
@@ -67,6 +70,33 @@ export function pickHighlights(card,list) {
     }
   }
   return chosen.sort((a,b)=>a.index-b.index);
+}
+
+// Count distinct aircraft, not observations. Only compare the loaded SAST
+// interval, which may be a partial day. Never add illustrated positions.
+export function spottingReport(frames) {
+  const seen=new Map(), hours=new Map();
+  for (const frame of frames) for (const p of frame.planes) {
+    if (!p.id || p.uncertain || identityCheck(p).warning) continue;
+    const hour=new Date(p.time+7200000).getUTCHours();
+    if (!hours.has(hour)) hours.set(hour,new Set());
+    hours.get(hour).add(p.id);
+    const item=seen.get(p.id);
+    seen.set(p.id,{type:p.type||item?.type,airline:p.airline||item?.airline});
+  }
+  if (!seen.size) return "";
+  const ranked=field=>{
+    const counts=new Map();
+    for (const row of seen.values()) if (row[field])
+      counts.set(row[field],(counts.get(row[field])||0)+1);
+    return [...counts].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
+  };
+  const types=ranked("type"), airlines=ranked("airline");
+  const [hour,traffic]=[...hours].sort((a,b)=>b[1].size-a[1].size)[0];
+  const top=rows=>rows.slice(0,3).map(([k,n])=>esc(k)+" ("+n+")").join(" · ");
+  return `<small>${seen.size} aircraft · Busiest hour ${String(hour).padStart(2,"0")}:00 SAST (${traffic.size})</small>
+    ${airlines.length?`<small>Airlines · ${top(airlines)}</small>`:""}
+    ${types.length?`<small>Types · ${top(types)}</small><small>Least common · ${top(types.filter(t=>t[1]===types.at(-1)[1]))}</small>`:""}`;
 }
 
 // One clock drives the camera, map, phase label and side elevation. Store a
@@ -155,6 +185,7 @@ export function seekClip(card,input) {
   r.notice="";
   card.shadowRoot.querySelector(".director [role=status]")?.remove();
   cue(r,card.rate,false,input.valueAsNumber/1000);
+  mixReplay(card);
   const root=card.shadowRoot;
   for (const a of r.animations||[]) {
     a.pause();
@@ -167,7 +198,9 @@ export function seekClip(card,input) {
 export function directorAction(card,action,button) {
   const r=card.replay;
   if (!card.session?.airport || !r) return;
-  if (action==="slow-focus" && r.queue) {
+  if (action==="replay-sound" && r.queue) toggleSound(card);
+  else if (action==="side-track" && r.queue) r.sideTrack=!r.sideTrack;
+  else if (action==="slow-focus" && r.queue) {
     const at=clipPosition(r);
     r.slow=!r.slow;
     cue(r,card.rate,r.playing,at);
@@ -235,7 +268,9 @@ export function movementRail(card) {
       <button data-action="camera-mode" aria-label="Camera angle · ${r.cameraMode||"Track"}" title="Switch between aircraft tracking, fixed runway and overview">${r.cameraMode||"Track"} ↻</button>
       ${event?`<button data-action="slow-focus" aria-pressed="${!!r.slow}" title="Slow rotation or touchdown to one third speed">Slow motion</button>
         <button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
-        <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>`:""}
+        <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>
+        <button data-action="side-track" aria-pressed="${!!r.sideTrack}">Track side view</button>
+        <button data-action="replay-sound" aria-pressed="${!!card.replaySound}">Sound · ${card.replaySound?"On":"Off"}</button>`:""}
       ${event?'<button data-action="all-scans">All scans</button>':""}
     </div>
     ${r.notice?`<small role="status">${r.notice}</small>`:""}
@@ -267,11 +302,16 @@ export function openClips(card) {
         <button class="confidence" title="Cycle through runway confidence levels"></button>
         <button class="highlights" title="Play up to ten well-supported on-map movements">Highlights</button>
       </div>
+      <details class="daily-spotting"><summary>Daily spotting · ${esc(card.session.day||card.icao)}</summary>
+        <small>Selected recording only · Excludes uncertain identities · Collections ignore filters</small>
+        ${card.session.spotting||"<small>No reliable sightings</small>"}
+        <div class="clip-filters"></div>
+      </details>
       <details class="playlists"><summary>Spotting playlists &amp; bookmarks</summary>
-        <div class="clip-filters">${["Today","Best approaches","Best departures","International","Wide-body","Rare type","First sighting","Favourites","My airline","Bookmarks"].map(t=>`<button data-topic="${t}">${t}</button>`).join("")}</div>
+        <div class="clip-filters">${["Today","Best approaches","Best departures","International","International operator","Wide-body","Rare type","First sighting","Favourites","My airline","Bookmarks"].map(t=>`<button data-topic="${t}">${t}</button>`).join("")}</div>
         <label>Favourite airline<input list="recorded-airlines" maxlength="100" placeholder="Choose or type an airline"></label>
         <button class="save-airline">Save airline</button>
-        <small>Within this replay · Today uses SAST. First visit by registration and sole aircraft of a type use retained history. International requires a known route. Select a bookmark to return to its exact moment.</small>
+        <small>Within this replay · Today uses SAST. First visit by registration and sole aircraft of a type use retained history. International requires a known route. International operator identifies a foreign airline, regardless of route. Select a bookmark to return to its exact moment.</small>
         <div class="clip-filters moments"></div>
       </details>
       <div class="clip-filters"><button class="remember">Save filters</button><button class="reset">Clear filters</button></div>
@@ -377,7 +417,7 @@ export function openClips(card) {
       moments.append(jump);
     }
     for (const b of dialog.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed",String(b.dataset.kind===kind));
-    select.innerHTML=list.map(c=>`<option>${clock(c.p.time,true)} · ${esc(c.p.name)} · ${esc(c.kind)} · RWY ${esc(c.end)}</option>`).join("");
+    select.innerHTML=list.map(c=>`<option>${identityCheck(c.p).warning?"⚠ ":""}${clock(c.p.time,true)} · ${esc(c.p.name)} · ${esc(c.kind)} · RWY ${esc(c.end)}</option>`).join("");
     const current=list.indexOf(r.queue?.[r.cursor]);
     select.selectedIndex=current>=0?current:Math.max(0,list.findIndex(c=>c.index>=r.index));
     for (const b of dialog.querySelectorAll(".watch,.prev,.next,.locate,.again,select")) b.disabled=!list.length;
@@ -398,6 +438,20 @@ export function openClips(card) {
     watch(pickHighlights(card,list));
   };
   get(".watch").onclick=()=>watch(list);
+  const supported=clips.filter(highlight);
+  for (const [label,items] of [
+    ["Day’s highlights",supported],
+    ["Approaches",supported.filter(c=>!c.takeoff)],
+    ["Departures",supported.filter(c=>c.takeoff)],
+    ["Heavy jets",supported.filter(c=>["Wide-body","Freighter"].includes(aircraftIcon(c.p.type)[0]))],
+    ["New visitors",supported.filter(c=>c.p.first_visit)]
+  ]) {
+    const button=document.createElement("button");
+    button.disabled=!items.length;
+    button.textContent=label+" · "+Math.min(10,items.length);
+    button.onclick=()=>watch(pickHighlights(card,items));
+    get(".daily-spotting .clip-filters").append(button);
+  }
   function watch(queue) {
     r.queue=queue;
     r.filters=settings();

@@ -1,5 +1,6 @@
 """Exercise the real Home Assistant entry lifecycle on Linux."""
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -95,6 +96,24 @@ async def test_history_access(hass, hass_ws_client):
             assert not (await client.receive_json())["success"]
         await client.send_json({**command, "id": 5, "icao": "FALE"})
         assert not (await client.receive_json())["result"].get("track")
+
+        # A slightly early request can retry. A quota refusal must stop.
+        radar = entry.runtime_data["radar"]
+        traffic = radar.data["traffic"]
+        traffic["aircraft"][0].update(approach="final", ground=False, uncertain=False)
+        refresh = {"type": f"{DOMAIN}/follow_refresh", "icao": "FACT", "aircraft": rows[0]["id"]}
+        with (
+            patch.object(radar, "async_request_refresh") as poll,
+            patch.object(type(hass.data[DOMAIN]), "allow_follow", return_value=False),
+        ):
+            traffic["updated"] = (datetime.now(UTC) - timedelta(seconds=82)).isoformat()
+            await client.send_json({**refresh, "id": 6})
+            response = (await client.receive_json())["result"]
+            assert not response["refreshed"] and 1 <= response["retry_after"] <= 11
+            traffic["updated"] = (datetime.now(UTC) - timedelta(seconds=100)).isoformat()
+            await client.send_json({**refresh, "id": 7})
+            assert (await client.receive_json())["result"] == {"refreshed": False}
+            poll.assert_not_called()
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert not hass.data[f"{DOMAIN}.history"]

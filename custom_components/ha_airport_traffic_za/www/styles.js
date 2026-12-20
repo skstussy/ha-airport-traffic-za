@@ -1019,9 +1019,11 @@ main.expanded{display:block}
 .compact-follow:has(.continuation){max-height:80%;overflow:auto}
 .compact-follow.airport-replay .timeline{position:sticky;top:0;z-index:2;background:var(--surface);padding:4px}
 .clips-body select{display:block;max-width:100%;width:100%;margin-top:6px}
-.clips-body .roll-strip svg{max-height:125px}
+.clips-body .roll-strip>svg{max-height:125px}
 .roll-strip{background:var(--raised,#102639);border:1px solid var(--line);border-radius:8px;margin:5px 0;padding:5px;color:var(--amber)}
-.roll-strip svg{display:block;max-height:84px;width:100%}
+.roll-strip>svg{display:block;max-height:84px;width:100%}
+.roll-strip>svg>svg{width:320px;height:64px;max-height:none}
+:host([scheme=light]) .roll-plane{fill:#dff5ff}
 .roll-plane{transform:translate(32px,43px)}
 .roll-shadow{transform:translate(32px,51px)}
 .ops-visual{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,1fr);align-items:center;gap:10px}
@@ -1083,7 +1085,7 @@ main.expanded{display:block}
 .plot:has(.large-side){--side-h:clamp(90px,21dvh,184px)}
 .runway-inset.large-side{position:static;transform:none;display:grid;width:100%;height:var(--side-h);padding:0 6px;box-sizing:border-box}
 .large-side .roll-strip{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
-.large-side .roll-strip svg{height:100%;max-height:none}
+.large-side .roll-strip>svg{height:100%;max-height:none}
 .large-side small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 :host(:not(:fullscreen,[wide-map])) .plot:has(.large-side) .zoom{bottom:calc(var(--side-h) + 10px)}
 :host(:is(:fullscreen,[wide-map]):not([map-only],[panels-hidden])) .plot:has(.compact-follow):not(:has(.flight-path)):has(.large-side) .map{height:calc(100% - var(--side-h) - 64px)}
@@ -1096,20 +1098,27 @@ main.expanded{display:block}
 :host(:is([map-only],[panels-hidden])) .runway-inset.large-side{display:none}
 .type-edit{color:var(--mint);padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;margin:5px}
 .edit-type input{display:block;padding:9px;background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:8px;width:100%;box-sizing:border-box}
-.director-box{position:absolute;top:56px;left:12px;max-width:min(340px,90%);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px 6px}
+.director-box .director-flight{font-weight:650;color:var(--ink,#e1efff)}
+.director-box [data-action=airport-tv]{border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+:host([airport-tv]) .plot>:is(.maptools,.zoom,.range,.display-tools,.clear,.forecast,.layers),:host([airport-tv]) .wx-hud{display:none}
+:host([airport-tv]) .plot .director-box{top:14px;left:12px;max-width:min(92%,460px);border-left:3px solid var(--mint);box-shadow:0 4px 18px #0003}
+:host([airport-tv]) .director-box small{font-size:clamp(11px,1.2vw,15px)}
+.director-box{position:absolute;top:56px;left:12px;max-width:min(340px,90%);background:var(--surface,#091a2bee);border:1px solid var(--line);border-radius:8px;padding:3px 6px}
 .director-box button{color:var(--mint);font-size:12px;padding:4px 6px}
 .director-box small{display:block;font-size:11px;color:var(--sub);max-width:100%;padding:0 4px 4px;overflow-wrap:anywhere}
 .quiet-reel{width:min(290px,80vw)}
 .quiet-reel .runway-reason{display:none}
-.plot:has(.director-box)+.wx-hud{top:118px}
-.plot:has(.director-box) .forecast{top:118px}
-.plot:has(.director-box):has(.forecast)+.wx-hud{top:148px}
-.plot:has(.quiet-reel)+.wx-hud{top:252px}
+.plot:has(.director-box)+.wx-hud{top:var(--director-bottom,155px)}
+.plot:has(.director-box) .forecast{top:var(--director-bottom,155px)}
+.plot:has(.director-box):has(.forecast)+.wx-hud{top:calc(var(--director-bottom,155px) + 34px)}
+
 @container(max-width:580px){.director-box{top:47px;max-width:88%}.director-box small{font-size:10px}.director-box button{font-size:11px}}
-.plot:has(.quiet-reel) .forecast{top:228px}
-.plot:has(.quiet-reel):has(.forecast)+.wx-hud{top:264px}
+
 .flight-guidance{margin:8px 0;padding:8px;background:var(--raised);color:var(--ink);border-radius:9px;font-size:12px;text-align:left}
 .flight-guidance svg{display:block;width:100%;max-height:96px;margin:5px auto;font:600 10px system-ui;text-anchor:middle}
+.flight-guidance .flight-scales{font:600 9px ui-monospace,monospace;letter-spacing:0}
+.flight-strip span{min-width:0}
+.landing-confidence{color:var(--mint)}
 .flight-guidance small{display:block;line-height:1.45}
 .path-guide>div{height:6px;position:relative;border-radius:4px;background:linear-gradient(to right,var(--line) 49.5%,var(--sub) 49.5% 50.5%,var(--line) 50.5%);margin:6px 3px}
 .path-guide i{position:absolute;top:-2px;height:10px;width:4px;margin-left:-2px;background:var(--mint);border-radius:3px}

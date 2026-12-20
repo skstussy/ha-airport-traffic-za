@@ -26,6 +26,61 @@ def sample(seconds=0, **changes):
     }
 
 
+def test_retained_service_routes_require_unique_movement_and_service():
+    h = FlightHistory()
+    a = sample(
+        callsign="BAW043", booking_code="BA0043", airline="British Airways", airport_event="arrival"
+    )
+    service = {"flight": "BA43", "scheduled": NOW.isoformat(), "airport": "LHR"}
+    h.record([a], 210, NOW)
+
+    def match(*rows):
+        h.match_routes({"_services": {"arrivals": rows}})
+        return h.read(now=NOW + timedelta(seconds=10), day="2026-12-19", minutes=(0, 1440))[
+            "frames"
+        ][0]["planes"][0]
+
+    for rows in [
+        [dict(service, cancelled=True)],
+        [dict(service, flight="BA430")],
+        [dict(service, scheduled=(NOW + timedelta(hours=2)).isoformat())],
+        [service, dict(service, airport="JNB")],
+        [dict(service, id="someone-else")],
+    ]:
+        p = match(*rows)
+        assert p["foreign_operator"] and not p["international"] and "route_match" not in p
+    p = match(service)
+    assert p["international"] and p["route_match"] == "LHR" and "origin" not in p
+    assert "route_match" not in match(service, dict(service, airport="JNB"))
+    assert match(service)["international"]
+    assert "route_match" not in match(dict(service, cancelled=True))
+    h = FlightHistory()
+    h.record([a, dict(a, id="abc002", registration="G-XYZ")], 210, NOW)
+    assert "route_match" not in match(service)
+    h = FlightHistory()
+    h.record([dict(a, origin="JNB")], 210, NOW)
+    assert not match(service)["international"]
+    h = FlightHistory()
+    h.record(
+        [
+            dict(
+                a,
+                airport_event="departure",
+                airline="Airlink",
+                booking_code="4Z43",
+                callsign="LNK43",
+            )
+        ],
+        210,
+        NOW,
+    )
+    service["flight"] = "4Z43"
+    assert "route_match" not in match(service)
+    h.match_routes({"_services": {"departures": [service]}})
+    p = match()
+    assert p["international"] and not p["foreign_operator"]
+
+
 def test_replay_spotting_context():
     h = FlightHistory()
     h.record([sample(airport_event="arrival", origin="LHR")], 60, NOW)

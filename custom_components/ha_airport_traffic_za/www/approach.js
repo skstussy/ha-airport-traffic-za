@@ -42,6 +42,42 @@ export function extendedEvidence(card,p,prior,end) {
   return "";
 }
 
+// Track over the ground is available, magnetic heading and indicated
+// airspeed are not. Keep units and the geometric reference on the scales.
+function flightScales(p,heading,aligned) {
+  const tape=(x,value,step,unit)=>{
+    if (!valid(value)) return "";
+    const ticks=[];
+    const base=Math.floor(value/step);
+    for (let n=base-2;n<=base+2;n++) {
+      if (unit==="KT GS" && n<0) continue;
+      const y=34+(value/step-n)*14;
+      if (y<7 || y>62 || Math.abs(y-34)<9) continue;
+      ticks.push(`<path d="M22 ${y}h6" stroke="currentColor"/><text x="-3" y="${y+3}">${n*step}</text>`);
+    }
+    return `<g transform="translate(${x} 0)"><rect width="58" height="66" x="-29" fill="var(--surface,#0a192b)" rx="4"/>
+      ${ticks.join("")}<path d="M-27 26H21L28 34L21 42H-27Z" fill="var(--mint)"/>
+      <text y="37" x="-3" fill="var(--surface,#0a192b)" font-size="11" font-weight="bold">${Math.round(value)}</text>
+      <text y="78">${unit}</text></g>`;
+  };
+  const track=course(p.track)?p.track%360:null;
+  const markings=[];
+  if (valid(track)) for (let i=-6;i<=6;i++) {
+    const a=Math.round(track/5)*5+i*5, x=145+(a-track)*2.1;
+    if (x<79 || x>211) continue;
+    const degrees=(a+360)%360;
+    markings.push(`<path d="M${x} 20v${a%15===0?10:5}" stroke="currentColor"/>
+      ${a%15===0?`<text x="${x}" y="14">${({0:"N",90:"E",180:"S",270:"W"})[degrees]||degrees}</text>`:""}`);
+  }
+  return `<svg class="flight-scales" viewBox="0 0 290 82" role="img" aria-label="Ground speed, true track and reported altitude">
+    <g fill="currentColor">${tape(30,p.speed,10,"KT GS")}${tape(260,p.alt,100,"FT ALT")}
+      ${markings.join("")}<path d="M145 24l-5 9h10Z" fill="var(--mint)"/>
+      <text x="145" y="49" font-weight="bold" font-size="12">${valid(track)?String(Math.round(track)%360).padStart(3,"0")+"° TRK":"No track"}</text>
+      ${aligned?`<g class="runway-bug"><path d="M${145-heading*2.1} 31v-12" stroke="var(--amber)" stroke-width="3"/>
+        <text x="145" y="68">RWY ${esc(p.runway_hint)} · ${Math.abs(heading)<.5?"Aligned":Math.round(Math.abs(heading))+"° "+(heading>0?"left":"right")}</text></g>`:""}
+    </g></svg>`;
+}
+
 export function approachDisplay(card,p) {
   if (p.ground || p.uncertain) return "";
   const {height,angle,km,offset,heading,deviation}=geometry(card,p);
@@ -54,9 +90,12 @@ export function approachDisplay(card,p) {
   const y=valid(angle)?clamp(angle*3,19):0;
   const offsetText=Math.abs(offset)<.005?"On centreline":Math.round(Math.abs(offset)*1000)+" m "+(offset<0?"left":"right");
   const slopeText=Math.abs(deviation)<5?"On reference":num(Math.round(Math.abs(deviation))," ft")+(deviation<0?" below":" above");
+  const nearField=valid(height) && Math.abs(height)<=50;
+  const confidence=p.gap?"Gap before fix":p.warning || identityCheck(p).warning?"Check identity":"Reported data";
   const label=card.replay?"Recorded fix":card.lost?"Last fix":"Report age";
   return `<section class="flight-guidance">
-    <small>${label} · ${card.replay || card.lost?"Recorded":`<span data-age="${p.time}">${ageLabel(p.time)}</span>`} · ${p.gap?"Gap before fix":p.warning?"Check identity":"Reported data"}</small>
+    <small>${label} · ${card.replay?"":`<span data-age="${p.time}">${ageLabel(p.time)}</span> · `}${confidence}</small>
+    ${flightScales(p,heading,aligned)}
     <svg viewBox="0 0 278 84" role="img" aria-label="Estimated flight path against a level reference, vertical speed and wind relative to track">
       <defs><clipPath id="horizon-mask"><circle cx="46" cy="41" r="37"/></clipPath></defs>
       <g clip-path="url(#horizon-mask)">
@@ -75,10 +114,10 @@ export function approachDisplay(card,p) {
       ${wind?`<path transform="rotate(${relative} 240 40)" d="M240 4v18m-5 -6 5 6 5 -6" stroke="var(--mint)" stroke-width="3" fill="none"/>`:""}
     </svg>
     <small>Est. flight path · Attitude unavailable · ${wind?"Wind from "+(Math.abs(relative)<1?"ahead":Math.abs(relative)+"° "+(relative<0?"left":"right")):"No directional wind"}</small>
-    ${valid(height)?`<small>${num(Math.round(height)," ft")} relative to airport elevation</small>`:""}
+    ${nearField?"<small>Approximately ground level · Airport elevation reference</small>":valid(height)?`<small>${num(Math.round(height)," ft")} relative to airport elevation</small>`:""}
     ${aligned?`<div class="path-guide"><small>RWY ${esc(p.runway_hint)} · ${offsetText}</small>
       <div><i style="left:${50+clamp(offset*90,48)}%"></i></div>
-      ${valid(deviation)?`<small>3° reference · ${slopeText} · 50 ft at threshold</small>
+      ${valid(deviation) && !nearField?`<small>3° reference · ${slopeText} · 50 ft at threshold</small>
       <div><i style="left:${50+clamp(deviation/10,48)}%"></i></div>`:""}</div>`:""}
   </section>`;
 }

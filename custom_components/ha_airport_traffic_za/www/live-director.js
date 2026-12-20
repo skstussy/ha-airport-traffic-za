@@ -2,9 +2,10 @@
 // the same bounded, local track history as manual Follow.
 import { favourite } from "./favourites.js";
 import { applyArchiveTypes } from "./identification.js";
-import { startFollow, stopFollow, indexFlights } from "./follow.js";
+import { armDirectorScan, startFollow, stopFollow, indexFlights } from "./follow.js";
 import { recordingMatches, strip } from "./runway-evidence.js";
 import { pickHighlights } from "./director.js";
+import { modelName } from "./aircraft.js";
 import { clock, esc } from "./ui.js";
 import { finalLeg, continuation, runwayClips, rollStrip, animateStrips } from "./airport-motion.js";
 import { aircraftIcon, identityCheck, phase } from "./tracking.js";
@@ -16,7 +17,7 @@ function preferences(card) {
   let saved;
   try {saved=JSON.parse(localStorage.getItem(settingsKey(card)));} catch {}
   return {priority:priorities.includes(saved?.priority)?saved.priority:priorities[0],
-    seconds:durations.includes(saved?.seconds)?saved.seconds:22,idle:saved?.idle===true};
+    seconds:durations.includes(saved?.seconds)?saved.seconds:22,idle:saved?.idle===true,early:saved?.early===true};
 }
 
 export function directorSettings(card) {
@@ -31,15 +32,17 @@ export function directorSettings(card) {
       <label>Priority<select name="priority">${options(priorities,d.priority)}</select></label>
       <label>Seconds per flight<select name="seconds">${options(durations,d.seconds)}</select></label>
       <label><input name="idle" type="checkbox" ${d.idle?"checked":""}> Show recorded highlights during quiet periods</label>
-      <small>Final approaches stay in view until the next report. Live traffic takes precedence over highlights. Preferences stay in this browser.</small>
+      ${card._hass.user?.is_admin && card.data.radar_interval_seconds===210 && card.data.free_airports===1 && card.data.radar_daily_limit===500?`<label><input name="early" type="checkbox" ${d.early?"checked":""}> Early scans on reliable descents · up to 3 per selection, spare free quota only</label>`:""}
+      <small>Tap an aircraft to inspect it for 30 seconds. Final approaches stay in view until the next report. Live traffic takes precedence over highlights. Preferences stay in this browser.</small>
       <div class="clip-filters"><button class="watch">Apply</button></div>
     </form>`;
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
   dialog.querySelector("form").onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(e.target);
-    const prefs={priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle")};
-    Object.assign(d,prefs,{until:0,reselect:true});
+    const prefs={priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
+    Object.assign(d,prefs,{until:0,reselect:true,holdScans:false});
+    if (!d.early && card.boost?.automatic) card.boost=null;
     try {localStorage.setItem(settingsKey(card),JSON.stringify(prefs));} catch {}
     dialog.close();
   };
@@ -74,6 +77,33 @@ async function loadReel(card,d) {
   }
 }
 
+function flightLine(card,p) {
+  if (!p) return "";
+  const info=[p.callsign||p.id,p.airline,p.registration,modelName(p.aircraft_type)||p.aircraft_type];
+  const key=p.approach?"arrivals":"departures";
+  const rows=(card.timing?.[key]||[]).filter(f=>f.id===p.id && !f.cancelled &&
+    (!f.registration || p.registration===f.registration) && (!f.callsign || p.callsign===f.callsign) &&
+    Math.abs(Date.parse(f.time)-Date.parse(p.observed))<1800000);
+  const match=rows.length===1?rows[0]:null;
+  const from=p.origin || match?.origin, to=p.destination || match?.destination;
+  if (from && to) info.push(from+" → "+to);
+  else if (from || to) info.push(from?"From "+from:"To "+to);
+  return info.filter(Boolean).join(" · ");
+}
+
+export function inspectAircraft(card,id) {
+  const d=card.director;
+  if (!d || card.session?.archived) return;
+  stopFollow(card);
+  d.inspect=id;
+  d.until=Date.now()+30000;
+  d.show=null;
+  d.eta=null;
+  card.view=[0,0];
+  card.zoom=1;
+  card.selected=id;
+}
+
 export function directorBadge(card) {
   const d=card.director;
   if (!d) return "";
@@ -81,14 +111,22 @@ export function directorBadge(card) {
   return `<div class="director-box">
     <button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${d.reason}</button>
     <button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>
+    <button data-action="airport-tv" aria-pressed="${!!d.tv}" aria-label="Airport TV">${d.tv?"Exit TV":"TV"}</button>
+    ${d.inspect?'<button data-action="resume-director">Resume</button>':""}
+    ${d.tv && card.session?`<small>${card.lost?"Signal lost":"Observed"} · ${clock(card.session.points.at(-1).time,true)} SAST</small>`:""}
+    ${d.flight?`<small class="director-flight">${esc(d.flight)}</small>`:""}
     <small>${esc(d.line)}${d.eta?` · Est. arrival <span data-touchdown="${d.eta}">${clock(d.eta,true)}</span>`:""}</small>
+    ${d.tv && card.lost && continuation(card)?rollStrip([{...continuation(card),kind:"Estimated landing"}],card):""}
+    ${d.early && card.boost?.automatic?'<small data-boost-state>Early scans · Checking quota</small>':""}
     ${c?`<div class="quiet-reel"><small>Recorded highlight · ${clock(c.p.time,true)} SAST</small>${rollStrip([c],card)}</div>`:""}
   </div>`;
 }
 
 export function animateDirector(card) {
   const d=card.director;
-  const shot=JSON.stringify([card.follow,d.reason]);
+  const box=card.shadowRoot.querySelector(".director-box");
+  if (box) box.closest(".plot").parentElement.style.setProperty("--director-bottom",box.offsetTop+box.offsetHeight+8+"px");
+  const shot=JSON.stringify([card.follow,d.reason,d.inspect]);
   if (shot!==d.shot && !card.motion.matches) {
     card.shadowRoot.querySelector(".map")?.animate([{opacity:.72},{opacity:1}],{duration:380,easing:"ease-out"});
   }
@@ -134,10 +172,24 @@ export function directLive(card) {
   if (!d) return;
   if (card.replay || card.session?.archived) {card.director=null;return;}
   const now=Date.now();
+  d.flight="";
+  if (d.inspect && now<d.until) {
+    d.reason="Inspecting";
+    d.flight=flightLine(card,card.planes.find(p=>p.id===d.inspect));
+    d.line="Automatic selection resumes after 30s";
+    return;
+  }
+  if (d.inspect) {
+    d.inspect=null;
+    d.reselect=true;
+    card.selected=null;
+  }
   if (card.online && card.lost && continuation(card) && now<card.landingStart+11000) {
-    d.reason="Possible landing · Illustrated";
+    const result=card.history.find(h=>h.id===card.session.id && Date.parse(h.observed)===card.session.points.at(-1).time);
+    d.reason=(result?.outcome==="Probable landing"?"Probable":"Possible")+" landing · Illustrated";
     d.eta=null;
     d.line="Last fix retained · Unconfirmed";
+    d.flight=card.session.name;
     d.until=card.landingStart+11000;
     return;
   }
@@ -174,7 +226,9 @@ export function directLive(card) {
   }
   d.quiet=false;
   const i=list.indexOf(next);
-  const order=[...list.slice(i+1),...list.slice(0,i)];
+  d.flight=flightLine(card,next.p);
+  const rotation=[...list.slice(i+1),...list.slice(0,i)];
+  const order=[...rotation.filter(c=>c.p.approach),...rotation.filter(c=>!c.p.approach)];
   d.line=order.length?"Next · "+order.slice(0,3).map(({p})=>p.callsign||p.registration||p.id).join(" › "):
     next.final?"Holding final":"Watching for next flight";
   const eta=Date.parse(next.p.calculated_eta);
@@ -185,7 +239,12 @@ export function directLive(card) {
     startFollow(card,next.p.id);
     if (card.session) card.session.continueLanding=true;
   }
-  if (!d.eta && next.p.approach) d.eta=finalLeg(card)?.eta;
+  const leg=next.p.approach && finalLeg(card);
+  if (leg) {
+    d.eta=leg.eta;
+    d.reason=(next.reason.includes("★")?"★ ":"")+(next.reason.includes("Heavy")?"Heavy · ":"")+(leg.extended?"Approach · RWY "+leg.end:"Final · RWY "+leg.end);
+  }
+  armDirectorScan(card,d,next.p);
   if (next.outbound && card.session?.auto && card.options.runways) {
     const axis=strip(card,next.p.runway_hint);
     if (axis) {

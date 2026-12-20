@@ -379,7 +379,14 @@ async def follow_refresh(hass, connection, msg):
     ):
         await coordinator.async_request_refresh()
     after = (coordinator.data or {}).get("traffic", {}).get("updated")
-    connection.send_result(msg["id"], {"refreshed": bool(after and before != after)})
+    result = {"refreshed": bool(after and before != after)}
+    # A client clock can reach the guard before the server. Never retry a
+    # budget rejection or change the coordinator's normal polling interval.
+    if active and before and before == after:
+        age = (now - datetime.fromisoformat(before)).total_seconds()
+        if 75 <= age < 90:
+            result["retry_after"] = int(92 - age)
+    connection.send_result(msg["id"], result)
 
 
 async def setup(hass):

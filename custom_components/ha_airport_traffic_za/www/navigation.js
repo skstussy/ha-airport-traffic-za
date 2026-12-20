@@ -35,6 +35,10 @@ function redrawFullscreen(card) {
     card.setAttribute("wide-map","");
     clips.close();
   }
+  if (card.director && !card.matches(":fullscreen,[wide-map]")) {
+    card.director.tv=false;
+    card.director.tvEntered=false;
+  }
   card.scrubbing = false;
   card.deckOpen=false;
   card.removeAttribute("panels-hidden");
