@@ -342,7 +342,7 @@ class AirportTrafficZA extends HTMLElement {
         }
         if (action==="instruments") this.cockpit=false;
         if (action==="runway-clips") return openClips(this);
-        if (["loop","camera","camera-mode","side-size","slow-focus","perspective","side-track","replay-sound","bookmark","movement","step-movement","all-scans"].includes(action))
+        if (["loop","camera","camera-mode","side-size","cinema-only","end-view","slow-focus","perspective","side-track","replay-sound","bookmark","movement","step-movement","all-scans"].includes(action))
           return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
           if (this.director) this.director.holdScans=true;
@@ -1029,6 +1029,8 @@ class AirportTrafficZA extends HTMLElement {
     const previousWidth=previousStrip?.clientWidth;
     const wasInMap=!!previousStrip?.closest(".wx-hud");
     const oldOffset=previousStrip?.querySelector('[aria-pressed=true]')?.dataset.offset;
+    const deckScroll=root.querySelector(".cockpit-panel")?.scrollTop || 0;
+    const optionScroll=root.querySelector(".play-options")?.scrollLeft || 0;
     const instrumentScroll=root.querySelector(".instrument-body")?.scrollTop || 0;
     const riskScroll=root.querySelector(".risk-strip")?.scrollLeft || 0;
     this.summaryOpen=root.querySelector(".summary-detail")?.open ?? false;
@@ -1396,6 +1398,9 @@ class AirportTrafficZA extends HTMLElement {
     refreshModel(this);
     if (this.director) animateDirector(this);
     if (wide) positionPanel(this);
+    const deck=root.querySelector(".cockpit-panel"),optionsRow=root.querySelector(".play-options");
+    if (deck) deck.scrollTop=deckScroll;
+    if (optionsRow) optionsRow.scrollLeft=optionScroll;
     animateReplay(this, scale);
     if (this.lost || this.follow) animateContinuation(this,scale);
     updateEstimate(this);

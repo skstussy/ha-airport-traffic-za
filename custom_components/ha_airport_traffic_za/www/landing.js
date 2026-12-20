@@ -3,6 +3,46 @@
 import { geometry } from "./approach.js";
 import { aircraftIcon, identityCheck } from "./tracking.js";
 
+const course=t=>Number.isFinite(t) && t>=0 && t<=360;
+const turn=(a,b)=>(b-a+540)%360-180;
+const rad=Math.PI/180;
+
+export function bankAngle(speed,rate) {
+  return Math.min(28,Math.max(-28,Math.atan(speed*.51444*rate*rad/9.81)/rad));
+}
+
+// Cubic position curve. Project both tangents onto the chord, limiting
+// sideways travel and keeping forward progress monotone at unequal speeds.
+export function flightCurve(a,b) {
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),dt=(b.time-a.time)/1000;
+  if (!len || dt<=0 || dt>330 || a.gap || b.gap || a.maneuver || b.maneuver ||
+      a.uncertain || b.uncertain || !!a.ground!==!!b.ground ||
+      len>dt*(a.ground?.055:.38)+.5) return [[0,a,1],[1,b,1]];
+  const bearing=(Math.atan2(dx,dy)/rad+360)%360;
+  const tangent=p=>course(p.track) && Math.abs(turn(bearing,p.track))<=60?turn(bearing,p.track):0;
+  const start=tangent(a),end=tangent(b);
+  const ratio=[a.speed,b.speed].every(s=>Number.isFinite(s) && s>=0) && a.speed+b.speed?
+    Math.min(.95,Math.max(.05,a.speed/(a.speed+b.speed))):.5;
+  const vector=(angle,k)=>[dx*k+dy*k*Math.tan(angle*rad)*.65,dy*k-dx*k*Math.tan(angle*rad)*.65];
+  const v=vector(start,2*ratio),w=vector(end,2-2*ratio);
+  return Array.from({length:25},(_,i)=>{
+    const t=i/24,u=1-t;
+    const value=(d,j)=>d*t*t*(3-2*t)+v[j]*t*u*u-w[j]*t*t*u;
+    const slope=(d,j)=>6*t*u*d+v[j]*u*(1-3*t)+w[j]*t*(3*t-2);
+    const track=bearing+turn(bearing,Math.atan2(slope(dx,0),slope(dy,1))/rad);
+    const bank=a.ground?0:bankAngle(a.speed||0,(end-start)/dt)*4*t*u;
+    return [t,i===0?a:i===24?b:{x:a.x+value(dx,0),y:a.y+value(dy,1)},1,track,bank];
+  });
+}
+
+export function animateCourse(el,steps,opts) {
+  const jet=el.querySelector(".jet:not(.unknown-track)");
+  if (!jet || steps.length<3) return;
+  jet.animate(steps.map(([offset,,,angle,bank])=>({
+    offset,transform:`rotate(${angle}deg) scaleX(${Math.cos(bank*rad)})`
+  })),opts);
+}
+
 export function rollout(p) {
   const family=aircraftIcon(identityCheck(p).type)[0];
   const heavy=["Wide-body","Freighter"].includes(family);
@@ -17,6 +57,7 @@ export function prepareLanding(card,leg) {
   card.landing=null;
   if (!leg || !s?.continueLanding || card.replay || s.archived || !card.online) return;
   const {p,end,eta}=leg, fix=s.points.at(-1);
+  if (!fix || fix.maneuver || fix.vertical>=0 || fix.ground) return;
   if (old?.fix===fix && old.leg.end===end && (old.active || !card.lost)) {
     card.landing=old;
     old.active=card.lost || now>=eta;
@@ -73,7 +114,12 @@ export function trajectory(points,seconds) {
   const distance=(speed*seconds-.5*trend*accelerating**2)*1.852/3600;
   const alt=Number.isFinite(p.alt) && Number.isFinite(p.vertical) && Math.abs(p.vertical)<=6000?
     p.alt+p.vertical*seconds/60:null;
-  return {speed,distance,alt};
+  const rate=span>=10 && span<=330 && !p.maneuver && !p.approach && !p.gap && !prev.gap && !prev.uncertain &&
+    !prev.maneuver && !prev.ground && course(prev.track) && course(p.track) && Math.abs(turn(prev.track,p.track))<=45?
+    Math.max(-.25,Math.min(.25,turn(prev.track,p.track)/span)):0;
+  const delta=rate*accelerating;
+  return {speed,distance,alt,track:course(p.track)?(p.track+delta+360)%360:null,
+    drift:delta*(1-.5*accelerating/Math.max(.01,seconds)),bank:bankAngle(speed,seconds<30?rate:0)};
 }
 
 export function landingStatus(card) {

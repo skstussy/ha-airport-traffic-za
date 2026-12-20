@@ -446,6 +446,14 @@ def test_daily_runway_counts_and_change_evidence():
     assert a["runways"]["19"] == {"approach": 3, "arrival": 1, "departure": 1}
     assert a["arrivals"] == 1 and a["estimates"]["Repeated approach"] == 1
     assert [d["end"] for d in a["directions"]] == ["01", "19"]
+    assert a["alignment"]["end"] == "19"
+    assert {case["level"] for case in a["cases"]} >= {
+        "Departure",
+        "Probable landing",
+        "Confirmed",
+        "Repeated approach",
+    }
+    assert a["movements"][14] == [1, 1]
     assert len(a["groups"]["totals"]["RWY 19"]) == 3
 
 
@@ -467,6 +475,9 @@ def test_airport_replay_reports_last_outcome_and_cloud_base():
     assert frames[1]["planes"][0]["outcome"] == "Probable landing"
     assert "outcome" not in next(iter(h.tracks.values()))["points"][-1]
     assert frames[1]["planes"][0]["landing_evidence"] == "Two aligned descents"
+    summary = h.read(now=now, day="2026-12-19")["activity"]
+    assert summary["cases"][0]["reason"] == "Two aligned descents"
+    assert summary["arrivals"] == 0
     h.record([sample(420)], 210, now)
     assert "landing_evidence" not in next(iter(h.tracks.values()))
     h.record_weather(

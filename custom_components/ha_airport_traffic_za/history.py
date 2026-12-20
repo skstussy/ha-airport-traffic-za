@@ -91,6 +91,8 @@ def activity(samples):
     approaches = {}
     runway_signals = []
     operations = []
+    cases = []
+    active = None
     last_phase = {}
     repeats = set()
     possible = set()
@@ -138,6 +140,39 @@ def activity(samples):
             last_phase[key] = "break"
         elif last_phase.get(key) == "approach" and (p.get("vertical") or 0) >= 300:
             last_phase[key] = "climb"
+        level = None
+        reason = None
+        if event == "arrival":
+            level, reason = "Confirmed", "Airborne to ground report"
+        elif event == "departure":
+            level, reason = "Departure", "Recorded departure event"
+        elif p.get("maneuver"):
+            level, reason = p["maneuver"], "Estimated from radar trend"
+        elif (
+            track.get("outcome") in ("Probable landing", "Possible landing")
+            and p is track["points"][-1]
+        ):
+            level = track["outcome"]
+            reason = track.get("landing_evidence") or "Final contact lost before a ground report"
+        elif (
+            p.get("approach")
+            and key in repeats
+            and operations
+            and operations[-1][:4] == (p["time"], end, "approach", key)
+        ):
+            level, reason = "Repeated approach", "Approach after a climb"
+        if level:
+            cases.append(
+                {
+                    "time": p["time"],
+                    "batch": p["batch"],
+                    "end": end,
+                    "key": key,
+                    "name": track["name"],
+                    "level": level,
+                    "reason": reason,
+                }
+            )
         if p.get("maneuver"):
             hints[p["maneuver"]].add(key)
         if track.get("outcome") == "Probable landing" and p is track["points"][-1]:
@@ -172,6 +207,7 @@ def activity(samples):
     previous = None
     for when, end, key in sorted(runway_signals):
         if previous and when - previous[0] <= 3600000 and end == previous[1] and key != previous[2]:
+            active = {"time": when, "end": end}
             if not directions or directions[-1]["end"] != end:
                 directions.append({"time": when, "end": end})
         previous = (when, end, key)
@@ -192,7 +228,16 @@ def activity(samples):
         groups["types"][kind or "Unknown"].extend(links[ident])
         airlines[airline or "Unknown"] += 1
         types[kind or "Unknown"] += 1
+    # Keep the airport response bounded. A later ground event supersedes an estimate.
+    cases = [
+        c
+        for c in cases
+        if c["key"] not in confirmed or c["level"] not in ("Probable landing", "Possible landing")
+    ]
+    cases.sort(key=lambda c: c["batch"], reverse=True)
     return {
+        "cases": cases[:60],
+        "alignment": active,
         "runways": dict(runway_counts),
         "runway_hours": {end: list(map(len, bins)) for end, bins in runway_hours.items()},
         "operations": [

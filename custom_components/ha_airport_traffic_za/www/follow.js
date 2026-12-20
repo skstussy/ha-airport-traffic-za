@@ -1,9 +1,9 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
-import { landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
+import { flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
 import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
-import { approachDisplay, extendedEvidence, geometry } from "./approach.js";
+import { flightScales, approachDisplay, extendedEvidence, geometry } from "./approach.js";
 import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
 import { favourite, starButton } from "./favourites.js";
 import { phase, refreshStatus, readingWarning, identityCheck } from "./tracking.js";
@@ -360,7 +360,16 @@ export function showHistory(card, track, index=0) {
     card.session.clips=runwayClips(card,track.points);
   }
   card.replay = {points:track.points, index, playing:false, ...(track.airport?cameraPreferences(card):{})};
-  if (track.airport && track.daily) {
+  if (track.airport && track.target) {
+    const {key,time,batch}=track.target;
+    const queue=card.session.clips.filter(c=>c.p.key===key && c.p.time===time && c.end);
+    if (queue.length) {
+      Object.assign(card.replay,{queue,illustrate:true});
+      selectMovement(card.replay,0,true,card.rate);
+    } else {
+      card.replay.index=track.points.reduce((best,p,i)=>Math.abs(p.time-batch)<Math.abs(track.points[best].time-batch)?i:best,0);
+    }
+  } else if (track.airport && track.daily) {
     const queue=pickHighlights(card,card.session.clips);
     if (queue.length) {
       Object.assign(card.replay,{queue,illustrate:true});
@@ -513,6 +522,7 @@ export function tickReplay(card, now) {
 // on the recorded sample and never feed estimates back into history or live radar.
 export function animateReplay(card, scale) {
   clearTimeout(card.playTimer);
+  clearTimeout(card.tapeTimer);
   const r = card.replay;
   cancelAnimationFrame(card.clipFrame);
   if (r) r.animations=[];
@@ -548,13 +558,29 @@ export function animateReplay(card, scale) {
   const cursor=card.shadowRoot.querySelector(".profile-cursor");
   if (cursor) cursor.animate([{transform:"translateX(0)"},{transform:"translateX("+cursor.dataset.advance+"%)"}],{duration,fill:"forwards"});
   if (!card.smooth) return;
+  const steps=flightCurve(a,b);
+  if (card.cockpit && r.playing && steps.length>2) {
+    const start=performance.now();
+    const tick=()=>{
+      if (!card.isConnected || card.replay!==r || !r.playing || !card.cockpit || r.points[r.index]!==a) return;
+      const t=Math.min(1,(performance.now()-start)/duration);
+      const mix=k=>[a[k],b[k]].every(Number.isFinite)?a[k]+(b[k]-a[k])*t:null;
+      const [,,,track,bank]=steps[Math.round(t*(steps.length-1))];
+      deckMotion(card,a,{speed:mix("speed"),alt:mix("alt"),track:(track+360)%360,bank});
+      if (t<1) card.tapeTimer=setTimeout(tick,100);
+    };
+    tick();
+  }
   const x = (b.x-a.x)*scale, y = (a.y-b.y)*scale;
   const marker = card.shadowRoot.querySelector(".map .target");
   const ox=300+(a.x-card.view[0])*scale, oy=250-(a.y-card.view[1])*scale;
   if (!marker || Math.hypot(ox+x-300,oy+y-250)>224 || Math.hypot(x,y) < 1) return;
   const label = card.shadowRoot.querySelector(".replay-mark");
   if (label) label.textContent += " · Estimated motion";
-  marker.animate([{transform:`translate(${ox}px,${oy}px)`},{transform:`translate(${ox+x}px,${oy+y}px)`}],{duration,fill:"forwards"});
+  const opts={duration,fill:"forwards"};
+  marker.animate(steps.map(([offset,p])=>({offset,
+    transform:`translate(${ox+(p.x-a.x)*scale}px,${oy+(a.y-p.y)*scale}px)`})),opts);
+  animateCourse(marker,steps,opts);
 }
 
 export function sampleLabel(fix) {
@@ -1105,15 +1131,20 @@ export function updateEstimate(card) {
   const show=card.online && !card.lost && end && !p.gap && !p.maneuver && !identityCheck(p).warning && age>=0 && age<=Math.min(end,interval(card)/1000) &&
     (!bound || distance<Math.hypot(...bound)) && (!p.approach || alt===null || alt>(card.data.airport_elevation_ft??0));
   for (const el of card.shadowRoot.querySelectorAll("[data-estimate-status]"))
-    el.textContent=show?`Hollow marker · ${distance.toFixed(1)} km projected along reported track · ${Math.floor(age)}s after report · Wedge shows increasing uncertainty`:
+    el.textContent=show?`Hollow marker · ${distance.toFixed(1)} km projected from reported track · ${Math.floor(age)}s after report · Wedge shows increasing uncertainty`:
       "Estimate hidden · Needs a fresh, reliable airborne track (up to 60 seconds)";
-  if (!show || card.landing?.active || card.shadowRoot.querySelector(".final-projection")) {host.replaceChildren();return;}
+  if (!show || card.landing?.active || card.shadowRoot.querySelector(".final-projection")) {card.lastProjection=null;host.replaceChildren();return;}
   const scale=Number(host.dataset.scale),a=p.track*Math.PI/180;
   const x=300+(p.x-card.view[0])*scale, y=250-(p.y-card.view[1])*scale;
   // Animate the hollow estimate independently of the solid radar marker.
   // Keep the same animation across timer ticks and restart on a new fix.
   const reduced=card.motion?.matches;
-  if (!reduced && host.firstElementChild) return;
+  const remember=()=>{
+    const angle=a+path(age).drift*Math.PI/180;
+    card.lastProjection={id:card.follow,time:p.time,drawn:Date.now(),
+      x:p.x+Math.sin(angle)*distance,y:p.y+Math.cos(angle)*distance};
+  };
+  if (!reduced && host.firstElementChild) {remember();return;}
   const reach=Math.min(path(Math.min(end,interval(card)/1000)).distance,bound?Math.hypot(...bound):Infinity)*scale;
   const tx=x+Math.sin(a)*reach,ty=y-Math.cos(a)*reach;
   const spread=reach*(end===30 ? .36 : .16);
@@ -1124,9 +1155,26 @@ export function updateEstimate(card) {
     <path d="M0 -7l2 5 5 3v2l-6 -1v3l2 1v1h-6v-1l2 -1V2l-6 1V1l5 -3Z" transform="rotate(${p.track})" fill="#ffca79" stroke="none"/>
     <text y="-14" text-anchor="middle" font-size="12" stroke="#081522" stroke-width="3" fill="#ffd28a" paint-order="stroke">Est.</text></g>`;
   const marker=host.lastElementChild;
+  if (!reduced) {
+    const last=card.lastProjection;
+    if (last && last.id===card.follow && last.time<p.time &&
+        Date.now()-last.drawn<4000 && !p.gap && !p.maneuver) {
+      const sx=300+(last.x-card.view[0])*scale,sy=250-(last.y-card.view[1])*scale;
+      if (Math.hypot(sx-x,sy-y)<64) {
+        const fade=marker.cloneNode(true);
+        host.insertBefore(fade,marker);
+        const anim=fade.animate([{transform:`translate(${sx}px,${sy}px)`,opacity:.7},
+          {transform:`translate(${x}px,${y}px)`,opacity:0}],{duration:520,fill:"both"});
+        anim.onfinish=()=>fade.remove();
+      }
+    }
+    marker.animate([{opacity:.05},{opacity:1}],{duration:480});
+  }
+  remember();
   const position=t=>{
-    const d=Math.min(reach,path(t).distance*scale);
-    return `translate(${x+Math.sin(a)*d}px,${y-Math.cos(a)*d}px)`;
+    const sample=path(t),angle=a+sample.drift*Math.PI/180;
+    const d=Math.min(reach,sample.distance*scale);
+    return `translate(${x+Math.sin(angle)*d}px,${y-Math.cos(angle)*d}px)`;
   };
   if (reduced) marker.style.transform=position(age);
   else marker.animate(Array.from({length:31},(_,i)=>({transform:position(end*i/30)})),
@@ -1466,8 +1514,39 @@ export function miniPanel(card) {
     </div>`;
 }
 
-// Only the amber row interpolates. The flight tapes and report time stay
-// anchored to the fix, even while an illustrated flight is rolling out.
+// Estimate a nose direction only near the field with a contemporaneous
+// station wind. Wind is reported FROM, so add that vector to ground speed.
+export function windHeading(card,p) {
+  const w=stationAtFix(p.station,p.time);
+  const height=p.alt-card.data?.airport_elevation_ft;
+  if (!w || !Number.isFinite(p.alt) || !Number.isFinite(card.data?.airport_elevation_ft) ||
+      !(height>0 && height<1500 && Math.hypot(p.x,p.y)<10) || p.ground || p.gap || p.maneuver ||
+      !trackKnown(w.wind) || !trackKnown(p.track) || !(p.speed>=55 && w.speed_kt>=0 && w.speed_kt<p.speed*.5) ||
+      !Number.isFinite(w.speed_kt) || p.time-Date.parse(w.observed)>3600000) return;
+  const rad=Math.PI/180,angle=(w.wind-p.track)*rad;
+  const drift=Math.atan2(w.speed_kt*Math.sin(angle),p.speed+w.speed_kt*Math.cos(angle));
+  return Math.round(p.track+drift/rad+360)%360;
+}
+
+function deckMotion(card,p,sample) {
+  const root=card.shadowRoot.querySelector(".cockpit-panel .flight-guidance");
+  if (!root) return;
+  const label=root.querySelector("[data-deck-motion]");
+  const moving=!!sample && !card.motion?.matches;
+  if (!moving && label.hidden) return;
+  const {heading}=geometry(card,p);
+  const aligned=!!root.querySelector(".runway-bug");
+  const track=sample?.track??p.track;
+  const diff=((track-p.track+540)%360)-180;
+  const svg=flightScales(moving?{...p,...sample,track}:p,heading+(moving?diff:0),aligned);
+  root.querySelector(".flight-scales").outerHTML=moving?svg.replace("Ground speed, true track and reported altitude","Estimated ground speed, track and altitude"):svg;
+  const bank=moving?sample.bank||0:0;
+  root.querySelector(".bank-reference").setAttribute("transform",`rotate(${-bank} 46 41)`);
+  label.hidden=!moving;
+  const nose=moving && !card.landing?.active?windHeading(card,{...p,...sample,track}):undefined;
+  label.textContent=moving?`Estimated tapes · Ground track · Bank ~${Math.abs(Math.round(bank))}° ${Math.abs(bank)<.5?"":bank>0?"right":"left"} · ${nose==null?"Heading unavailable":"Est. heading "+nose+"° true (surface wind)"}`:"";
+}
+
 function refreshDeck(card) {
   const el=card.shadowRoot.querySelector(".deck-estimate");
   if (!el || card.replay) return;
@@ -1481,8 +1560,14 @@ function refreshDeck(card) {
     sample=trajectory(points,(Date.now()-points.at(-1).time)/1000);
   }
   el.hidden=!sample;
-  if (!sample) return;
   const p=card.session.points.at(-1);
+  deckMotion(card,p,run && sample?{...sample,alt:p.alt-run.height+sample.alt,track:run.leg.angle}:sample);
+  if (!sample) return;
+  const distance=card.shadowRoot.querySelector("[data-runway-distance]");
+  if (distance && run) {
+    const left=Math.max(0,run.leg.eta-Date.now());
+    distance.textContent=" · Est. "+(left*p.speed*1.852/3600000).toFixed(1)+" km remaining";
+  }
   for (const key of ["alt","speed"]) {
     const box=el.querySelector("[data-meter="+key+"]");
     const value=sample[key],scale=key==="alt"?(run?run.height:p.alt):p.speed;
@@ -1497,15 +1582,23 @@ function deckPath(card,p) {
   if (!(km>0 && km<=16 && height>0)) return "";
   const progress=1-km/16,x=12+256*progress,y=56-46*Math.min(1,height/3200);
   return `<section class="deck-path">
-    <small>RWY ${esc(p.runway_hint)} · ${km.toFixed(1)} km to threshold at report · ${Math.round(progress*100)}%</small>
-    <svg viewBox="0 0 320 68" role="img" aria-label="Reported height on final versus a three degree reference">
+    <small>RWY ${esc(p.runway_hint)} · ${km.toFixed(1)} km to threshold at report · ${Math.round(progress*100)}%<span data-runway-distance></span></small>
+    <svg viewBox="0 0 320 68" role="group" aria-label="Select reported height on final versus a three degree reference">
       <path d="M12 56H309M12 41H268M12 26H268M12 11H268" stroke="currentColor" opacity=".14"/>
       <path d="M12 15.7L268 55.3" stroke="var(--amber)" stroke-dasharray="5 4"/>
       <path d="M268 57h40" stroke="currentColor" stroke-width="4"/>
       <path d="M${x} ${y}V56H12" stroke="var(--mint)" fill="none"/>
       <circle r="4" cx="${x}" cy="${y}" fill="var(--mint)"/>
+      ${(card.replay?.points||card.session.points).map((fix,i)=>{
+        if (!fix.approach || fix.runway_hint!==p.runway_hint || fix.gap || fix.uncertain || fix.maneuver || fix.ground) return "";
+        const g=geometry(card,fix);
+        if (!(g.km>0 && g.km<=16 && g.height>0)) return "";
+        return `<circle r="5" tabindex="0" role="button" data-action="fix-pick" data-index="${i}"
+          cx="${268-g.km*16}" cy="${56-46*Math.min(1,g.height/3200)}" fill="none" pointer-events="all" stroke="var(--sky)"
+          aria-label="${clock(fix.time,true)} · ${Math.round(g.height)} ft above field"><title>${clock(fix.time,true)} · ${g.km.toFixed(1)} km · ${Math.round(g.height)} ft</title></circle>`;
+      }).join("")}
       <text x="274" y="46" fill="currentColor" font-size="10">${esc(p.runway_hint)}</text>
-    </svg><small>Reported height · Dashed 3° reference</small></section>`;
+    </svg><small>Select a report · Height above field · Dashed 3° reference</small></section>`;
 }
 
 function cockpitView(card,p,points,fix,age) {
@@ -1524,12 +1617,12 @@ function cockpitView(card,p,points,fix,age) {
       ${strip(card,points)}
       ${!r?`<div class="deck-estimate" hidden><span>Estimated · ${card.landing?"Height above field":"Altitude"} &amp; speed</span>
         <div data-meter="alt"><b></b><i></i></div><div data-meter="speed"><b></b><i></i></div></div>`:""}
+      ${!r && card.landing && !card.landing.active?`<div class="automatic-final">${rollStrip([{...card.landing.leg,kind:"Estimated final"}],card)}</div>`:""}
       ${landingPanel(card)}${gauges(card,fix)}
       ${deckPath(card,fix)}${threshold(card,fix)}${airportProgress(card,fix)}
       <div class="deck-tools">${estimateControl(card,true)}${autoReplay(card)}${saveRecorded(card)}${trackTools(card)}</div>
-      ${identification(fix,card.session.registration)}${provenance(card,points)}${contactNote(card,fix)}
-      ${observation(points)}${summary(card,points)}
-      ${weatherInstruments(card,fix,points)}${section(card,"charts","Charts",graphs(card))}
+      ${section(card,"secondary","Secondary instruments",identification(fix,card.session.registration)+provenance(card,points)+contactNote(card,fix)+
+        observation(points)+summary(card,points)+weatherInstruments(card,fix,points))}${section(card,"charts","Charts",graphs(card))}
       ${section(card,"progress","Track statistics",progress(points))}
     </div>
   </div>`;

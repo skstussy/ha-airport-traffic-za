@@ -34,12 +34,12 @@ function schedule(card) {
 export function countdown(seconds) {
   const pad=n=>String(n).padStart(2,"0");
   return seconds>=3600?`${Math.floor(seconds/3600)}h ${pad(Math.floor(seconds/60)%60)}m ${pad(seconds%60)}s`:
-    `${Math.floor(seconds/60)}:${pad(seconds%60)}`;
+    `${Math.floor(seconds/60)}m ${pad(seconds%60)}s`;
 }
 
 export function stationId(p,caption) {
   const [base,accent]=livery(p.airline);
-  const info=[p.airline,modelName(p.type)||p.type,p.registration].filter(Boolean).join(" · ");
+  const info=[p.airline,modelName(p.type)||p.type,p.registration,p.origin && p.destination?p.origin+" → "+p.destination:p.route_match].filter(Boolean).join(" · ");
   return `<div class="tv-caption" style="--tail:${base};--stripe:${accent}">
     <b>${esc(p.name||p.callsign||p.id)}</b><span>${esc(info||"Aircraft details unavailable")}</span>
     <strong>${esc(caption)}</strong></div>`;
@@ -51,6 +51,7 @@ export function broadcast(card) {
   return `<section class="tv-info">
     ${mode.includes("clock")?'<strong data-tv-clock></strong>':""}
     ${mode.startsWith("Weather")?'<b data-tv-wind></b>':""}
+    <aside class="tv-crawl" tabindex="0" aria-label="Upcoming flights in SAST"><span data-tv-ticker></span></aside>
     <div data-tv-next></div><span data-tv-recent></span></section>`;
 }
 
@@ -66,7 +67,18 @@ export function tickBroadcast(card) {
   const stale=!(now-Date.parse(w?.observed)<=5400000);
   set("wind",w?[card.icao,stale?"Last weather":"Weather",clock(w.observed),w.category||w.sky,
     num(w.temperature_c," °C"),"Wind "+(Number.isFinite(w.wind)?w.wind+"° ":"")+num(w.speed_kt," kt")].filter(Boolean).join(" · "):card.icao+" · Weather unavailable");
-  const flights=schedule.next.filter(f=>f.time>now).slice(0,3);
+  const upcoming=schedule.next.filter(f=>f.time>now);
+  const ticker=box.querySelector("[data-tv-ticker]");
+  const rows=upcoming.slice(0,12).map(f=>`${f.label}  ${f.name}  ${clock(f.time)} SAST`);
+  set("ticker",rows.join("     ✈     ") || card.director.stats || "Awaiting schedule");
+  if (ticker) {
+    const scroll=ticker.scrollWidth>ticker.parentElement.clientWidth;
+    ticker.style.animationName=scroll?"":"none";
+    const duration=Math.max(14,rows.length*4);
+    if (!ticker.style.animationDelay) ticker.style.animationDelay="-"+(Math.floor(now/1000)%duration)+"s";
+    ticker.style.animationDuration=duration+"s";
+  }
+  const flights=upcoming.slice(0,3);
   set("next",flights.length?flights.map(f=>{
     const s=Math.ceil((f.time-now)/1000);
     return `${f.label}  ${f.name}   ${countdown(s)}`;

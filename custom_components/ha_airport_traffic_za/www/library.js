@@ -393,7 +393,7 @@ function openActivity(card,operations=false,daily=false) {
   const timeLabel=dialog.querySelector(".range-label");
   const play=dialog.querySelector(".play-airport"), status=dialog.querySelector("[role=status]");
   const command=historyCommand(card);
-  let selection,filter,activity,weekly,sequence=0;
+  let selection,filter,activity,weekly,operation,sequence=0;
   card.shadowRoot.append(dialog);
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
@@ -445,6 +445,16 @@ function openActivity(card,operations=false,daily=false) {
   body.onclick=e=>{
     if (play.disabled) return;
     const data=e.target.closest("button")?.dataset;
+    if (data?.replayAt) {
+      const batch=Number(data.replayAt),minute=Math.floor((batch+7200000)%86400000/60000);
+      operation={batch,key:data.track,time:Number(data.time)};
+      from.valueAsNumber=Math.max(0,minute-10)*60000;
+      to.valueAsNumber=Math.min(1439,minute+10)*60000;
+      markHour();
+      play.click();
+      operation=null;
+      return;
+    }
     if (data?.heat) {
       if (![...date.options].some(o=>o.value===data.heat)) return;
       const changed=date.value!==data.heat;
@@ -484,7 +494,7 @@ function openActivity(card,operations=false,daily=false) {
     status.textContent=`Selected ${hour}:00–${hour}:59 SAST`;
   };
   play.onclick=async()=>{
-    const auto=daily;
+    const auto=daily,target=operation;
     const start=from.valueAsNumber/60000, end=to.valueAsNumber/60000+1;
     if (!Number.isInteger(start) || !Number.isInteger(end) || !(end>start)) {status.textContent="Choose increasing times on one date.";return;}
     play.disabled=date.disabled=from.disabled=to.disabled=true;
@@ -493,10 +503,13 @@ function openActivity(card,operations=false,daily=false) {
       const {frames}=await card._hass.callWS({...command,day:date.value,from_minute:start,until_minute:end});
       if (!dialog.open) return;
       if (!frames?.length) {status.textContent="No recorded positions in this interval.";return;}
-      selection={airport:true,daily:auto,name:card.icao,id:"airport-replay",points:frames,day:date.value};
+      selection={airport:true,target,daily:auto,name:card.icao,id:"airport-replay",points:frames,day:date.value};
       dialog.close();
     } catch {status.textContent="Could not load this interval.";}
-    finally {play.disabled=date.disabled=from.disabled=to.disabled=false;}
+    finally {
+      play.disabled=date.disabled=from.disabled=to.disabled=false;
+      if (auto && dialog.open) refresh();
+    }
   };
   dialog.addEventListener("reports",refresh);
   dialog.showModal();
@@ -504,6 +517,7 @@ function openActivity(card,operations=false,daily=false) {
     date.value=sastDate(Date.now());
     play.click();
     daily=false;
+    return;
   }
   date.onchange();
 }

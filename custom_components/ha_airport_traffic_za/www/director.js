@@ -220,7 +220,9 @@ export function directorAction(card,action,button) {
     const at=clipPosition(r);
     r.slow=!r.slow;
     cue(r,card.rate,r.playing,at);
-  } else if (action==="side-size") r.largeSide=!r.largeSide;
+  } else if (action==="side-size") {r.largeSide=!r.largeSide;r.cinema=false;}
+  else if (action==="cinema-only" && r.queue) r.cinema=!r.cinema;
+  else if (action==="end-view" && r.queue) r.endView=((r.endView||0)+1)%3;
   else if (action==="bookmark") {
     const event=r.queue?.[r.cursor];
     if (!event) return;
@@ -284,6 +286,8 @@ export function movementRail(card) {
       <button data-action="camera-mode" aria-label="Camera angle · ${r.cameraMode||"Track"}" title="Switch between aircraft tracking, fixed runway, overview and automatic Director shots">${r.cameraMode||"Track"} ↻</button>
       ${event?`<button data-action="slow-focus" aria-pressed="${!!r.slow}" title="Slow rotation or touchdown to one third speed">Slow motion</button>
         <button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
+        <button data-action="cinema-only" aria-pressed="${!!r.cinema}">Cinema only</button>
+        <button data-action="end-view" title="Cycle side, runway end and close approach views">${["Side","Runway end","Approach"][r.endView||0]} ↻</button>
         <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>
         <button data-action="perspective" aria-pressed="${!!r.perspective}">Perspective</button>
         <button data-action="side-track" aria-pressed="${!!r.sideTrack}">Track side view</button>

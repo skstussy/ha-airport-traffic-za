@@ -24,6 +24,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.39.0
+
+- Follow smoother turns, acceleration and braking between reliable reports. A recorded ground fix can support an illustrated runway exit.
+- Airport TV can fill quiet periods with highlights from the last 24 hours across SAST midnight. Choose a layout in Director settings, watch the flight ticker and see local traffic totals between clips.
+- Select **Cinema only** and cycle through **Side**, **Runway end** and **Approach**. The new views share the clip clock, including pause, reverse seeking and slow motion.
+- Open **Fullscreen cockpit** for estimated speed and altitude tapes, a larger horizon, turn estimates, clickable final approach reports and a collapsible instrument section.
+- Open **Activity → Review operations** to see the evidence for a landing or replay a movement. Hourly counts separate recorded arrivals and departures from estimates.
+
+[Open the 0.39.0 guide](docs/guide.md#new-controls-in-0390).
+
 ## What’s new in 0.38.0
 
 - **Flight motion** shows a moving hollow estimate between radar reports. Watch a supported approach progress through flare, touchdown and braking. A recorded ground position can show a turn off the runway.

@@ -15,12 +15,13 @@ import { aircraftIcon, identityCheck, phase } from "./tracking.js";
 
 const priorities=["Balanced","Arrivals","Departures","Wide-bodies","Favourites"];
 const durations=[12,22,45,90];
+const layouts=["Split","Runway focus","Radar focus"];
 const overlays=["Weather and clock","Weather only","Show clock","Hidden"];
 const settingsKey=card=>JSON.stringify(["airport-director",card._hass.user?.id,card.icao]);
 function preferences(card) {
   let saved;
   try {saved=JSON.parse(localStorage.getItem(settingsKey(card)));} catch {}
-  return {overlay:overlays.includes(saved?.overlay)?saved.overlay:overlays[0],priority:priorities.includes(saved?.priority)?saved.priority:priorities[0],
+  return {layout:layouts.includes(saved?.layout)?saved.layout:layouts[0],overlay:overlays.includes(saved?.overlay)?saved.overlay:overlays[0],priority:priorities.includes(saved?.priority)?saved.priority:priorities[0],
     seconds:durations.includes(saved?.seconds)?saved.seconds:22,idleConfigured:typeof saved?.idle==="boolean",idle:saved?.idle===true,early:saved?.early===true};
 }
 
@@ -35,6 +36,7 @@ export function directorSettings(card) {
     <form class="clips-body">
       <label>Priority<select name="priority">${options(priorities,d.priority)}</select></label>
       <label>Seconds per flight<select name="seconds">${options(durations,d.seconds)}</select></label>
+      <label>Airport TV layout<select name="layout">${options(layouts,d.layout)}</select></label>
       <label>Airport TV overlay<select name="overlay">${options(overlays,d.overlay)}</select></label>
       <label><input name="idle" type="checkbox" ${highlights(d)?"checked":""}> Show recorded highlights during quiet periods</label>
       ${card._hass.user?.is_admin && card.data.radar_interval_seconds===210 && card.data.free_airports===1 && card.data.radar_daily_limit===500?`<label><input name="early" type="checkbox" ${d.early?"checked":""}> Early scans on reliable descents · up to 3 per selection, spare free quota only</label>`:""}
@@ -45,7 +47,7 @@ export function directorSettings(card) {
   dialog.querySelector("form").onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(e.target);
-    const prefs={overlay:data.get("overlay"),priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
+    const prefs={layout:data.get("layout"),overlay:data.get("overlay"),priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
     Object.assign(d,prefs,{idleConfigured:true,until:0,reselect:true,holdScans:false});
     if (!d.early && card.boost?.automatic) card.boost=null;
     try {localStorage.setItem(settingsKey(card),JSON.stringify(prefs));} catch {}
@@ -62,20 +64,33 @@ async function loadReel(card,d) {
   const stamp=card.data.updated;
   if (!card._hass.callWS || d.loaded===stamp && "loaded" in d) return;
   d.loaded=stamp;
-  const icao=card.icao,day=new Date(Date.now()+7200000).toISOString().slice(0,10);
-  d.note="Checking today’s recordings";
+  const icao=card.icao,now=Date.now(),local=now+7200000;
+  d.note="Checking the last 24 hours";
   try {
-    const {frames}=await card._hass.callWS({type:"ha_airport_traffic_za/history",
-      icao,source:card.preview?.source||icao,day,from_minute:0,until_minute:1440});
+    const parts=await Promise.allSettled([0,1].map(back=>card._hass.callWS({
+      type:"ha_airport_traffic_za/history",icao,source:card.preview?.source||icao,
+      day:new Date(local-back*86400000).toISOString().slice(0,10),
+      from_minute:back?Math.floor(local%86400000/60000):0,until_minute:1440})));
     if (card.director!==d || card.icao!==icao || d.loaded!==stamp) return;
-    const snapshots=frames||[];
+    if (parts.every(p=>p.status==="rejected")) throw Error();
+    const byTime=new Map();
+    for (const part of parts) for (const frame of part.value?.frames||[])
+      if (frame.time>=now-86400000 && frame.time<=now) byTime.set(frame.time,frame);
+    const snapshots=[...byTime.values()].sort((a,b)=>a.time-b.time);
+    for (let i=1;i<snapshots.length;i++)
+      if (snapshots[i].time-snapshots[i-1].time>((card.data.radar_interval_seconds||210)+120)*1000) snapshots[i].gap=true;
     for (const frame of snapshots) for (const p of frame.planes) applyArchiveTypes(card,[p]);
     const archive={icao,data:card.data,session:{tracks:indexFlights(snapshots)}};
     archive.session.matches=recordingMatches(archive,snapshots);
     const clips=runwayClips(archive,snapshots);
     d.reel=pickHighlights(card,clips).filter(c=>!identityCheck(c.p).warning);
-    d.note=d.reel.length?"":"No supported clips today";
-  } catch {d.note="Local replay unavailable";}
+    const count=(n,unit)=>n+" "+unit+(n===1?"":"s");
+    d.stats=`Last 24h · ${count(snapshots.length,"scan")} · ${count(clips.filter(c=>c.takeoff).length,"departure")} · ${count(clips.filter(c=>c.kind==="Landing").length,"observed arrival")}${parts.some(p=>p.status==="rejected")?" · Partial history":""}`;
+    d.note=d.reel.length?"":"No supported clips in 24h";
+  } catch {
+    if (card.director!==d || d.loaded!==stamp) return;
+    d.reel=[];d.stats="";d.note="Local replay unavailable";
+  }
   if (card.isConnected && card.director===d && !card.session && highlights(d)) {
     d.until=0;
     card.render();
@@ -117,8 +132,8 @@ export function directorBadge(card) {
   const takeoff=!onFinal && (d.departureFix!==fix || Date.now()<d.departureStart+9600) && !card.lost && fix?.event==="departure" && fix.runway_hint && !fix.uncertain && !fix.ground && !fix.gap;
   const stage=d.tv && (c || (onFinal?{...run.leg,kind:"Estimated landing"}:
     takeoff?{p:fix,end:fix.runway_hint,takeoff:true,kind:"Illustrated takeoff"}:null));
-  const title=c?"Recorded highlight · "+clock(c.p.time,true)+" SAST":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
-  return `<div class="director-box">
+  const title=c?"Recorded highlight · "+new Date(c.p.time+7200000).toISOString().slice(5,10)+" · "+clock(c.p.time,true)+" SAST":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
+  return `<div class="director-box" data-broadcast="${d.layout}">
     <button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${d.reason}</button>
     <button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>
     <button data-action="airport-tv" aria-pressed="${!!d.tv}" aria-label="Airport TV">${d.tv?"Exit TV":"TV"}</button>
@@ -127,7 +142,7 @@ export function directorBadge(card) {
     ${d.flight?`<small class="director-flight">${esc(d.flight)}</small>`:""}
     <small>${esc(d.line)}${d.eta?` · Est. arrival <span data-touchdown="${d.eta}">${clock(d.eta,true)}</span>`:""}</small>
     ${d.tv?landingStatus(card):""}
-    ${d.tv && fix && !stage?stationId(fix,"Radar · "+d.reason):""}
+    ${d.tv && fix && !stage?stationId(fix,"Live radar · "+d.reason):""}
     ${d.tv?broadcast(card):""}
     ${d.early && card.boost?.automatic?'<small data-boost-state>Early scans · Checking quota</small>':""}
     ${stage?`<div class="tv-stage ${c?"quiet-reel":takeoff?"tv-departure":"tv-final"}">
@@ -244,19 +259,26 @@ export function directLive(card) {
     d.line=!card.online?"Waiting for radar":card.planes.length?"Waiting for a reliable approach or departure":"No aircraft in range";
     if (highlights(d) && card.online) {
       loadReel(card,d);
+      d.reel=d.reel?.filter(c=>c.p.time>=now-86400000);
       if (d.reel?.length) {
         if (!d.quiet || now>=d.until) {
-          d.index=((d.index??-1)+1)%d.reel.length;
-          d.until=now+8000;
+          d.break=d.tv && d.played>=3;
+          if (d.break) d.played=0;
+          else {
+            d.index=((d.index??-1)+1)%d.reel.length;
+            d.played=(d.played||0)+1;
+          }
+          d.until=now+(d.break?6000:8000);
         }
-        d.show=d.reel[d.index];
+        if (d.break) d.line=d.stats;
+        else d.show=d.reel[(d.index||0)%d.reel.length];
       } else d.line+=" · "+(d.note||"No local history");
     }
     d.quiet=true;
-    if (!d.show) d.until=now+22000;
+    if (!d.show && d.until<=now) d.until=now+22000;
     return;
   }
-  d.quiet=false;
+  d.quiet=false;d.break=false;d.played=0;
   const i=list.indexOf(next);
   d.flight=flightLine(card,next.p);
   const rotation=[...list.slice(i+1),...list.slice(0,i)];

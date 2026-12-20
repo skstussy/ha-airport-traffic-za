@@ -4084,6 +4084,9 @@ def test_extended_final_director(browser, width):
     height = loc("[data-meter=alt] b").inner_text()
     page.clock.fast_forward(2200)
     assert height and height != loc("[data-meter=alt] b").inner_text()
+    assert "Estimated tapes" in loc(".cockpit-panel [data-deck-motion]").inner_text()
+    assert loc(".deck-path [data-action=fix-pick]").count()
+    assert loc("[data-section=secondary]").count()
     if width >= 900:
         gauge = loc(".cockpit-panel .flight-scales")
         gauge.scroll_into_view_if_needed()
@@ -4140,6 +4143,38 @@ def test_extended_final_director(browser, width):
     page.close()
 
 
+def test_empty_highlights_and_operation_replay(browser):
+    page, errors = open_dashboard(browser, 1180)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const time=Date.now(),p={id:"a",key:"one",name:"TEST44",type:"B789",x:-3,y:11,event:"departure",
+          time,runway_hint:"01",track:345,alt:3000,speed:190};
+      h.callWS=async msg=>{
+        if(!msg.day)return {};
+        if(msg.until_minute)return {frames:msg.until_minute-msg.from_minute>30?[]:[{time,planes:[p]}]};
+        return {hours:24,trend:[],activity:{aircraft:1,arrivals:0,departures:1,
+          hourly:Array(24).fill(0),movements:Array(24).fill([0,1]),runway_hours:{},visits:[],
+          cases:[{time,batch:time,end:"01",name:p.name,key:p.key,level:"Departure",reason:"Recorded"}],
+          peaks:{},means:{},airlines:[],types:[],estimates:{}}};
+      };
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    loc("[data-action=daily]").click()
+    loc(".day-board").wait_for(timeout=3500)
+    assert "Loading" not in loc(".activity-data").inner_text()
+    assert "No recorded positions" in loc(".play-dock").inner_text()
+    loc(".day-board summary").first.click()
+    loc(".case-review").click()
+    loc("[data-clip-position]").wait_for(timeout=3000)
+    assert page.evaluate("card.replay.queue[0].p.key==='one'")
+    assert not errors
+    page.close()
+
+
 def test_quiet_director_preferences_and_return(browser):
     page, errors = open_dashboard(browser, 1200)
     page.evaluate(
@@ -4152,7 +4187,12 @@ def test_quiet_director_preferences_and_return(browser):
         time:Date.now(),runway_hint:"01",track:345,alt:3000,speed:190};
       h.callWS=async msg=>{
         queries.push(msg.type);
-        if(msg.from_minute===0)return {frames:[{time:p.time,planes:[{...p}]}]};
+        if(msg.until_minute){
+          const midnight=Math.floor((Date.now()+7200000)/86400000)*86400000-7200000;
+          const time=Math.max(midnight-100,Date.now()-86399900);
+          return {frames:msg.day===new Date(midnight+7200000).toISOString().slice(0,10)?[]:[
+            {time,planes:[{...p,time}]},{time:time-86400000,planes:[{...p,time:time-86400000}]}]};
+        }
         return {};
       };
       window.report=visible=>{
@@ -4170,6 +4210,7 @@ def test_quiet_director_preferences_and_return(browser):
     page.get_by_label("Automatic airport director").click()
     assert "No aircraft" in loc(".director-box").inner_text()
     page.get_by_label("Director settings").click()
+    loc(".director-dialog select[name=layout]").select_option("Runway focus")
     loc(".director-dialog select[name=overlay]").select_option("Hidden")
     loc(".director-dialog select[name=priority]").select_option("Departures")
     loc(".director-dialog select[name=seconds]").select_option("12")
@@ -4179,6 +4220,8 @@ def test_quiet_director_preferences_and_return(browser):
     page.get_by_label("Airport TV", exact=True).click()
     loc(".tv-stage .roll-plane").wait_for(timeout=3000)
     assert loc(".tv-stage").bounding_box()["width"] > 760
+    assert loc(".director-box").get_attribute("data-broadcast") == "Runway focus"
+    assert page.evaluate("card.director.reel.length===1")
     assert "Recorded highlight" in loc(".tv-caption").inner_text()
     assert not loc("[data-tv-clock],[data-tv-wind]").count()
     assert page.evaluate("!card.replay && !card.session")
@@ -4422,6 +4465,61 @@ def test_optional_lost_final_reconnect(browser, aligned):
     page.close()
 
 
+def test_director_late_climb_and_runway_end(browser):
+    page, errors = open_dashboard(browser, 1250)
+    page.evaluate(
+        """async ([h,path])=>{
+        window.card=document.querySelector("airport-traffic-za");
+        const {showHistory}=await import(path+"/follow.js");
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+        const time=Date.now()-100000;
+        const p={id:"a",key:"a",name:"TEST44",type:"B789",x:-3,y:11,event:"departure",
+          time,runway_hint:"01",track:345,alt:3000,speed:190};
+        card.setAttribute("wide-map","");
+        showHistory(card,{id:"airport",name:"FACT",airport:true,points:[{time,planes:[p]}]});
+        card.replay.cameraMode="Director";
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc("[data-action=step-movement]").last.click()
+    for at in ("940", "1000"):
+        loc("[data-clip-position]").fill(at)
+        assert loc(".map .illustrated-track .airframe").evaluate("""el=>{
+          const a=el.getBoundingClientRect(),b=el.closest(".map").getBoundingClientRect();
+          return a.top>=b.top && a.bottom<=b.bottom && a.left>=b.left && a.right<=b.right;
+        }""")
+    loc("[data-clip-position]").fill("510")
+    loc("[data-action=cinema-only]").click()
+    for angle in ("Runway end", "Approach", "Side"):
+        loc("[data-action=end-view]").click()
+        assert angle in loc("[data-action=end-view]").inner_text()
+        if angle != "Side":
+            assert loc(".cinema-only .end-aircraft").evaluate(
+                "e=>e.getAnimations()[0].playState==='paused'"
+            )
+        assert loc("[data-clip-position]").input_value() == "510"
+    loc("[data-action=cinema-only]").click()
+    assert loc(".map").is_visible()
+    assert page.evaluate(
+        """async path=>{
+        const {flightCurve,trajectory}=await import(path+"/landing.js");
+        const {windHeading}=await import(path+"/follow.js");
+        const field={data:{airport_elevation_ft:120}};
+        const near={x:1,y:2,time:8000,track:0,speed:100,alt:520,station:{observed:new Date(0).toISOString(),wind:90,speed_kt:10}};
+        if(windHeading(field,near)!==6 || windHeading(field,{...near,alt:8000})!=null)return false;
+        const a={x:0,y:0,track:350,time:0,speed:110};
+        const b={x:0,y:7,track:25,time:90000,speed:190};
+        const curve=flightCurve(a,b);
+        return curve[0][1]===a && curve.at(-1)[1]===b && curve[12][1].x<0 && curve[12][1].y<3.5 &&
+          curve[12][4]>0 && trajectory([a,b],25).track>25 && flightCurve(a,{...b,gap:true}).length===2;
+    }""",
+        CARD_PATH,
+    )
+    assert not errors
+    page.close()
+
+
 def test_inspect_returns_to_cinematic_queue(browser):
     page, errors = open_dashboard(browser, 1250)
     page.evaluate(
@@ -4492,11 +4590,12 @@ def test_tv_inspection_and_optional_scans(browser):
     assert page.evaluate(
         """async path=>{
         const {countdown}=await import(path+"/broadcast.js");
-        return countdown(3948)==="1h 05m 48s" && countdown(3599)==="59:59";
+        return countdown(3948)==="1h 05m 48s" && countdown(3599)==="59m 59s";
     }""",
         CARD_PATH,
     )
     assert "255° 17 kt" in loc("[data-tv-wind]").inner_text()
+    assert "AB123" in loc("[data-tv-ticker]").inner_text()
     assert "AB001" in loc("[data-tv-recent]").inner_text()
     upcoming = loc("[data-tv-next]").inner_text()
     assert "VOID" not in upcoming and "AB123" in upcoming and len(upcoming.splitlines()) == 3

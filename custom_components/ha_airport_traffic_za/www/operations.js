@@ -1,4 +1,4 @@
-import { esc } from "./ui.js";
+import { clock, esc } from "./ui.js";
 
 // The bins count distinct aircraft per runway and hour, not touchdowns.
 // A single aircraft may appear in several bins.
@@ -14,10 +14,21 @@ export function dailyOperations(a) {
     const tip=`RWY ${esc(end)} · ${hours[i]}:00 SAST · ${n} aircraft`;
     return `<button title="${tip}" aria-label="${tip}" data-hour-index="${i}" style="--intensity:${n?(.25+.75*n/peak):.08}"></button>`;
   }).join("")}</div>`).join("");
+  const recent=a.alignment;
+  const cases=a.cases||[];
+  const hourly=(a.movements||[]).map(([arr,dep],i)=>arr+dep?
+    `<button data-hour-index="${i}">${hours[i]}h · ↓ ${arr} ↑ ${dep}</button>`:"").join("");
+  const evidence=cases.map(c=>`<button class="case-review" data-replay-at="${c.batch}" data-track="${esc(c.key)}" data-time="${c.time}">
+    <b>▷ ${clock(c.time,true)} · ${esc(c.name)}${c.end?" · RWY "+esc(c.end):""}</b>
+    <span>${esc(c.level)} · ${esc(c.reason)}</span></button>`).join("");
   return `<section class="day-board">
     <strong>Landing evidence</strong>
     <div>${a.arrivals} confirmed · ${a.estimates?.["Probable landing"]||0} probable · ${a.possible||0} possible</div>
     <small>${a.departures} departures · Only confirmed landings count as arrivals.</small>
+    ${recent?`<b>${Date.now()-recent.time<3600000?"Likely active":"Last supported"} · RWY ${esc(recent.end)}</b><small>Two aircraft aligned within an hour · ${clock(recent.time)} SAST · Estimated</small>`:""}
+    ${a.possible || a.estimates?.["Probable landing"]?"<small>Ground coverage gap · Final track ended without a ground report. This does not confirm a landing.</small>":""}
+    ${evidence?`<details><summary>Review operations · Latest ${cases.length}</summary><small>Play a clip or inspect the nearest recorded scan</small>${evidence}</details>`:""}
+    ${hourly?`<details><summary>Hourly arrivals ↓ and departures ↑ · SAST</summary><div class="op-hours">${hourly}</div></details>`:""}
     ${ranking("Aircraft by visits",a.visits)}
     ${ranking("Airlines by aircraft",a.airlines)}
     ${map?`<b>Runway activity · SAST</b>

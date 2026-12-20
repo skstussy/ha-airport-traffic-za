@@ -44,7 +44,7 @@ export function extendedEvidence(card,p,prior,end) {
 
 // Track over the ground is available, magnetic heading and indicated
 // airspeed are not. Keep units and the geometric reference on the scales.
-function flightScales(p,heading,aligned) {
+export function flightScales(p,heading,aligned) {
   const tape=(x,value,step,unit)=>{
     if (!valid(value)) return "";
     const ticks=[];
@@ -104,12 +104,13 @@ export function approachDisplay(card,p) {
   return `<section class="flight-guidance">
     <small>${label} · ${card.replay?"":`<span data-age="${p.time}">${ageLabel(p.time)}</span> · `}${confidence}</small>
     ${flightScales(p,heading,aligned)}
+    <small class="amber" data-deck-motion hidden></small>
     <svg viewBox="0 0 278 84" role="img" aria-label="Estimated flight path against a level reference, vertical speed and wind relative to track">
       <defs><clipPath id="horizon-mask"><circle cx="46" cy="41" r="37"/></clipPath></defs>
       <g clip-path="url(#horizon-mask)">
         <path fill="#295976" d="M6 0H86V82H6Z"/>
-        <g transform="translate(0 ${y})"><path d="M6 41H86V103H6Z" fill="#604c3c"/>
-        <path d="M6 41H86M34 26H58M34 56H58" stroke="#fff" opacity=".8"/></g>
+        <g class="bank-reference"><g transform="translate(0 ${y})"><path d="M6 41H86V103H6Z" fill="#604c3c"/>
+        <path d="M6 41H86M34 26H58M34 56H58" stroke="#fff" opacity=".8"/></g></g>
         ${valid(angle)?'<path d="M20 40H38L46 45L54 40H72" stroke="#ffdc80" fill="none" stroke-width="3"/>':""}
         <text x="46" y="67" fill="white">${valid(angle)?angle.toFixed(1)+"°":"—"}</text>
       </g>

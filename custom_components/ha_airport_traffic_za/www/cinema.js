@@ -103,6 +103,29 @@ export function mixReplay(card,t) {
 // The camera follows the same keyframes as the aircraft, so pausing or
 // dragging the timeline also freezes the scenery, precipitation and engines.
 export function animateScenery(el,steps,opts) {
+  const end=el.querySelector(".end-aircraft"),out=el.dataset.roll==="out";
+  if (end) {
+    const close=el.dataset.angle==="2";
+    // Camera at the far end for arrivals, behind the aircraft for departures.
+    const frames=steps.map(([offset,x,y])=>{
+      const t=Math.max(0,Math.min(1,(x-32)/(out?259:220)));
+      const depth=out?t:1-t;
+      const scale=(close?1.52:1.04)/(1+3.6*depth);
+      const base=29+18*scale;
+      const shift=el.dataset.exit==="true" && offset>.87?160*(offset-.87):0;
+      const left=160+shift+(close?(out?-34:34):0);
+      return {offset,left,base,scale,alt:(43-y)*.57};
+    });
+    end.animate(frames.map(({offset,left,base,scale,alt})=>({
+      offset,transform:`translate(${left}px,${base-8*scale-alt}px) scale(${scale})`
+    })),opts);
+    el.querySelector(".end-shadow").animate(frames.map(({offset,left,base,scale,alt})=>({
+      offset,transform:`translate(${left+alt*.3}px,${base}px) scale(${scale})`,opacity:.64-alt*.03
+    })),opts);
+    if (out) end.querySelector(".end-gear")?.animate([{opacity:1},{opacity:1,offset:.64},{opacity:0,offset:.78},{opacity:0}],opts);
+  }
+  for (const mist of el.querySelectorAll(".strip-mist"))
+    mist.animate([{opacity:.33},{opacity:.45},{opacity:.29}],opts);
   el.querySelector(".side-track")?.animate(steps.map(([offset,x])=>({
     offset,transform:"translateX("+(160-x)*.87+"px)"
   })),opts);
@@ -114,7 +137,7 @@ export function animateScenery(el,steps,opts) {
     offset,opacity:el.dataset.roll==="out"?.12+.6*Math.sin(offset*Math.PI):.15,
     transform:"scaleX("+(.45+.53*Math.sin(offset*Math.PI))+")"
   })),opts);
-  el.querySelector(".strip-rain")?.animate([{transform:"translate(0,0)"},{transform:"translate(-32px,64px)"}],
+  for (const rain of el.querySelectorAll(".strip-rain")) rain.animate([{transform:"translate(0,0)"},{transform:"translate(-32px,64px)"}],
     {...opts,duration:opts.duration/14,iterations:14});
   el.querySelector(".approach-lights")?.animate([{strokeDashoffset:"22"},{strokeDashoffset:"0"}],
     {...opts,duration:opts.duration/10,iterations:10});
@@ -147,6 +170,40 @@ export function scenery(night) {
   </g>`;
 }
 
+export function runwayEnd(m,sky,scene,close) {
+  const [base,accent]=livery(m.p.airline);
+  const type=identityCheck(m.p).type,family=aircraftIcon(type)[0];
+  const rotor=family==="Helicopter";
+  const span=family==="Wide-body" || family==="Freighter"?37:/Light|prop/.test(family)?21:29;
+  const jet=!rotor && !/Light|prop/.test(family);
+  const engines=jet?(/^(A34.|A388|B74.)$/.test(type)?[11,21]:[10]):[];
+  const axis=close?`translate(${m.takeoff?-34:34} 0)`:"";
+  return `<svg class="end-scene" viewBox="0 0 320 64" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
+    ${sky}<path d="M0 27l32 -6 36 4 28 -5 49 8 58 -7 37 4 40 -7 40 7V64H0Z" fill="#274554"/>
+    <path d="M0 32H320" stroke="#ffda9d" stroke-dasharray="1 6"/>
+    <g transform="${axis}">
+    <path d="M154 29H166L249 65H71Z" fill="#414e62" stroke="#eaf3ff" stroke-width=".7"/>
+    <path d="M154 29L71 65M166 29L249 65" stroke="#ffeaac" stroke-width="2" stroke-dasharray="1 7"/>
+    <path d="M160 30V65" stroke="white" stroke-width="1.3" stroke-dasharray="1 2 2 3 3 4 5 6 9"/>
+    <path d="M117 52l-8 9m19 -9 -6 9m17 -9 -4 9m68 -9 8 9m-19 -9 6 9m-17 -9 4 9" stroke="white" stroke-width="5"/>
+    </g>
+    <ellipse class="end-shadow" rx="25" ry="2" fill="#06142b"/>
+    <g class="end-aircraft" transform="translate(160 37)" stroke="#1b3756" stroke-width=".65">
+      <g class="end-gear" stroke="#cfdeef"><path d="M-6 1V7M6 1V7M0 1V7" stroke-width="1.4"/>
+        <path d="M-6 5V8M6 5V8M0 6V8" stroke="#061324" stroke-width="2"/></g>
+      ${rotor?'<path d="M-23 -8H23M0 -8V0" stroke="#e7f7ff" stroke-width="1.3"/>':
+      `<path d="M-11 -5L0 -4 11 -5 0 -2Z" fill="${base}"/>
+      <path d="M-1 0V-12H1V0" fill="${accent}"/>
+      ${[-1,1].map(dir=>`<g transform="scale(${dir} 1)">
+        <path d="M0 0L${span} -3v-2l1 3L3 3Z" fill="#dce9f9"/>
+        <circle cx="${span}" cy="-3" r="1" fill="${(dir===1)===!!m.takeoff?"#50ffad":"#ff7070"}"/>
+        ${engines.map(x=>`<circle cx="${x}" cy="2" r="2.4" stroke="#e9f2ff" stroke-width="1" fill="#142439"/>`).join("")}
+      </g>`).join("")}`}
+      <circle r="5" fill="#e6f5ff"/><path d="M-4 -2Q0 -5 4 -2L3 0H-3Z" fill="${m.takeoff?base:"#13293d"}"/>
+      <path d="M-4 2H4" stroke="${accent}" stroke-width="1.4"/>
+    </g>${scene.mist}${scene.rain}</svg></svg>`;
+}
+
 export function runwayScene(m) {
   const w=m.station||m.p.station,age=m.p.time-Date.parse(w?.observed);
   const wx=age>=0 && age<=5400000 && Array.isArray(w.phenomena)?w.phenomena:[];
@@ -155,7 +212,7 @@ export function runwayScene(m) {
   const drops=rain?Array.from({length:105},(_,i)=>`M${(i*137)%370} ${(i*41)%128-65}l-1.6 3.2`).join(""):"";
   return {
     rain:rain?`<path class="strip-rain" d="${drops}" stroke="#c4e8ff" stroke-width=".55" opacity=".58"/>`:"",
-    mist:mist?'<rect class="strip-mist" width="320" height="47" fill="#c8d9e7" opacity=".32"/>':"",
+    mist:mist?'<rect class="strip-mist" width="320" height="64" fill="#c8d9e7" opacity=".32"/>':"",
     wet:rain?'<path class="wet-runway" d="M6 48H314M6 54H314M6 57H314" stroke="#9ac5db" opacity=".48" stroke-dasharray="14 2 12 6"/>':""
   };
 }

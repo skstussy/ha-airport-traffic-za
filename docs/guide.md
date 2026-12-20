@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.38.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.39.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,26 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.39.0
+
+### Watch Airport TV overnight
+
+Start **Automatic airport director**, select **TV**, then open the gear. Choose **Split**, **Radar focus** or **Runway focus** and enable recorded highlights during quiet periods. The card combines available local recordings from today and yesterday, limited to the past 24 hours. A restart or short retention period can leave fewer clips available. After three clips a brief summary shows counts from the available recordings. The weather overlay uses the latest airport report. Qualifying live traffic takes priority.
+
+The ticker lists upcoming flights in SAST. Board times and estimated arrivals have separate labels. Hover or focus the ticker to stop scrolling. Reduced motion keeps it stationary.
+
+### Replay a movement
+
+In **Activity**, expand **Review operations**. Pick an entry to play its runway clip. If a supported runway clip is unavailable, the recording opens on the closest scan. The review covers the latest 60 entries for the selected SAST day. Select an hour under **Hourly arrivals and departures** to set the airport replay interval. Only a recorded arrival adds to the arrival count. A probable or possible landing indicates a missing ground report. The runway hint requires two distinct aircraft aligned within an hour and shows the time of that evidence.
+
+In runway clips, select **Cinema only** to enlarge the illustration. Cycle **Side → Runway end → Approach**. Select **Cinema only** again to restore the map. The illustration uses the recorded time and available station weather. Curves between fixes and runway rolls are visual estimates. A taxi turn requires a suitable ground observation. Gaps remain gaps.
+
+### Use the flight deck
+
+In Follow, open **Fullscreen cockpit**. Select a point on the final approach height chart to inspect that report. Collapse **Secondary instruments** to shorten the panel. Enable **Illustrate final** for an automatic runway view on a supported descending final. A new climb or conflicting report cancels the continuation. The solid radar target and recording retain the reported coordinates.
+
+Estimated tapes use ground speed, altitude and ground track. The horizon shows flight path and an approximate bank derived from course changes. With a recent wind report within 10 km and 1,500 ft of the field, a heading estimate assumes surface wind applies at the aircraft. Radar does not supply the pilot’s indicated airspeed, nose heading or actual attitude. Use only for recreational spotting.
 
 ## New controls in 0.38.0
 
