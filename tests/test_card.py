@@ -176,6 +176,7 @@ def open_dashboard(browser, width, *, requests=None):
             "airport-traffic-za.js",
             "airport-motion.js",
             "director.js",
+            "live-director.js",
             "runway-evidence.js",
             "airports.js",
             "library.js",
@@ -3808,6 +3809,145 @@ def test_cinematic_controls(browser, width):
     assert "TEST02 · Selected aircraft absent" in loc(".airport-replay").inner_text()
     loc(".replay-planes button").click()
     assert "Check aircraft type and speed" in loc(".airport-replay").inner_text()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [355, 1240])
+def test_automatic_director_and_instruments(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 820})
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");window.requests=[];
+      h.callWS=async m=>{requests.push(m.type);return {}};
+      card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<400?"ha":"midnight"});
+      card.hass=h;
+      card.stars=[{kind:"registration",value:"ZS-SZF"}];
+      card.setAttribute("wide-map","");card.render();
+      window.report=(visible,alt)=>{
+        const a=h.states["sensor.cpt_airborne"].attributes,p=a.aircraft[0];
+        const time=new Date(Date.now()-2000).toISOString();
+        const attrs={...a,updated:time,aircraft:visible?[{...p,observed:time,altitude_ft:alt,
+          approach:"final",track:345,speed_kt:135,runway_hint:"01",east_km:1.4,north_km:-5,
+          flight_phase:"Final approach",distance_km:5.2}]:[]};
+        card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],attributes:attrs}}};
+      };
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    assert page.evaluate("!card.director")
+    page.get_by_label("Automatic airport director").click()
+    assert page.evaluate("card.follow==='ZS-SZF' && !card.boost")
+    page.clock.fast_forward(23000)
+    page.evaluate("card.tick()")
+    assert page.evaluate("card.follow==='G-XWBD'")
+    page.evaluate("report(true,1500)")
+    assert page.evaluate("card.follow==='ZS-SZF' && card.session.continueLanding")
+    assert loc(".runway-paint").count() == 1
+    assert loc(".runway-paint text").count() == 0
+    assert page.evaluate("""()=>{
+      const box=s=>card.shadowRoot.querySelector(s).getBoundingClientRect();
+      const a=box(".target .jet"), b=box(".compact-follow");
+      return a.right<b.left || a.bottom<b.top;
+    }""")
+    page.evaluate("""()=>{
+      const p=card.session.points.at(-1);
+      p.station={observed:new Date(p.time-60000).toISOString(),wind:355,speed_kt:10};
+    }""")
+    loc(".compact-follow [data-action=instruments]").click()
+    assert loc(".compact-follow .gauges svg").count() == 3
+    assert loc(".compact-follow .gauges progress").count() == 1
+    assert "Headwind 10 kt" in loc(".compact-follow .gauges").inner_text()
+    loc(".move-panel").press("ArrowLeft")
+    assert page.evaluate("!!card.panelPositions.live")
+    loc(".move-panel").press("Home")
+    assert page.evaluate("!card.panelPositions.live")
+    page.clock.fast_forward(210000)
+    page.evaluate("report(true,700)")
+    page.clock.fast_forward(210000)
+    page.evaluate("report(false)")
+    assert loc(".landing-preview").count() == 1
+    assert "Illustrated" in loc(".director-status").inner_text()
+    page.clock.fast_forward(12000)
+    page.evaluate("card.tick()")
+    assert page.evaluate("!card.session && card.director && card.zoom===1")
+    assert page.evaluate("!requests.some(t=>t.endsWith('/follow_refresh'))")
+    loc(".director-status").click()
+    assert page.evaluate("!card.director && !card.session")
+    assert not errors
+    page.close()
+
+
+def test_spotting_playlists_and_bookmarks(browser):
+    page, errors = open_dashboard(browser, 1250)
+    page.evaluate(
+        """async ([h,path])=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const {showHistory}=await import(path+"/follow.js");
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+      const p={id:"a",key:"a",name:"TEST01",type:"B789",x:-1.8,y:7,event:"departure",
+          airline:"Example Air",first_visit:true,rare_type:true,international:true,time:Date.now(),
+          runway_hint:"01",track:345,alt:3000,speed:190};
+      const b={...p,id:"b",name:"OTHER",key:"b",type:"B738",first_visit:false,international:false,rare_type:false,airline:"Other"};
+      card.setAttribute("wide-map","");
+      window.start=()=>showHistory(card,{id:"airport",name:"FACT",airport:true,points:[{time:p.time,planes:[p,b]}]});
+      start();
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc("[data-action=runway-clips]").click()
+    loc(".playlists summary").click()
+    for topic in ("International", "Wide-body", "First sighting", "Rare type"):
+        loc(f'[data-topic="{topic}"]').click()
+        assert loc(".clips-body select option").count() == 1
+    loc(".playlists input").fill("Example Air")
+    loc(".save-airline").click()
+    assert loc(".clips-body select option").count() == 1
+    loc(".watch").click()
+    loc("[data-clip-position]").fill("635")
+    loc("[data-action=bookmark]").click()
+    assert page.evaluate("card.replay.bookmarks.length===1")
+    loc("[data-action=side-size]").click()
+    assert loc(".large-side .roll-plane").count() == 1
+    assert loc(".large-side .nav-light").evaluate("el=>el.getAnimations()[0].playState==='paused'")
+    loc("[data-action=camera-mode]").click()
+    page.evaluate("start()")
+    assert page.evaluate("card.replay.cameraMode==='Fixed'")
+    loc("[data-action=runway-clips]").click()
+    loc(".playlists summary").click()
+    assert loc(".playlists input").input_value() == "Example Air"
+    loc('[data-topic="Bookmarks"]').click()
+    loc(".moments button").click()
+    assert page.evaluate("card.replay.progress===.635 && !card.replay.playing")
+    loc("[data-action=bookmark]").click()
+    assert page.evaluate("!card.replay.bookmarks.length")
+    assert not errors
+    page.close()
+
+
+def test_native_fullscreen_exit_with_open_clips(browser):
+    page, errors = open_dashboard(browser, 1250)
+    page.evaluate(
+        """async ([h,path])=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const {showHistory}=await import(path+"/follow.js");
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+      const p={id:"a",key:"a",name:"TEST01",type:"B789",x:-1.8,y:7,event:"departure",
+          time:Date.now(),runway_hint:"01",track:345,alt:3000,speed:190};
+      showHistory(card,{id:"airport",name:"FACT",airport:true,points:[{time:p.time,planes:[p]}]});
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    page.get_by_label("Fullscreen radar").click()
+    page.locator(".scope-info [data-action=runway-clips]").click()
+    page.evaluate("document.exitFullscreen()")
+    page.locator(".runway-clips").wait_for(state="detached")
+    assert page.evaluate("card.hasAttribute('wide-map') && !!card.replay")
+    page.keyboard.press("Escape")
+    assert page.evaluate("!card.hasAttribute('wide-map') && !!card.replay")
     assert not errors
     page.close()
 

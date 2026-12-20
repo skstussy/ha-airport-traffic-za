@@ -2,6 +2,51 @@
 // real scan, even when several aircraft share a timestamp.
 import { rollStrip, animateStrips } from "./airport-motion.js";
 import { clock, esc } from "./ui.js";
+import { aircraftIcon, identityCheck } from "./tracking.js";
+import { favourite } from "./favourites.js";
+
+const angles=["Track","Fixed","Overview"];
+const keyFor=(card,name)=>JSON.stringify(["runway-"+name,card._hass.user?.id,card.icao]);
+function read(card,name) {
+  try {return JSON.parse(localStorage.getItem(keyFor(card,name)));} catch {return null;}
+}
+function write(card,name,value) {
+  try {localStorage.setItem(keyFor(card,name),JSON.stringify(value));return true;} catch {return false;}
+}
+
+export function cameraPreferences(card) {
+  const mode=read(card,"angle"), saved=read(card,"bookmarks");
+  return {cameraMode:angles.includes(mode)?mode:"Track",
+    bookmarks:Array.isArray(saved)?saved.filter(v=>typeof v?.id==="string" && Number.isFinite(v.at) && v.at>=0 && v.at<=1).slice(-100):[]};
+}
+
+const clipId=c=>JSON.stringify([c.p.id,c.p.time,c.kind]);
+const highlight=c=>c.leg && ["Matched","Strong estimate"].includes(c.confidence);
+
+// Free feeds often lack routes. Only use a unique service already matched
+// by HA to this aircraft and movement. Never infer a country from a callsign.
+function international(card,{takeoff,p}) {
+  if (p.international) return true;
+  if (takeoff?p.destination:p.origin) return false;
+  const board=card.timing;
+  const rows=(board?.[takeoff?"departures":"arrivals"]||[]).filter(row=>
+    row.id===p.id && (!row.registration || !p.registration || row.registration===p.registration) &&
+    Math.abs(Date.parse(row.time)-p.time)<=300000);
+  const country=rows.length===1 && board.places?.[rows[0].airport]?.country;
+  return !!country && country!=="ZA";
+}
+
+function topicsFor(card,c,airline) {
+  const p=c.p, tags=[];
+  if (highlight(c)) tags.push(c.takeoff?"Best departures":"Best approaches");
+  if (international(card,c)) tags.push("International");
+  if (aircraftIcon(identityCheck(p).type)[0]==="Wide-body") tags.push("Wide-body");
+  if (p.rare_type && identityCheck(p).type) tags.push("Rare type");
+  if (p.first_visit) tags.push("First sighting");
+  if (favourite(card,{...p,callsign:p.name,booking_code:p.booking})) tags.push("Favourites");
+  if (airline && p.airline===airline) tags.push("My airline");
+  return tags;
+}
 
 // One clock drives the camera, map, phase label and side elevation. Store a
 // fraction while paused so changing speed never moves the playhead.
@@ -19,6 +64,7 @@ export function cue(r,rate,play,progress=clipPosition(r)) {
 export function selectMovement(r,cursor,play,rate) {
   const clip=r.queue[cursor];
   delete r.hold;
+  r.notice="";
   r.cursor=cursor;
   r.finished=false;
   delete r.manualScan;
@@ -42,6 +88,11 @@ function phaseAt(clip,t) {
   return t<.34?"Approach":t<.47?"Flare":t<.57?"Touchdown":"Rollout";
 }
 
+function bookmarkLabel(r,t) {
+  const id=clipId(r.queue[r.cursor]);
+  return !r.playing && r.bookmarks.some(b=>b.id===id && b.at===Math.round(t*1000)/1000)?"Remove bookmark":"Bookmark";
+}
+
 export function updateProgress(card,position) {
   const r=card.replay;
   if (!r?.queue) return;
@@ -50,8 +101,10 @@ export function updateProgress(card,position) {
   const t=position??clipPosition(r);
   const label=phaseAt(r.queue[r.cursor],t)+" · "+Math.round(t*100)+"%";
   slider.value=Math.round(t*1000);
-  if (label!==slider.getAttribute("aria-valuetext")) {
+  if (label!==slider.getAttribute("aria-valuetext") || position!=null || !r.playing) {
     slider.setAttribute("aria-valuetext",label);
+    const mark=root.querySelector("[data-action=bookmark]");
+    if (mark) mark.textContent=bookmarkLabel(r,t);
     root.querySelector(".clip-phase").textContent="Illustrated · "+label;
   }
 }
@@ -63,6 +116,8 @@ export function seekClip(card,input) {
   if (!r?.queue) return;
   clearTimeout(card.playTimer);
   r.finished=false;
+  r.notice="";
+  card.shadowRoot.querySelector(".director [role=status]")?.remove();
   cue(r,card.rate,false,input.valueAsNumber/1000);
   const root=card.shadowRoot;
   for (const a of r.animations||[]) {
@@ -76,12 +131,23 @@ export function seekClip(card,input) {
 export function directorAction(card,action,button) {
   const r=card.replay;
   if (!card.session?.airport || !r) return;
-  if (action==="camera") {
+  if (action==="side-size") r.largeSide=!r.largeSide;
+  else if (action==="bookmark") {
+    const event=r.queue?.[r.cursor];
+    if (!event) return;
+    cue(r,card.rate,false);
+    const id=clipId(event),at=Math.round(r.progress*1000)/1000;
+    const rest=r.bookmarks.filter(b=>b.id!==id || b.at!==at);
+    const adding=rest.length===r.bookmarks.length;
+    if (adding) rest.push({id,at});
+    r.bookmarks=rest.slice(-100);
+    r.notice=write(card,"bookmarks",r.bookmarks)?adding?"Moment saved":"Moment removed":"Browser storage unavailable · This replay only";
+  } else if (action==="camera") {
     r.camera=r.camera===false;
     delete r.manualScan;
   } else if (action==="camera-mode") {
-    const modes=["Track","Fixed","Overview"];
-    r.cameraMode=modes[(modes.indexOf(r.cameraMode||"Track")+1)%modes.length];
+    r.cameraMode=angles[(angles.indexOf(r.cameraMode||"Track")+1)%angles.length];
+    if (!write(card,"angle",r.cameraMode)) r.notice="Camera angle · This replay only";
     r.camera=true;
     delete r.manualScan;
   } else if (action==="loop") r.loop=!r.loop;
@@ -127,8 +193,11 @@ export function movementRail(card) {
       <button data-action="loop" aria-pressed="${!!r.loop}">Loop</button>
       <button data-action="camera" aria-pressed="${r.camera!==false}" title="Automatically frame illustrated runway movements">Camera</button>
       <button data-action="camera-mode" aria-label="Camera angle · ${r.cameraMode||"Track"}" title="Switch between aircraft tracking, fixed runway and overview">${r.cameraMode||"Track"} ↻</button>
+      ${event?`<button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
+        <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>`:""}
       ${event?'<button data-action="all-scans">All scans</button>':""}
     </div>
+    ${r.notice?`<small role="status">${r.notice}</small>`:""}
     ${event?`<small>Movement ${r.cursor+1}/${list.length} · ${esc(event.p.name)} · ${esc(event.kind)} · RWY ${esc(event.end)}${event.leg?"":" · Side view only"}</small>${next?`<small>Up next · ${esc(next.p.name)} · ${esc(next.kind)} · RWY ${esc(next.end)}</small>`:""}`:
       '<small><span class="mint">↓ Landing</span> · <span class="amber">↑ Takeoff</span> · Select a marker to cue a movement</small>'}
   </div>`;
@@ -145,6 +214,7 @@ export function openClips(card) {
   dialog.className="alerts runway-clips";
   dialog.setAttribute("aria-label","Runway illustrations");
   dialog.innerHTML=`<div class="alert-top"><strong>Runway illustrations</strong><button class="dismiss" aria-label="Close">×</button></div>
+        <datalist id="recorded-airlines">${[...new Set(clips.map(c=>c.p.airline).filter(Boolean))].sort().map(a=>`<option value="${esc(a)}"></option>`).join("")}</datalist>
     <div class="clips-body">
       <div class="clip-filters">${["All","Takeoffs","Landings"].map(v=>`<button data-kind="${v}">${v}</button>`).join("")}</div>
       <div class="clip-search">
@@ -156,6 +226,13 @@ export function openClips(card) {
         <button class="confidence" title="Cycle through runway confidence levels"></button>
         <button class="highlights" title="Play up to ten well-supported on-map movements">Highlights</button>
       </div>
+      <details class="playlists"><summary>Spotting playlists &amp; bookmarks</summary>
+        <div class="clip-filters">${["Today","Best approaches","Best departures","International","Wide-body","Rare type","First sighting","Favourites","My airline","Bookmarks"].map(t=>`<button data-topic="${t}">${t}</button>`).join("")}</div>
+        <label>Favourite airline<input list="recorded-airlines" maxlength="100" placeholder="Choose or type an airline"></label>
+        <button class="save-airline">Save airline</button>
+        <small>Within this replay · Today uses SAST. First visit by registration and sole aircraft of a type use retained history. International requires a known route. Select a bookmark to return to its exact moment.</small>
+        <div class="clip-filters moments"></div>
+      </details>
       <div class="clip-filters"><button class="remember">Save filters</button><button class="reset">Clear filters</button></div>
       <small role="status" class="filter-status"></small>
       <label>Movement<select${card.matches(":fullscreen,[wide-map]")?' size="3"':""}></select></label>
@@ -173,6 +250,19 @@ export function openClips(card) {
   const [search,runway]=dialog.querySelectorAll("input");
   const key=JSON.stringify(["airport-clips-v1",card._hass.user?.id,card.icao]);
   const levels=["Any confidence","Matched","Strong estimate","Tentative","Unresolved"];
+  const airline=get(".playlists input");
+  airline.value=read(card,"airline")||"";
+  let topic="";
+  get(".save-airline").onclick=()=>{
+    topic=airline.value.trim()?"My airline":"";
+    const ok=write(card,"airline",airline.value.trim());
+    filter();
+    get(".filter-status").textContent+=ok?" · Saved":" · Browser storage unavailable";
+  };
+  for (const b of dialog.querySelectorAll("[data-topic]")) b.onclick=()=>{
+    topic=topic===b.dataset.topic?"":b.dataset.topic;
+    filter();
+  };
   let saved;
   try { saved=JSON.parse(localStorage.getItem(key)); } catch {}
   let {kind="All",query="",end="",mapped=false,confidence=0}=r.filters||saved||{};
@@ -188,7 +278,7 @@ export function openClips(card) {
   get(".reset").onclick=()=>{
     try {localStorage.removeItem(key);} catch {}
     r.filters=null;
-    kind="All";search.value=runway.value="";mapped=false;confidence=0;
+    topic="";kind="All";search.value=runway.value="";mapped=false;confidence=0;
     filter();
   };
   get(".map-only").onclick=()=>{mapped=!mapped;filter();};
@@ -203,6 +293,8 @@ export function openClips(card) {
       return;
     }
     stage.innerHTML=rollStrip([clip])+`<small>${esc([clip.p.airline,clip.p.type,clip.p.registration].filter(Boolean).join(" · "))}${clip.leg?"":" · Side view only"}</small>`;
+    const labels=topicsFor(card,clip,airline.value.trim());
+    if (labels.length) stage.insertAdjacentHTML("beforeend",`<small class="mint">${labels.join(" · ")}</small>`);
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
       animateStrips(stage,{duration:5200,fill:"forwards"});
     else stage.insertAdjacentHTML("beforeend","<small>Reduced motion · Static view</small>");
@@ -217,6 +309,32 @@ export function openClips(card) {
       (kind==="All" || takeoff===(kind==="Takeoffs")) &&
       (!rw || end.toUpperCase().startsWith(rw)) &&
       [p.name,p.airline,p.registration,p.type,p.booking].some(s=>String(s||"").toUpperCase().includes(q)));
+    const tags=new Map(list.map(c=>[c,topicsFor(card,c,airline.value.trim())]));
+    const day=t=>Math.floor((t+7200000)/86400000);
+    const matches=(c,t)=>t==="Today"?day(c.p.time)===day(Date.now()):
+      t==="Bookmarks"?r.bookmarks.some(b=>b.id===clipId(c)):tags.get(c).includes(t);
+    for (const b of dialog.querySelectorAll("[data-topic]")) {
+      b.setAttribute("aria-pressed",String(topic===b.dataset.topic));
+      b.textContent=b.dataset.topic+" · "+list.filter(c=>matches(c,b.dataset.topic)).length;
+    }
+    if (topic) list=list.filter(c=>matches(c,topic));
+    if (topic==="Today") list.sort((a,b)=>tags.get(b).length-tags.get(a).length);
+    const moments=get(".moments");
+    moments.replaceChildren();
+    for (const b of r.bookmarks.slice().reverse()) {
+      const i=list.findIndex(c=>clipId(c)===b.id);
+      if (i<0) continue;
+      const jump=document.createElement("button");
+      jump.textContent=list[i].p.name+" · "+clock(list[i].p.time,true)+" · "+Math.round(b.at*100)+"%";
+      jump.onclick=()=>{
+        r.queue=list;
+        r.illustrate=true;
+        selectMovement(r,i,false,card.rate);
+        cue(r,card.rate,false,b.at);
+        dialog.close();
+      };
+      moments.append(jump);
+    }
     for (const b of dialog.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed",String(b.dataset.kind===kind));
     select.innerHTML=list.map(c=>`<option>${clock(c.p.time,true)} · ${esc(c.p.name)} · ${esc(c.kind)} · RWY ${esc(c.end)}</option>`).join("");
     const current=list.indexOf(r.queue?.[r.cursor]);
@@ -235,11 +353,11 @@ export function openClips(card) {
   get(".prev").onclick=()=>step(-1);
   get(".next").onclick=()=>step(1);
   get(".loop").onclick=()=>get(".loop").setAttribute("aria-pressed",String(r.loop=!r.loop));
-  const highlight=c=>c.leg && ["Matched","Strong estimate"].includes(c.confidence);
   get(".highlights").onclick=()=>{
-    // Sample across the whole selection instead of showing just the first hour.
-    const good=list.filter(highlight);
-    watch(good.length<=10?good:Array.from({length:10},(_,i)=>good[Math.round(i*(good.length-1)/9)]));
+    // Rank supported clips by spotting interest, then play in time order.
+    const score=c=>topicsFor(card,c,airline.value.trim()).length;
+    const good=list.filter(highlight).sort((a,b)=>score(b)-score(a));
+    watch(good.slice(0,10).sort((a,b)=>a.index-b.index));
   };
   get(".watch").onclick=()=>watch(list);
   function watch(queue) {

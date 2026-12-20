@@ -23,8 +23,8 @@ function runwayLeg(card,a,b) {
   const departure=t0=>at(Math.min(.88,t)*t0);
   const arrival=t0=>at(Math.max(0,t)+(.84-Math.max(0,t))*t0);
   const steps=takeoff?
-    [[0,departure(.03),.65],[.2,departure(.1),.66],[.4,departure(.35),.68],[.55,departure(.68),.75],[.68,departure(1),.96],[1,p,1.12]]:
-    [[0,p,1.12],[.39,arrival(0),.88],[.51,arrival(.18),.69],[.7,arrival(.66),.67],[.88,arrival(.91),.65],[1,arrival(1),.65]];
+    [[0,departure(.03),.65],[.12,departure(.06),.65],[.24,departure(.15),.66],[.36,departure(.3),.67],[.48,departure(.51),.69],[.55,departure(.67),.75],[.61,departure(.82),.84],[.68,departure(1),.96],[1,p,1.12]]:
+    [[0,p,1.12],[.39,arrival(0),.88],[.51,arrival(.18),.69],[.6,arrival(.45),.68],[.7,arrival(.69),.67],[.8,arrival(.86),.66],[.9,arrival(.965),.65],[1,arrival(1),.65]];
   return {p,end,steps,takeoff,angle:axis.angle,kind:takeoff?"Takeoff":a.outcome || "Landing",...evidence};
 }
 
@@ -74,6 +74,8 @@ function profile(type) {
   const family=aircraftIcon(type)[0];
   const wide=family==="Wide-body" || family==="Freighter";
   const light=family==="Light aircraft" || family==="Turboprop";
+  const twin=family==="Twin turboprop";
+  const business=family==="Business jet";
   const nose=wide?24:light?12:18;
   const tail=wide?-27:light?-15:-20;
   return `<g class="roll-plane" data-family="${family}" fill="var(--mint)" stroke="#071c32" stroke-width=".65">
@@ -84,6 +86,11 @@ function profile(type) {
       `<path d="M6 -1L-9 4H-14L-2 -1Z" fill="#91ceff"/>
        <rect x="-1" y="1" width="${wide?9:7}" height="${wide?4:3}" rx="1.5" fill="#7cb6d7"/>`}
     <path d="M${tail+1} -4l-1 -4h2l4 4Z" fill="#ffca79"/>
+    ${wide?'<path d="M-14 -5H9" stroke="#193a56" stroke-dasharray="1.1 2"/><rect x="-9" y="2" width="7" height="3.3" rx="1.5" fill="#94bfd4"/>':""}
+    ${twin?'<path d="M-9 -6H8L4 -8H-14Z"/><path d="M8 -10V5M-1 -5H7" stroke="#aec7dc" stroke-width="1.6"/>':""}
+    ${business?'<path d="M-24 -9H-13L-18 -12H-25Z"/><rect x="-14" y="-3" width="8" height="3.5" rx="1.5" fill="#b3d7ec"/>':""}
+    <path class="landing-beam" d="M${nose-2} 2l25 3v5Z" stroke="none" fill="#ffedab" opacity=".45"/>
+    <circle class="nav-light" cx="-8" cy="2" r="1.7" fill="#ff4747" stroke="#fff"/>
     <g class="roll-gear" fill="#182639" stroke="#dceeff" stroke-width=".5">
       <path d="M-4 2V6M${nose-6} 2V6" stroke-width="1.3"/>
       <circle cx="-4" cy="6" r="1.55"/><circle cx="${nose-6}" cy="6" r="1.2"/>
@@ -134,6 +141,8 @@ function paintRunway(world,x,y,length,leg,zoom) {
     <text transform="scale(${tick})" x="12" y="4" stroke="#061326" stroke-width="3" paint-order="stroke" fill="#bcfff5" font-size="12">${esc(leg.end)}</text>
   </g>`);
   const paint=world.lastElementChild;
+  if (!world.classList.contains("runway-camera") && world.querySelector(".runway-ends text"))
+    paint.querySelector("text").remove();
   const marker=world.querySelector(":scope > .target,:scope > .illustrated-track");
   if (marker) world.insertBefore(paint,marker);
 }
@@ -150,7 +159,7 @@ function camera(card,world,plans,xy,opts) {
   const [x,y]=xy(axis.at(0)), [u,v]=xy(axis.at(1));
   const length=Math.hypot(u-x,v-y);
   const panel=card.shadowRoot.querySelector(".scope-info.airport-replay");
-  const narrow=panel && panel.offsetTop>world.ownerSVGElement.clientHeight*.4;
+  const narrow=panel && world.ownerSVGElement.clientWidth<600;
   const mode=card.replay.cameraMode||"Track";
   if (mode==="Overview") radarInset(card,world,leg,opts);
   const mid=[(x+u)/2,(y+v)/2];
@@ -174,9 +183,11 @@ function camera(card,world,plans,xy,opts) {
       const [cx,cy]=mode==="Track"?xy({x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k}):[(x+u)/2,(y+v)/2];
       const ramp=Math.min(1,t/(m.takeoff ? .22:.42),(1-t)/(m.takeoff ? .34:.22));
       const weight=mode==="Track"?ramp*ramp*(3-2*ramp):1;
-      const z=1+(zoom-1)*weight;
-      const dx=300*(1-z)-(cx-300)*weight*z;
-      const dy=250*(1-z)-(cy-250)*weight*z-(narrow?95*weight:0);
+      // Limit zoom by the most distant runway end at every camera key.
+      const bound=Math.max(Math.hypot(cx-x,cy-y),Math.hypot(cx-u,cy-v),1);
+      const z=1+(Math.max(1,Math.min(zoom,202/bound))-1)*weight;
+      const dx=300*(1-z)-(cx-300)*(z-1+weight);
+      const dy=250*(1-z)-(cy-250)*(z-1+weight);
       keys.push({offset:((m.slot||0)+t)/(m.slots||1),z,
         transform:`translate(${dx}px,${dy}px) scale(${z})`});
     }
@@ -220,7 +231,15 @@ export function animateAirport(card,scale,duration) {
   const plans=airportMotion(card);
   const prior=card.replay.queue || card.replay.hold!=null?new Set(root.getAnimations()):null;
   const compact=root.querySelector(".scope-info.airport-replay");
-  if (compact && compact.offsetTop>world.ownerSVGElement.clientHeight*.4) {
+  if (card.replay.largeSide && card.replay.queue) {
+    const strip=root.querySelector(".airport-replay .roll-strip");
+    if (strip) {
+      const overlay=document.createElement("div");
+      overlay.className="runway-inset large-side";
+      overlay.append(strip);
+      world.closest(".plot").append(overlay);
+    }
+  } else if (compact && compact.offsetTop>world.ownerSVGElement.clientHeight*.4) {
     // The lower half of a portrait screen has room for either the controls
     // or the animation. Keep the active strip over the map, above both.
     const strips=compact.querySelectorAll(".roll-strip");
@@ -316,16 +335,22 @@ export function animateStrips(root,base) {
     }
     const out=el.dataset.roll==="out";
     const plane=el.querySelector(".roll-plane");
+    el.querySelector(".nav-light").animate(Array.from({length:17},(_,i)=>({
+      offset:i/16,opacity:i%2?.2:1
+    })),opts);
+    el.querySelector(".landing-beam").animate(out?
+      [{opacity:.65},{offset:.66,opacity:.65},{opacity:0}]:
+      [{opacity:.68},{offset:.5,opacity:.68},{opacity:.08}],opts);
     if (plane.dataset.family!=="Light aircraft") {
-      const gear=out?[[0,1],[.68,1],[.87,0],[1,0]]:[[0,0],[.14,1],[1,1]];
+      const gear=out?[[0,1],[.68,1],[.74,.88],[.83,.15],[.87,0],[1,0]]:[[0,0],[.04,.12],[.14,.92],[.18,1],[1,1]];
       el.querySelector(".roll-gear").animate(gear.map(([offset,v])=>({
         offset,transform:`translateY(${(1-v)*3}px) scaleY(${v})`,opacity:v
       })),opts);
     }
-    const steps=out?[[0,32,43,0],[.18,40,43,0],[.36,65,43,0],[.5,103,43,0],[.56,124,42,-6],[.65,159,38,-10],[.81,217,27,-10],[1,291,14,-8]]:
-      [[0,32,15,1],[.22,81,31,0],[.37,114,40,-4],[.47,137,42.5,-5],[.57,162,43,0],[.72,208,43,0],[.87,241,43,0],[1,253,43,0]];
+    const steps=out?[[0,32,43,0],[.18,40,43,0],[.36,65,43,0],[.5,103,43,0],[.53,113,42.8,-2],[.56,124,42,-6],[.6,139,40.5,-9],[.65,159,38,-10],[.81,217,27,-10],[1,291,14,-8]]:
+      [[0,32,15,1],[.22,81,31,0],[.37,114,40,-4],[.47,139,42.5,-5],[.51,149,42.7,-4],[.56,161,43,-1],[.59,168,43,0],[.72,195,43,0],[.87,215,43,0],[1,222,43,0]];
     plane.animate(steps.map(([offset,x,y,a])=>({offset,transform:`translate(${x}px,${y}px) rotate(${a}deg)`})),opts);
-    el.querySelector(".roll-shadow").animate(steps.map(([offset,x,y])=>({offset,transform:`translate(${x}px,51px) scaleX(${y/43})`,opacity:y/65})),opts);
+    el.querySelector(".roll-shadow").animate(steps.map(([offset,x,y])=>({offset,transform:`translate(${x}px,51px) scale(${.6+y/108},${1.5-y/90})`,opacity:(y/43)**2*.7})),opts);
   }
 }
 

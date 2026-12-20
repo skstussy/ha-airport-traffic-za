@@ -139,7 +139,7 @@ export function basemap(data, scale, options, [east, north], home) {
     ${layer("rivers", "none", "#316181", 1.1)}
     ${layer("lakes", "#081f35", "#2a5674", 1)}</g>
     <defs><radialGradient id="vignette"><stop offset="53%" stop-color="#04101e" stop-opacity="0"/><stop offset="100%" stop-color="#04101e" stop-opacity=".5"/></radialGradient>
-    <pattern id="lattice" width="40" height="40" patternUnits="userSpaceOnUse" x="20" y="10"><path d="M0 40V0H40" stroke="#83ddff" stroke-opacity=".14" fill="none"/></pattern></defs>
+    <pattern id="lattice" width="40" height="40" patternUnits="userSpaceOnUse" x="20" y="10"><path d="M0 40V0H40" stroke="#83ddff" stroke-opacity=".08" fill="none" vector-effect="non-scaling-stroke"/></pattern></defs>
     <rect width="600" height="500" fill="url(#lattice)"/><rect width="600" height="500" fill="url(#vignette)"/></g>
     ${strips ? runwayLayer(strips, project, scale, extensions, ends,options.activeEnd) : ""}
     ${home ? `<g class="home" transform="translate(${point(hx,hy)})"><title>Home</title><path d="M-11 0L0-10 11 0H8V9H2V2H-2V9H-8V0Z" fill="#61f2d2" stroke="#071421" stroke-width="2"/></g>` : ""}
@@ -169,7 +169,7 @@ export function grid(range) {
 }
 
 export function overlaps(boxes, l, t, r, b) {
-  return boxes.some(([x,y,u,v]) => x < r+3 && u > l-3 && y < b+2 && v > t-2);
+  return boxes.some(([x,y,u,v]) => x < r+6 && u > l-6 && y < b+4 && v > t-4);
 }
 
 // Preserve actual positions. Move runway text aside with a leader and suppress
@@ -320,7 +320,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
         const side = x < 350 ? 1 : -1;
         for (const dy of [0, -28, 28, -50, 50, -74, 74, -98, 98]) {
           for (const dir of [side, -side]) {
-            const l = x + (dir === 1 ? 28 : -28 - width),
+            const l = x + (dir === 1 ? 31 : -31 - width),
               t = y - h/2 + dy,
               r = l + width,
               b = t + h;
@@ -331,7 +331,7 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
             occupied.push([l, t, r, b]);
             labels++;
             tag = `<g class="tag" transform="translate(${point(l - x, t - y)})">
-            <path d="M${dir === 1 ? 0 : width} ${h/2} L${dir === 1 ? -14 : width + 14} ${h/2 - dy}" stroke="${color}" opacity=".7"/>
+            <path d="M${dir === 1 ? 0 : width} ${h/2} L${dir === 1 ? -17 : width + 17} ${h/2 - dy}" stroke="${color}" opacity=".7"/>
             <rect width="${width}" height="${h}" rx="5" fill="${active ? color : "#071522"}" fill-opacity="${active ? 1 : 0.86}" stroke="${color}" stroke-opacity="${active ? 1 : 0.22}"/>
             <text x="${width / 2}" y="17" text-anchor="middle" fill="${active ? contrast(color) : color}" font-size="14" font-weight="700">${esc(text)}${altitude ? `<tspan class="alt" x="${width/2}" dy="15" font-size="12" font-weight="500">${altitude}</tspan>` : ""}</text>
           </g>`;

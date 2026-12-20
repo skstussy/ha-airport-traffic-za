@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.33.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.34.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,13 +81,35 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.34.0
+
+### Watch the airport hands-free
+
+Choose **▶ Automatic airport director** beside Layers on the live radar. This is an opt-in mode for the current session. It uses existing radar reports and local history. Favourites and heavy aircraft have priority within the rotation. Approaches and departures rotate about every 22 seconds. A final approach takes precedence and stays on screen until the report changes or expires. When nothing qualifies, the director shows the airport overview. Use **■ Director** or the same toolbar button to stop.
+
+The director enables **Illustrate lost final** for its automatic selections. If radar contact ends on a supported descending final, the illustration runs for about ten seconds before selection resumes. Gaps, conflicting readings and go-arounds can prevent the illustration. The last observed report remains the source of the instruments. Motion, lights, gear and touchdown are artistic estimates for hobby viewing.
+
+### Arrange Follow and replay
+
+In fullscreen the flight panel sits beside or below the radar. Drag **Move** or focus it and use the arrow keys. Double-click it or press Home to restore automatic placement. Live and replay positions are separate. The camera angle is saved per Home Assistant user and airport in this browser. Choose **Large side view** while watching a movement to enlarge the runway animation. Reduced motion still applies.
+
+**Show instruments** opens graphical altitude, ground speed and vertical speed readings. Dial limits are 45,000 ft, 600 kt and ±4,000 ft/min. Read the numbers for exact reported values. On suitable approaches, the card estimates track difference and lateral offset from the runway centreline. The progress bar covers the final 16 km along that line. Headwind or tailwind and crosswind use the airport METAR at the report time, up to 90 minutes old. Variable wind or missing reports leave components unavailable.
+
+### Personalise runway clips
+
+In **Runways → Replay airport → Runway clips**, expand **Spotting playlists & bookmarks**. Topics narrow the current replay and filters. **Today** ranks the current SAST day’s movements by spotting interest. **Best approaches** and **Best departures** require matched or strongly estimated runway evidence. Use the Landings or Takeoffs filter with **International** to separate them. International needs a known foreign endpoint or a unique matching timetable observation. Coverage depends on the source. Unknown routes stay unclassified.
+
+**Rare type** means one aircraft address for that type across this airport’s retained history. **First sighting** means the earliest retained visit for a registration. Both can change when history expires. **Favourites** uses your saved flights and registrations. **Save airline** remembers one airline in this browser for the current user and airport. Save a blank value to clear it.
+
+During a clip, select **Bookmark** to pause and save that moment. Open the same recording and choose a timestamp in the playlists section to return to it. **Remove bookmark** deletes the current mark. The browser keeps the last 100 marks per user and airport. Bookmarks do not preserve expired recordings. If Chrome exits native fullscreen with the clips dialog open, the card closes the dialog and keeps the wide layout. Escape again or select **Exit fullscreen** to return.
+
 ## New controls in 0.33.0
 
 ### Watch highlights or build a playlist
 
 Open **Runways → Replay airport → Runway clips**. Choose a flight, airline, type, registration or runway. **On-map only** keeps movements with a usable runway path. The confidence button cycles through the evidence levels described below. The counts show how many clips have an on-map path and how many use the side view alone.
 
-**Watch matches** plays the filtered list in time order. **Highlights** takes up to ten on-map movements with a matched runway hint or strong estimate, spread across the selection. If none qualify, the button is disabled. **Save filters** remembers one combination for this Home Assistant user and airport in this browser. **Clear filters** deletes that preference. **Loop** repeats the current sequence.
+**Watch matches** plays the filtered list in the displayed order. **Highlights** ranks on-map movements with a matched runway hint or strong estimate by spotting interest and plays up to ten in time order. If none qualify, the button is disabled. **Save filters** remembers one combination for this Home Assistant user and airport in this browser. **Clear filters** deletes that preference. **Loop** repeats the current sequence.
 
 ### Control the camera and timing
 

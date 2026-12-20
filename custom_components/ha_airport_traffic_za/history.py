@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta, timezone
 from math import isfinite
 from uuid import uuid4
 
+from .route_data import PLACES
+
 WINDOW = 2 * 3600 * 1000
 MAX_TRACKS = 100
 MAX_POINTS = 60
@@ -538,6 +540,11 @@ class FlightHistory:
                     "ground": bool(p.get("ground")),
                     "type": p.get("aircraft_type"),
                     "airline": p.get("airline"),
+                    **{
+                        field: p[field]
+                        for field in ("origin", "destination")
+                        if p.get(field) in PLACES
+                    },
                     "phase": phase(p),
                     "uncertain": bool(p.get("uncertain")),
                     "gap": gap,
@@ -778,16 +785,38 @@ class FlightHistory:
             if minutes:
                 # Group only fixes seen together. Never carry a missing plane
                 # forward or manufacture positions between radar snapshots.
+                # Compare against the entire retained window, even if the
+                # viewer has selected only a few minutes for replay.
+                first = {}
+                types = defaultdict(set)
+                for t in self.tracks.values():
+                    reg = t.get("registration")
+                    for p in t["points"]:
+                        if p.get("uncertain"):
+                            continue
+                        if reg:
+                            first[reg] = min(
+                                first.get(reg, (p["time"], t["key"])), (p["time"], t["key"])
+                            )
+                        if p.get("type"):
+                            types[p["type"]].add(t["id"])
                 batches = defaultdict(list)
                 for t in self.tracks.values():
                     for p in t["points"]:
                         if lo <= p["batch"] < hi:
+                            route = p.get(
+                                "destination" if p.get("event") == "departure" else "origin"
+                            )
                             batches[p["batch"]].append(
                                 {
                                     **p,
                                     "id": t["id"],
                                     "key": t["key"],
                                     "booking": t.get("booking_code"),
+                                    "first_visit": first.get(t.get("registration"), (None, None))[1]
+                                    == t["key"],
+                                    "rare_type": len(types.get(p.get("type"), ())) == 1,
+                                    "international": route in PLACES and PLACES[route][2] != "ZA",
                                     **(
                                         {"outcome": t["outcome"]}
                                         if p is t["points"][-1] and t.get("outcome")

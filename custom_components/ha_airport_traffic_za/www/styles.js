@@ -982,7 +982,7 @@ main.expanded{display:block}
 .clips-body{padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font-size:14px}
 .clip-search{display:grid;grid-template-columns:minmax(0,2fr) minmax(88px,1fr);gap:10px}
 .clip-search label,.clips-body label{min-width:0}
-.clip-search input{display:block;width:100%;box-sizing:border-box;padding:9px;border:1px solid var(--line);background:var(--raised);color:var(--ink);border-radius:8px;margin-top:5px}
+.clip-search input,.playlists input{display:block;width:100%;box-sizing:border-box;padding:9px;border:1px solid var(--line);background:var(--raised);color:var(--ink);border-radius:8px;margin-top:5px}
 .director-actions,.clip-filters{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 .director-actions button,.clip-filters button{padding:6px 9px;border:1px solid var(--line);font-size:12px;border-radius:8px;background:var(--raised);color:var(--ink)}
 .clip-filters button{flex:auto;padding-block:9px}
@@ -1072,4 +1072,36 @@ main.expanded{display:block}
 @media(max-width:959px){.view-menu section{display:none}}
 @media(max-width:480px){.display-tools{top:auto;bottom:10px}.view-menu{top:auto;bottom:44px}.display-tools>button{padding:6px 4px;font-size:11px}}
 
+.playlists{padding:5px 0;color:var(--ink)}
+.playlists summary{cursor:pointer;font-size:13px;padding:6px;color:var(--mint)}
+.playlists label{display:block;margin-block:10px 6px}
+.playlists .save-airline{padding:7px 12px;background:var(--raised);color:var(--mint);border:1px solid var(--line);border-radius:8px;font-size:12px}
+.playlists .moments:not(:empty){margin-top:8px}
+.playlists .moments button{overflow-wrap:anywhere}
+.playlists [data-topic]{min-width:min(129px,100%)}
+.runway-inset.large-side{display:grid;top:auto;bottom:15%;width:min(90%,690px)}
+.large-side .roll-strip svg{max-height:155px}
+@media(min-width:900px){:host(:is(:fullscreen,[wide-map])) .large-side{left:32%;width:56%}}
+@media(max-width:899px){.runway-inset.large-side{top:78px;bottom:auto}}
+.plot:has(.director-status)+.wx-hud{top:90px}
+.plot:has(.director-status) .forecast{top:91px}
+.plot:has(.director-status):has(.forecast)+.wx-hud{top:120px}
+.director-status{position:absolute;top:56px;left:12px;background:var(--surface);color:var(--mint);font-size:12px;padding:6px 10px;border-radius:8px;border:1px solid var(--line)}
+.gauges{padding:7px 0;margin:6px 0;border-block:1px solid var(--line);text-align:left}
+.gauges>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:4px;margin:6px 0}
+.gauges svg{display:block;width:min(100%,75px);margin:auto}
+.gauges b,.gauges small{display:block;font-size:11px;margin:1px 0;overflow-wrap:anywhere}
+.gauges progress{display:block;accent-color:var(--mint);width:100%;height:8px;margin:6px 0}
+.move-panel{display:block;align-self:flex-start;padding:4px 8px;cursor:move;touch-action:none;color:var(--sub);font-size:11px;border-radius:6px;background:var(--raised)}
+.world.runway-camera rect[fill="url(#lattice)"]{display:none}
+@media(min-width:900px),(max-height:480px) and (min-width:610px){
+  .scope-info.compact-follow:not(.airport-replay){left:auto;right:14px;transform:none;bottom:62px;width:min(350px,31%)}
+  :host(:is(:fullscreen,[wide-map]):not([map-only],[panels-hidden])) .plot:has(.compact-follow):not(:has(.flight-path)) .map{width:calc(100% - var(--flightwidth,min(420px,33vw)) - 20px)}
+}
+@media(max-width:899px) and (min-height:481px),(max-width:609px){
+  :host(:is(:fullscreen,[wide-map])) .scope-info.compact-follow{max-height:calc(46dvh - 56px);max-width:94%}
+  :host(:is(:fullscreen,[wide-map]):not([map-only],[panels-hidden])) .plot:has(.compact-follow):not(:has(.flight-path)) .map{height:calc(54% - 54px);margin-top:0;position:relative;top:54px}
+  .runway-inset{top:74px;width:min(66%,290px)}
+}
+@media(max-width:450px){.range{max-width:calc(100% - 190px)}.director-status{top:48px;font-size:10px}}
 `;

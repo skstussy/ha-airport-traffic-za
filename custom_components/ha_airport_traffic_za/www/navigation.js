@@ -3,6 +3,7 @@ import { setZoom, stopFollow } from "./follow.js";
 
 // View offsets are kilometres from the sensor centre. Never change the feed radius.
 export function resetView(card) {
+  card.director=null;
   stopFollow(card);
   card.view = [0, 0];
   card.zoom = 1;
@@ -27,6 +28,13 @@ export function scrollPositions(card) {
 }
 
 function redrawFullscreen(card) {
+  // Desktop Chrome can consume Escape before the modal receives cancel.
+  // Keep the immersive layout for this exit only and let Escape dismiss it next.
+  const clips=card.shadowRoot.querySelector("dialog.runway-clips[open]");
+  if (clips && !card.matches(":fullscreen,[wide-map]") && card.beforeFullscreen) {
+    card.setAttribute("wide-map","");
+    clips.close();
+  }
   card.scrubbing = false;
   card.deckOpen=false;
   card.removeAttribute("panels-hidden");
@@ -67,6 +75,62 @@ export async function fullscreen(card) {
     }
   }
   redrawFullscreen(card);
+}
+
+// Positions are relative to the available travel so resizing never strands
+// the handle outside the map. Use separate placements for live and replay.
+export function positionPanel(card) {
+  const panel=card.shadowRoot.querySelector(".scope-info.compact-follow");
+  if (!panel || getComputedStyle(panel).position!=="absolute") return;
+  const key=card.replay?"replay":"live";
+  const plot=panel.closest(".plot");
+  const handle=document.createElement("button");
+  handle.className="move-panel";
+  handle.textContent="⠿ Move";
+  handle.title="Drag or use arrow keys · Double click or press Home to reset";
+  handle.setAttribute("aria-label","Move panel");
+  panel.prepend(handle);
+  const positions=card.panelPositions??={};
+  const width=()=>Math.max(0,plot.clientWidth-panel.offsetWidth-16);
+  const height=()=>Math.max(0,plot.clientHeight-panel.offsetHeight-16);
+  const clamp=v=>Math.max(0,Math.min(1,v));
+  function place([x,y]) {
+    // Percentage offsets keep the handle reachable after a rotation.
+    Object.assign(panel.style,{right:"auto",bottom:"auto",
+      left:"calc("+x*100+"% + "+(8-16*x)+"px)",top:"calc("+y*100+"% + "+(8-16*y)+"px)",
+      transform:"translate("+(-100*x)+"%,"+(-100*y)+"%)"});
+  }
+  if (positions[key]) place(positions[key]);
+  function move(x,y) {
+    positions[key]=[clamp((x-8)/(width()||1)),clamp((y-8)/(height()||1))];
+    place(positions[key]);
+  }
+  handle.onpointerdown=e=>{
+    if (e.button || !e.isPrimary) return;
+    handle.setPointerCapture(e.pointerId);
+    const box=panel.getBoundingClientRect(),base=plot.getBoundingClientRect();
+    card.panelDrag={id:e.pointerId,x:e.clientX-box.left+base.left,y:e.clientY-box.top+base.top};
+  };
+  handle.onpointermove=e=>{
+    const d=card.panelDrag;
+    if (d?.id===e.pointerId) move(e.clientX-d.x,e.clientY-d.y);
+  };
+  handle.onlostpointercapture=()=>{
+    card.panelDrag=null;
+    if (card.panelPending) {card.panelPending=false;card.render();}
+  };
+  handle.ondblclick=()=>{delete positions[key];card.render();};
+  handle.onkeydown=e=>{
+    const arrows={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
+    if (e.key==="Home") handle.ondblclick();
+    else if (arrows[e.key]) {
+      const [x,y]=arrows[e.key];
+      const box=panel.getBoundingClientRect(),base=plot.getBoundingClientRect();
+      move(box.left-base.left+x,box.top-base.top+y);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 }
 
 export function navigation(card) {
@@ -134,6 +198,7 @@ export function navigation(card) {
     if (e.pointerId !== d?.id) return;
     card.drag = null;
     if (e.type === "pointerup" && d.moved) {
+      card.director=null;
       stopFollow(card);
       const unit = card.data.radius_km / (224 * card.zoom);
       pan(card, card.view[0] - d.x * unit, card.view[1] + d.y * unit);

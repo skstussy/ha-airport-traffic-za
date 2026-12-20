@@ -26,6 +26,33 @@ def sample(seconds=0, **changes):
     }
 
 
+def test_replay_spotting_context():
+    h = FlightHistory()
+    h.record([sample(airport_event="arrival", origin="LHR")], 60, NOW)
+    h.record(
+        [sample(60, callsign="TEST2", airport_event="departure", destination="JNB")],
+        60,
+        NOW + timedelta(seconds=60),
+    )
+
+    def frames():
+        return h.read(now=NOW + timedelta(seconds=150), day="2026-12-19", minutes=(0, 1440))[
+            "frames"
+        ]
+
+    a, b = [f["planes"][0] for f in frames()]
+    assert a["first_visit"] and a["international"] and a["rare_type"]
+    assert not b["first_visit"] and not b["international"]
+    h.record(
+        [sample(120, id="abc002", registration="ZS-XYZ", origin="ZZZ")],
+        60,
+        NOW + timedelta(seconds=120),
+    )
+    assert not frames()[0]["planes"][0]["rare_type"]
+    assert not frames()[-1]["planes"][0]["international"]
+    assert all("rare_type" not in p for t in h.tracks.values() for p in t["points"])
+
+
 def test_history_gaps_and_expiry():
     h = FlightHistory()
     h.record([sample()], 210, NOW)

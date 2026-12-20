@@ -1,9 +1,10 @@
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
+import { directLive, toggleDirector } from "./live-director.js";
 import { openClips, directorAction, seekClip } from "./director.js";
 import { animateContinuation } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets, runwayActivity } from "./scope.js";
-import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
+import { fullscreen, navigation, positionPanel, resetView, scrollPositions } from "./navigation.js";
 import {
   showHistory, updateEstimate, rememberFlight, downloadTrack, animateReplay, airportTrails, exitMarker, switchReplay, compactFollow, miniPanel, followPanel, followTrail, pathOverview, predictionNote, projectionSeconds, replayAction, seekChart,
   replayFrame, sampleLabel, setZoom, startFollow, stopFollow, tickFollow, tickReplay, timeline, updateFollow,
@@ -290,8 +291,10 @@ class AirportTrafficZA extends HTMLElement {
           this.render();
           return;
         }
+        if (action==="live-director") return toggleDirector(this);
+        if (["follow","play-follow","auto-replay","previous","next","boost"].includes(action)) this.director=null;
         if (action==="runway-clips") return openClips(this);
-        if (["loop","camera","camera-mode","movement","step-movement","all-scans"].includes(action))
+        if (["loop","camera","camera-mode","side-size","bookmark","movement","step-movement","all-scans"].includes(action))
           return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
           this.boost=this.boost?.left?null:{session:this.session,left:3,note:"Early scans complete"};
@@ -603,6 +606,7 @@ class AirportTrafficZA extends HTMLElement {
     tickRain(this);
     refreshModel(this);
     const now = Date.now();
+    if (this.director?.until<=now && !document.hidden) this.render();
     if (this.runwayExpiry && this.runwayExpiry<=now) {this.runwayExpiry=null;this.render();}
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
     tickReplay(this, now);
@@ -660,11 +664,11 @@ class AirportTrafficZA extends HTMLElement {
     this.missingTerrain = this.quota = false;
     this.previousTab = null;
     this.shadowRoot.querySelector("dialog")?.remove();
-    this.session = null;
+    this.director = this.session = null;
     this.restored = false;
     resetView(this);
     this.layers = false;
-    this.drag = null;
+    this.panelPositions=this.panelDrag=this.drag = null;
     this.watchToken = null;
     this.watches = new Set();
     this.category = "all";
@@ -757,7 +761,7 @@ class AirportTrafficZA extends HTMLElement {
     this.observeQuota(radar?.attributes);
     if (userChanged) {
       this.model = null;
-      this.session = null;
+      this.director = this.session = null;
       this.restored = false;
       resetView(this);
       this.trails.clear();
@@ -912,6 +916,7 @@ class AirportTrafficZA extends HTMLElement {
   }
 
   render(searching = false) {
+    if (this.panelDrag) {this.panelPending=true;return;}
     syncHeading(this);
     if (this.drag) {
       this.drag.pending = true;
@@ -955,6 +960,7 @@ class AirportTrafficZA extends HTMLElement {
     const positions = scrollPositions(this);
     const focus = root.activeElement;
     updateFollow(this);
+    directLive(this);
     const range = d.radius_km / this.zoom,
       scale = 224 / range;
     const air = (p) => !p.ground && !p.uncertain && p.altitude_ft != null;
@@ -1088,7 +1094,9 @@ class AirportTrafficZA extends HTMLElement {
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${this.away?esc(d.iata)+" · ":""}${+range.toFixed(1)} km</div>
        ${wide?this.displayTools():""}
+       ${this.director?`<button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${this.director.reason}</button>`:""}
        <div class="maptools">
+         ${this.replay?"":`<button data-action="live-director" aria-label="Automatic airport director" title="Automatic airport director · Follow arrivals and departures" aria-pressed="${!!this.director}">▶︎</button>`}
          <button data-action="layers" aria-label="Radar layers and colour key" title="Radar layers and colour key" aria-expanded="${this.layers}">${icon("layers")}</button>
          <button data-action="labels" aria-label="Aircraft labels" title="Aircraft labels" aria-pressed="${this.labels}">${icon("labels")}</button>
          <button data-action="fullscreen" aria-label="${wide ? "Exit fullscreen" : "Fullscreen radar"}" title="${wide ? "Exit fullscreen" : "Fullscreen radar"}">${icon(wide ? "shrink" : "fullscreen")}</button>
@@ -1303,6 +1311,7 @@ class AirportTrafficZA extends HTMLElement {
     drawRain(this, scale);
     drawField(this,fieldFrame,scale,cloudTransition(this,fieldFrame));
     refreshModel(this);
+    if (wide) positionPanel(this);
     animateReplay(this, scale);
     if (this.lost || this.follow) animateContinuation(this,scale);
     if (wide && this.reveal && panel) {

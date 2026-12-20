@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.34.0
+
+- Use **▶ Automatic airport director** on the radar to follow arrivals and departures hands-free. A final approach takes priority. In quiet periods the view returns to the airport.
+- Move the fullscreen Follow or replay panel and switch between remembered camera angles. The camera keeps both ends of the runway in view.
+- Watch smoother rotation, flare and rollout with animated lights, gear and shadows. Choose **Large side view** during a clip.
+- Open **Runway clips → Spotting playlists & bookmarks** for today’s highlights, wide-bodies, international flights, first sightings, rare types, favourites and your preferred airline. Bookmark individual moments and revisit them in the same recording.
+- Follow adds graphical altitude, ground speed and vertical speed instruments, with estimated runway alignment, approach progress and wind components when available.
+
+The update also reduces grid and label clutter, explains unavailable landing previews and handles Chrome leaving native fullscreen while the clips dialog is open.
+
+Automatic landing previews are illustrations of a possible outcome. They never confirm a landing or add observations. Native Home Assistant themes and Midnight remain available. No new radar requests, paid services or API keys are required.
+
+[See the 0.34.0 guide](docs/guide.md#new-controls-in-0340).
+
 ## What’s new in 0.33.0
 
 Open **Runways → Replay airport → Runway clips** and choose **Highlights** to watch up to ten well-supported movements from the recording.
