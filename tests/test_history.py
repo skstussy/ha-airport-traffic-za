@@ -135,6 +135,10 @@ def test_weekly_trends_distinguish_quiet_days_and_missing_coverage():
     assert len(trend) == 7 and trend[-3]["aircraft"] == 0 and trend[-2]["aircraft"] is None
     assert trend[-1]["partial"] and trend[-1]["polls"] == 3 and trend[-1]["gaps"] == 1
     a = data["activity"]
+    assert data["week"]["samples"] == 1
+    assert data["week"]["movements"][14] == [1, 1]
+    assert data["week"]["registrations"] == [("ZS-ABC", 1)]
+    assert data["week"]["types"] == [("C172", 1)]
     assert a["movements"][14] == [1, 1]
     assert a["visits"] == [("ZS-ABC", 2)]
     key = a["groups"]["totals"]["Departures"][0]

@@ -2,7 +2,7 @@
 import {compass} from "./aircraft.js";
 import {clock,esc} from "./ui.js";
 
-import {HOUR,wantsModel,current,hours,offsetLabel,modelEnabled,modelDetails,risks} from "./forecast.js";
+import {HOUR,wantsModel,current,hours,changesAt,offsetLabel,modelEnabled,modelDetails,risks} from "./forecast.js";
 import {overlaps} from "./scope.js";
 import {rainColour} from "./wind.js";
 
@@ -118,8 +118,11 @@ export function modelLegend(card,field,scale) {
     ${frame || card.modelCell!=null ? `<button data-action="model-cell">${card.modelCell==null?"Inspect grid":"Close details"}</button>` : ""}
     ${card.modelOpen || card.modelCell!=null ? '<button data-action="show-layers">Layers</button>' : ""}
     ${control && card.modelOpen ? `<div class="model-hours${shown.length===16?" extended":""}" role="group" aria-label="Weather timeline">
-      ${shown.map(n=>`<button data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`).join("")}
+      ${shown.map(n=>{
+        const change=changesAt(current(card,n-1),current(card,n)).join(" · ");
+        return `<button ${change?`class="change-hour" title="${change}" aria-description="${change}"`:""} data-action="model-hour" data-hour="${n}" aria-pressed="${offset===n}" ${current(card,n)?"":"disabled"}>${offsetLabel(n)}</button>`;}).join("")}
     </div><button data-action="model-play">${card.modelPlaying?"Pause weather":card.modelPaused?"▶ Resume":"▶ Play weather"}</button>
+    ${shown.some(n=>changesAt(current(card,n-1),current(card,n)).length)?`<span>◆ ${changesAt(current(card,offset-1),frame).join(" · ") || "Marked hours indicate changes"}</span>`:""}
     <span>Hourly estimates · Aircraft live</span>` : ""}
     ${card.options.modelRain?'<span class="rain-scale">Precip. mm / h <i>&lt;1</i><i>1–4</i><i>4–10</i><i>10+</i></span>':""}
     ${cloudTransition(card,frame)?`<span>${transitionLabels(card,frame,current(card,card.modelHour+1)).join(" · ")} · interpolated</span>`:""}

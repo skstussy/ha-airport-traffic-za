@@ -28,6 +28,8 @@ function logRows(items) {
     const key=v.icao+"/"+v.id, old=last.get(key);
     if (old && v.first-old.last<1800000) {
       old.last=Math.max(old.last,v.last);
+      if ((v.track_end || 0) > (old.track_end || 0)) Object.assign(old,{track:v.track,track_end:v.track_end,count:v.count});
+      old.airline ||= v.airline;
       old.registration ||= v.registration;
       old.callsign ||= v.callsign;
       old.matched+=" / "+v.matched;
@@ -48,6 +50,52 @@ function counts(rows,field) {
   return [...totals].sort((a,b)=>b[1]-a[1]);
 }
 
+function collection(rows) {
+  const airlines=counts(rows.filter(v=>v.airline),v=>v.airline);
+  const first=new Map();
+  for (const v of rows) if (!first.has(v.id) || v.first<first.get(v.id).first) first.set(v.id,v);
+  const months=new Map();
+  for (const v of rows) {
+    const key=stamp(v.first).slice(0,7);
+    if (!months.has(key)) months.set(key,[]);
+    months.get(key).push(v);
+  }
+  return `<small>Identified airlines · ${airlines.length}${airlines.length?" · ":""}${airlines.slice(0,4).map(([name,n])=>esc(name)+" × "+n).join(" · ")}</small>
+    <details class="months"><summary>Monthly totals · SAST</summary>
+      ${[...months].sort(([a],[b])=>b.localeCompare(a)).map(([m,visits])=>{
+        const n=visits.length, fresh=visits.filter(v=>first.get(v.id)===v).length;
+        return `<small><b>${m}</b> · ${n} visit${n===1?"":"s"} · ${new Set(visits.map(v=>v.id)).size} aircraft · ${fresh} first sighting${fresh===1?"":"s"}</small>`;
+      }).join("")}
+    </details>
+    <details class="collection"><summary>Visit history · ${rows.length}</summary>
+      <input type="search" aria-label="Search visits" placeholder="Registration, flight, airport or month">
+      <small>First sighting means earliest in this logbook. Replay requires a retained track at the current airport.</small>
+      <div class="visit-list"></div><button data-more>Show more</button>
+    </details>`;
+}
+
+function bindCollection(spotter,rows,icao) {
+  const input=spotter.querySelector(".collection input");
+  if (!input) return;
+  const list=spotter.querySelector(".visit-list"),more=spotter.querySelector("[data-more]");
+  const first=new Map();
+  rows.forEach(v=>first.set(v.id,Math.min(first.get(v.id)??Infinity,v.first)));
+  let limit=20;
+  function draw() {
+    const term=normal(input.value);
+    const matches=rows.filter(v=>normal([v.registration,v.callsign,v.booking_code,v.icao,v.airline,v.aircraft_type,stamp(v.first)].join(" ")).includes(term));
+    list.innerHTML=matches.slice(0,limit).map(v=>`<div class="visit">
+      <b>${esc(visitLabel(v))} · ${esc(v.icao)}</b>${first.get(v.id)===v.first?" · First sighting":""}
+      <small>${esc([v.callsign,v.aircraft_type,v.airline].filter(Boolean).join(" · "))} · ${stamp(v.first)}${v.last===v.first?"":" → "+(stamp(v.last).slice(0,10)===stamp(v.first).slice(0,10)?clock(v.last,true):stamp(v.last))}</small>
+      ${v.icao===icao && v.track?`<button data-visit="${esc(v.track)}">${v.count>1?"Replay":"View position"} ›</button>`:""}
+    </div>`).join("") || "<small>No matching visits</small>";
+    more.hidden=matches.length<=limit;
+  }
+  input.oninput=()=>{limit=20;draw();};
+  more.onclick=()=>{limit+=20;draw();};
+  draw();
+}
+
 function logbook(rows) {
   const ports=counts(rows,v=>v.icao);
   const planes=counts(rows,v=>v.id);
@@ -60,7 +108,7 @@ function logbook(rows) {
       <small>First · ${stamp(first)}<br>Latest · ${stamp(rows[0].last)}</small>
       <small>Visits by airport · ${totals}</small><small>Most seen · ${top}</small>
       <button type="button" data-export>Export CSV</button>
-      <details><summary>Recent visits</summary>${rows.slice(0,25).map(v=>`<small><b>${esc(visitLabel(v))} · ${esc(v.icao)}</b> ${esc(v.callsign || "")} · ${stamp(v.last)}</small>`).join("")}</details>`:
+      ${collection(rows)}`:
       "<small>New sightings of favourites will appear here from the next radar update. Alerts can stay off.</small>"}
     </section>`;
 }
@@ -93,6 +141,7 @@ export function openFavourites(card,plane,openHistory) {
       <form><label>Save by<select name="kind"><option value="registration">Registration</option>
         <option value="flight">Flight number or callsign</option></select></label>
         <input name="value" aria-label="Registration or flight" placeholder="ZS-ABC or SA327" required minlength="2" maxlength="16">
+        <textarea name="note" maxlength="280" rows="2" aria-label="Private note" placeholder="Private note · optional"></textarea>
         <label>Notify on sighting<select name="phone"><option value="">Off</option></select></label>
         <small>Alerts use your configured airports, even with the dashboard closed. Quick view only highlights matches. Alerts reset after 30 minutes without a sighting.</small>
         <button type="submit" disabled>Save favourite</button>
@@ -101,7 +150,8 @@ export function openFavourites(card,plane,openHistory) {
       <div class="spotter"></div><div class="saved"></div>
     </div>`;
   const form=dialog.querySelector("form"), input=form.elements.value;
-  const {kind,phone}=form.elements;
+  const {kind,phone,note}=form.elements;
+  input.disabled=note.disabled=kind.disabled=true;
   const save=form.querySelector("button"), status=dialog.querySelector("[role=status]");
   const list=dialog.querySelector(".saved");
   const command={type:"ha_airport_traffic_za/watches",icao:card.preview?.source || card.icao,view:card.icao};
@@ -110,7 +160,13 @@ export function openFavourites(card,plane,openHistory) {
     input.value=kind.value==="registration" ? plane?.registration || "" : flight(plane);
   }
   if (plane) kind.value=plane.registration?"registration":"flight";
-  kind.onchange=()=>{if(plane) fill();phone.value="";};
+  function loadSaved() {
+    const match=items.find(i=>i.kind===kind.value && normal(i.value)===normal(input.value));
+    phone.value=match?.phone || "";
+    note.value=match?.note || "";
+  }
+  kind.onchange=()=>{if(plane) fill();loadSaved();};
+  input.oninput=loadSaved;
   fill();
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
@@ -131,12 +187,28 @@ export function openFavourites(card,plane,openHistory) {
       const rows=logRows(items);
       const spotter=dialog.querySelector(".spotter");
       spotter.innerHTML=logbook(rows);
+      bindCollection(spotter,rows,card.icao);
+      spotter.onclick=async e=>{
+        const button=e.target.closest("[data-visit]");
+        if (!button || busy) return;
+        const key=button.dataset.visit;
+        save.disabled=busy=true;
+        try {
+          const {track}=await card._hass.callWS({type:"ha_airport_traffic_za/history",
+            icao:card.icao,source:command.icao,track:key});
+          if (!dialog.open) return;
+          if (track?.key!==key || !track.points?.length) throw Error();
+          selection={track};
+          dialog.close();
+        } catch { button.textContent="Track expired or unavailable"; }
+        finally {save.disabled=busy=false;}
+      };
       const download=spotter.querySelector("[data-export]");
       if(download) download.onclick=()=>exportLog(rows);
       phone.innerHTML='<option value="">Off</option>'+data.phones.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
       if (action==="save_favourite") {input.value="";plane=null;}
-      const match=items.find(i=>i.kind===kind.value && normal(i.value)===normal(input.value));
-      phone.value=match?.phone || "";
+      loadSaved();
+      input.disabled=note.disabled=kind.disabled=false;
       status.textContent=action==="favourites"?"Up to 10 recent tracks per favourite · SAST":action==="remove_favourite"?"Favourite removed":"Favourite saved";
       list.innerHTML=items.map((item,i)=>{
         const device=data.phones.find(d=>d.id===item.phone);
@@ -146,6 +218,7 @@ export function openFavourites(card,plane,openHistory) {
         const sighting=s=>`${esc(s.icao)} · ${esc(s.name)} · ${new Date(s.time+7200000).toISOString().slice(0,10)} ${clock(s.time)}`;
         return `<section class="star-item">
           <b>${esc(item.value)}</b> · ${item.kind==="flight"?"Flight":"Registration"}
+          ${item.note?`<small class="private-note">${esc(item.note)}</small>`:""}
           <small>${item.phone?"Notify · "+esc(device?.name || "Phone unavailable"):"Alerts off"}</small>
           <small>${sightings.length?"Last seen · "+sighting(sightings[0]):"No retained sightings"}</small>
           ${visits.length?`<small class="log-visit">${visits.length} visit${visits.length===1?"":"s"} · ${places}<br>First · ${stamp(visits.at(-1).first)}<br>Latest · ${stamp(visits[0].last)}</small>`:""}
@@ -155,19 +228,19 @@ export function openFavourites(card,plane,openHistory) {
         </section>`;
       }).join("") || "<small>No favourites yet.</small>";
     } catch (e) {status.textContent=e?.message || "Favourites unavailable. Please retry.";}
-    finally {save.disabled=busy=false;}
+    finally {busy=false;save.disabled=input.disabled;}
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    request("save_favourite",{value:input.value,kind:kind.value,phone:phone.value});
+    request("save_favourite",{value:input.value,kind:kind.value,phone:phone.value,note:note.value.trim()});
   };
   list.onclick=e=>{
     const d=e.target.closest("button")?.dataset;
     if (!d || busy) return;
     if (d.edit!=null) {
       const item=items[d.edit];
-      kind.value=item.kind;input.value=item.value;phone.value=item.phone || "";
-      dialog.scrollTop=0;phone.focus();
+      kind.value=item.kind;input.value=item.value;phone.value=item.phone || "";note.value=item.note || "";
+      dialog.scrollTop=0;dialog.querySelector(".library-body").scrollTop=0;note.focus();
     } else if (d.delete!=null) {
       const {kind,value}=items[d.delete];
       if (items[d.delete].visits?.length && !e.target.closest("button").hasAttribute("data-confirm")) {

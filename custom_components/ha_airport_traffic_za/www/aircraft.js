@@ -1,5 +1,10 @@
 // Common ICAO designators. Where several variants share a code, show the family.
 const models = {
+  C17:"Boeing C-17 Globemaster III", E140:"Embraer ERJ 140", CRJX:"Bombardier CRJ1000",
+  A169:"Leonardo AW169", B505:"Bell 505", CL35:"Bombardier Challenger 350 family",
+  F2TH:"Dassault Falcon 2000", F900:"Dassault Falcon 900", F7X:"Dassault Falcon 7X",
+  F8X:"Dassault Falcon 8X", HDJT:"HondaJet", SF34:"Saab 340", JS41:"Jetstream 41",
+  TBM9:"Daher TBM 900 family", KODI:"Kodiak 100", P46T:"Piper Malibu Meridian",
   A306: "Airbus A300-600", A310: "Airbus A310", A338: "Airbus A330-800",
   B77F: "Boeing 777 Freighter", B74F: "Boeing 747 Freighter", B76F: "Boeing 767 Freighter",
   C408: "Cessna SkyCourier",
@@ -101,8 +106,56 @@ export function changes(p, previous, interval) {
 
 // Home country of the identified carrier, independent of departure and registration.
 export const countries = {
+  SKK:"TG", ATC:"TZ", UGD:"UG", SEY:"SC", RAM:"MA", AWA:"GH",
+  QFA:"AU", ETD:"AE", AIC:"IN", SVA:"SA", IBE:"ES", TAP:"PT",
   AFR:"FR", BOT:"BW", MAU:"MU", LNK:"ZA", BAW:"GB", KEM:"ZA", CPA:"HK", CFG:"DE",
   DAL:"US", EDW:"CH", MSR:"EG", UAE:"AE", ETH:"ET", SFR:"ZA", KQA:"KE", KLM:"NL",
   LAM:"MZ", GBB:"ZA", DLH:"DE", PFZ:"ZM", QTR:"QA", RWD:"RW", SIA:"SG", SAA:"ZA",
   SWR:"CH", DTA:"AO", THY:"TR", UAL:"US", VIR:"GB", AZB:"ZM", VRE:"CI",
 };
+
+// Nationality marks are independent of the callsign and operating airline.
+const marks = {
+  ZS:"South Africa",ZT:"South Africa",ZU:"South Africa",ET:"Ethiopia",V5:"Namibia",
+  A2:"Botswana","3D":"Eswatini","7P":"Lesotho","9J":"Zambia",
+  C9:"Mozambique","7Q":"Malawi","5H":"Tanzania","5Y":"Kenya","5X":"Uganda",
+  "9XR":"Rwanda","3B":"Mauritius","5N":"Nigeria",D2:"Angola","9S":"DR Congo",
+  A6:"United Arab Emirates",A7:"Qatar",TC:"Türkiye",PH:"Netherlands",G:"United Kingdom",
+  F:"France",D:"Germany",HB:"Switzerland",VH:"Australia",VT:"India",ZK:"New Zealand",
+  "9V":"Singapore",EI:"Ireland",EC:"Spain",C:"Canada",CN:"Morocco",CS:"Portugal"
+};
+
+export function registry(value) {
+  const reg=String(value || "").trim().toUpperCase();
+  if (/^N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}$/.test(reg) && reg.length<=6) return "United States";
+  if (/^Z[STU][A-Z]{3}$/.test(reg)) return "South Africa";
+  if (/^Z-[A-Z]{3}$/.test(reg)) return "Zimbabwe";
+  const prefix=reg.match(/^([A-Z0-9]{1,3})-[A-Z0-9]{2,5}$/)?.[1];
+  return Object.hasOwn(marks,prefix)?marks[prefix]:"";
+}
+
+const families = [
+  [/^A(31[89]|32[01]|19N|2[01]N)$/, "Airbus A320"],
+  [/^B(73.|3[789]M)$/, "Boeing 737"],
+  [/^BCS/, "Airbus A220"], [/^E(17|19|29)/, "Embraer E-Jet"],
+  [/^E1[34]/, "Embraer ERJ"], [/^CRJ/, "Bombardier CRJ"], [/^DH8/, "De Havilland Dash 8"],
+  [/^C(25|5|6|7)/, "Cessna Citation"], [/^F(900|2TH|7X|8X)/, "Dassault Falcon"]
+];
+
+export function airframe(type,kind) {
+  const code=String(type || "").trim().toUpperCase();
+  const model=modelName(code);
+  if (!model) return "";
+  const family=families.find(([pattern])=>pattern.test(code))?.[1] ||
+    model.replace(/^(Airbus A3\d\d|Boeing 7\d7)-.*/,"$1").replace(/ family$/,"");
+  const engines=/^(A34.|A388|B74.|C17)$/.test(code)?"4 jets":
+    /^(C130|C30J|A400)$/.test(code)?"4 turboprops":
+    /^(F900|F7X|F8X)$/.test(code)?"3 jets":
+    ["Business jet","Wide-body","Airliner","Freighter"].includes(kind)?"2 jets":
+    kind==="Twin turboprop"?"2 turboprops":kind==="Turboprop"?"1 turboprop":
+    /^(DA42|DA62|PA34|PA44|BE58|C310|C340|C402|C414|C421)$/.test(code)?"2 piston engines":
+    /^(C1..|C206|C207|C210|SR2.|PA18|PA22|P28.|PA28|R22|R44)$/.test(code)?"1 piston engine":
+    /^(A109|A139|A169|EC35|EC45|H145|AS55|S76|S92|B412|B429)$/.test(code)?"2 turboshafts":
+    kind==="Helicopter"?"1 turboshaft":"";
+  return [family!==model?family+" family":"",engines].filter(Boolean).join(" · ");
+}

@@ -1120,6 +1120,13 @@ def test_outlook_periods(browser, width):
     page.locator("[data-action=forecast-span]").click()
     assert "Min visibility 3" in page.locator(".extremes").inner_text()
     assert "Peak gust 35" in page.locator(".extremes").inner_text()
+    page.locator(".change-panel summary").click()
+    assert page.locator(".cross-charts svg").count() == 2
+    assert "Wind +14 kt" in page.locator('[data-change="3"]').inner_text()
+    assert not page.locator('[data-change="5"]').count()
+    page.locator('[data-change="3"]').click()
+    assert page.locator('[data-hour="3"]').get_attribute("class") == "change-hour"
+    assert page.evaluate("card.modelHour===3")
     strip = page.locator(".risk-strip")
     assert strip.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
     assert "14:00–15:00" in strip.inner_text()
@@ -1933,7 +1940,7 @@ def test_smart_follow(browser, width):
     assert "One reading" in panel.inner_text()
     assert "Tap a graph" not in panel.inner_text()
     assert page.evaluate("card.zoom") == 2
-    assert panel.locator("circle").count() == 2
+    assert not panel.locator(".series-grid").count()
     assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth")
     page.get_by_label("Zoom in").click()
     assert page.locator("[data-action=auto]").get_attribute("aria-pressed") == "false"
@@ -1983,6 +1990,7 @@ def test_smart_follow(browser, width):
     attrs["updated"] = "2026-12-16T12:41:44Z"
     send()
     assert "Signal lost" in panel.inner_text()
+    assert panel.inner_text().count("until") == 1
     assert not page.evaluate("card.follow")
     assert page.locator(".locked.historical").count() == 1
     assert "Possible landing · Unconfirmed" in panel.inner_text()
@@ -2136,6 +2144,9 @@ def test_follow_replay(browser, width):
     assert "90° E" in panel.inner_text()
     assert "-720 ft/min" in panel.inner_text()
     assert "14:44" in panel.locator("[data-edge]").inner_text()
+    assert "in " in panel.locator("[data-edge]").inner_text()
+    assert page.locator("svg.map [data-edge]").count() == 1
+    assert page.locator(".uncertainty").count() == 1
     assert page.locator(".horizon").count() == 3
     assert not page.locator(".timeline").count()
     assert page.evaluate("!JSON.stringify(sessionStorage).includes('33.981234')")
@@ -2563,7 +2574,8 @@ def test_airport_activity_replay(browser, width):
         if (!m.type.endsWith("/history"))return {watches:[]};
         requests.push(m);
         if (m.until_minute) return {frames:m.from_minute===600?[]:frames};
-        if (m.day) return {hours:24,trend:Array.from({length:7},(_,i)=>({
+        if (m.day) return {hours:24,week:{samples:30,airlines:[["Airlink",10]],registrations:[["ZS-AAA",5]],
+          types:[["B738",8]],movements:Array.from({length:24},()=>[2,3])},trend:Array.from({length:7},(_,i)=>({
             day:"2026-12-"+(10+i),polls:i<5?0:100,first:start-9000000,last:start,gaps:0,
             aircraft:i<5?null:i===5?29:34,arrivals:12,departures:9,partial:true,coverage:i<5?null:42.7,
             hourly:Array.from({length:24},(_,h)=>i<5 || h>14?null:h===13?15:0)
@@ -2597,6 +2609,12 @@ def test_airport_activity_replay(browser, width):
     assert page.locator(".play-airport").bounding_box()["y"] < 735
     assert "42.7%" in page.locator(".coverage-label").inner_text()
     assert "220 kt" in page.locator(".means").inner_text()
+    assert "24 h" in page.locator(".activity .retention").inner_text()
+    page.locator(".patterns > summary").click()
+    patterns = page.locator(".patterns").inner_text()
+    assert "Busiest · 13:00 · 15" in patterns and "Quietest · 00:00 · 0" in patterns
+    assert "ZS-AAA" in patterns and "33%" in patterns
+    page.locator(".patterns > summary").click()
     page.locator(".range-label").click()
     assert page.locator(".range-fields").is_visible()
     page.locator(".range-label").click()
@@ -2867,6 +2885,22 @@ def test_local_missing_level_and_weather_differences(browser):
     page.locator(".outlook-button").click()
     page.locator(".wx-compare").wait_for()
     assert "Rain reported locally" in page.locator(".wx-compare").inner_text()
+    assert "Observed minus model" in page.locator(".wx-compare").inner_text()
+    page.evaluate("""()=>{
+      const grid=card.model.frames[0];
+      const next=structuredClone(grid);
+      next.time+=3600;
+      [grid,next].forEach((frame,h)=>frame.cells.forEach((r,i)=>{
+        r[0]=i===11+h?1:0;
+        r[4].low=i===17-5*h?85:0;
+      }));
+      card.model.frames.push(next);
+      card.render();
+    }""")
+    change = page.locator(".change-panel").inner_text()
+    assert "Precip. toward E" in change and "Low cloud toward S" in change
+    page.evaluate("card.model.frames[1].cells[1]=null;card.render()")
+    assert "toward" not in page.locator(".change-panel").inner_text()
     assert (
         "Head " in page.locator(".alignment").inner_text()
         and "Cross" in page.locator(".alignment").inner_text()
@@ -2879,5 +2913,88 @@ def test_local_missing_level_and_weather_differences(browser):
     assert "unavailable in view" in page.locator(".wind-altitude").inner_text()
     page.locator("[data-action=surface-wind]").click()
     assert "Surface wind" in page.locator(".wind-altitude").inner_text()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_spotting_collection_and_replay(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+          window.card=document.querySelector("airport-traffic-za");
+          const stamp=Date.now()-1000;
+          const track={key:"jet",id:"ab5",name:"SKK071",registration:"ET-AZY",
+            type:"B738",count:1,start:stamp,end:stamp,
+            points:[{time:stamp,x:4,y:1,alt:9350,track:349,speed:296,type:"B738"}]};
+          const planes=h.states["sensor.cpt_airborne"].attributes.aircraft;
+          Object.assign(planes[0],{callsign:"SKK071",registration:"ET-AZY",aircraft_type:"B738",
+            operator:"SKK",airline:"ASKY Airlines",booking_code:"KP71"});
+          window.saved=[];
+          h.callWS=async m=>{
+            if (m.type.endsWith("/history")) return m.track?{track}:{hours:24,tracks:[track]};
+            if(m.action==="save_favourite")saved=[{...m,visits:[{
+              id:"AB5",registration:"ET-AZY",callsign:"SKK071",airline:"ASKY Airlines",
+              icao:"FACT",first:stamp,last:stamp,track:"jet",count:1}]}];
+            return {watches:[],phones:[],favourites:saved};
+          };
+          card.setConfig({entity:"sensor.cpt_airborne",details:true});
+          card.hass=h;
+        }""",
+        snapshot(),
+    )
+    text = page.locator(".profile").inner_text()
+    assert "Boeing 737 family" in text and "2 jets" in text and "Ethiopia" in text
+    assert page.locator(".operator .nation").get_attribute("alt") == "TG"
+    page.locator("[data-action=flight-history]").click()
+    page.locator("[data-save-record]").click()
+    assert page.locator(".favourites input").input_value() == "ET-AZY"
+    page.get_by_label("Private note").fill("<b>My first</b>")
+    page.locator(".favourites button[type=submit]").click()
+    assert page.locator(".private-note").inner_text() == "<b>My first</b>"
+    assert not page.locator(".private-note b").count()
+    page.locator(".months summary").click()
+    page.locator(".collection summary").click()
+    assert "First sighting" in page.locator(".visit").inner_text()
+    page.get_by_label("Search visits").fill("other")
+    assert not page.locator(".visit").count()
+    page.get_by_label("Search visits").fill("etazy")
+    assert page.locator(".logbook").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.locator(".visit button").click()
+    assert "→" not in page.locator(".flight-summary").inner_text()
+    page.locator(".tracker .star-flight").click()
+    assert page.get_by_label("Private note").input_value() == "<b>My first</b>"
+    assert not errors
+    page.close()
+
+
+def test_automatic_replay_and_restored_contact(browser):
+    page, errors = open_dashboard(browser, 1280)
+    page.evaluate(
+        """h=>{
+          window.card=document.querySelector("airport-traffic-za");
+          card.setConfig({entity:"sensor.cpt_airborne",vectors:true});
+          const a=h.states["sensor.cpt_airborne"].attributes, p=a.aircraft[0];
+          window.report=visible=>{
+            const time=new Date(Date.now()-2000).toISOString();
+            const attrs={...a,updated:time,aircraft:visible?[{...p,observed:time}]:[]};
+            card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],attributes:attrs}}};
+          };
+          report(true);
+        }""",
+        snapshot(),
+    )
+    page.locator("[data-action=follow]").click()
+    page.locator(".tracker [data-action=auto-replay]").click()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(true)")
+    page.clock.fast_forward(210000)
+    page.evaluate("report(false)")
+    assert page.evaluate("card.replay?.automatic && card.lost")
+    assert "Automatic replay" in page.locator(".timeline").inner_text()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(true)")
+    assert page.evaluate("!card.replay && !card.lost && !!card.follow")
+    assert "Contact restored" in page.locator(".tracker").inner_text()
     assert not errors
     page.close()

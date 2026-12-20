@@ -41,7 +41,7 @@ def record_visit(item, code, plane, stamp):
         visit = {"first": ms, "icao": code, "id": ident, "reports": 0}
     visit["last"] = ms
     visit["reports"] += 1
-    for key in ("registration", "callsign", "aircraft_type", "booking_code"):
+    for key in ("registration", "callsign", "aircraft_type", "booking_code", "airline"):
         if plane.get(key):
             visit[key] = plane[key]
     visits.append(visit)
@@ -91,6 +91,7 @@ class Favourites:
                     "kind": kind,
                     "value": value,
                     "phone": phone,
+                    "note": msg.get("note", old.get("note", "")).strip()[:280],
                     "visits": old.get("visits", []),
                     "seen": old.get("seen", {}) if phone == old.get("phone") else {},
                 }
@@ -107,12 +108,33 @@ class Favourites:
             if self.watches.readable(self.watches.hass, user, code, "airborne")
         }
         for item, saved in zip(result, entries.values(), strict=True):
+            item["note"] = saved.get("note", "")
             item["visits"] = [v.copy() for v in saved.get("visits", []) if v["icao"] in permitted]
         lookup = {(item["kind"], normal(item["value"])): item for item in result}
         now = datetime.now(UTC)
+        # Link by aircraft, airport and actual observation, never by callsign alone.
+        by_aircraft = {}
+        for item in result:
+            for visit in item["visits"]:
+                by_aircraft.setdefault((visit["icao"], visit["id"]), []).append(visit)
         for code, archive in archives.items():
             archive.prune(now)
             for track in archive.tracks.values():
+                for visit in by_aircraft.get((code, normal(track.get("id"))), []):
+                    if (
+                        visit.get("registration")
+                        and track.get("registration")
+                        and normal(visit["registration"]) != normal(track["registration"])
+                    ):
+                        continue
+                    points = track["points"]
+                    if points[-1]["time"] < visit["first"] or points[0]["time"] > visit["last"]:
+                        continue
+                    if any(visit["first"] <= p["time"] <= visit["last"] for p in points):
+                        if points[-1]["time"] >= visit.get("track_end", 0):
+                            visit.update(
+                                track=track["key"], track_end=points[-1]["time"], count=len(points)
+                            )
                 keys = {("registration", normal(track.get("registration")))}
                 keys.update(
                     ("flight", normal(track.get(k)))

@@ -186,6 +186,9 @@ function vector(p, origin, scale, color, seconds = 60, followed = false) {
   return `<g class="vector" ${followed ? "data-follow-vector" : ""} transform="translate(${point(...origin)}) rotate(${p.track})" stroke="${color}" fill="none">
     ${fan}
     <path d="M0 0V-${distance}" stroke-dasharray="4 4" stroke-width="1.6"/>
+    ${followed?`<ellipse class="uncertainty" data-spread="${spread/distance}" cy="${-distance*elapsed/(seconds*1000)}"
+      rx="${6+spread*elapsed/(seconds*1000)}" ry="${6+distance*.1*elapsed/(seconds*1000)}"
+      fill="${color}" fill-opacity=".12" stroke-dasharray="2 3" stroke-opacity=".8"/>`:""}
     <circle data-start="${time}" data-duration="${seconds*1000}" data-length="${distance}" cy="${-distance*elapsed/(seconds*1000)}" r="4" stroke-width="2"/>
   </g>`;
 }

@@ -734,4 +734,31 @@ main.expanded{display:block}
   .name strong{font-size:14px}
   .links{row-gap:6px}
 }
+.patterns> b,.patterns .weekly-range{display:block;margin:9px 0;color:var(--mint)}
+.week-line{display:grid;grid-template-columns:1.2fr 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:12px;overflow-wrap:anywhere}
+.week-line meter{width:100%;min-width:0;accent-color:var(--mint)}
+.week-line meter::-webkit-meter-optimum-value{background:var(--mint)}
+.week-line span:last-child{font-variant-numeric:tabular-nums;color:var(--sub)}
+.activity .retention,.profile .spec{color:var(--mint)}
+.record-entry{display:grid;grid-template-columns:minmax(0,1fr) 35px;align-items:center}
+.record-entry .record span:first-child{min-width:0}
+.record-entry [data-save-record]{color:#ffd287;font-size:21px;min-height:40px}
+.favourites textarea{box-sizing:border-box;color:inherit;background:#0c1b2c;padding:8px;border-radius:8px;border:1px solid #305368;resize:vertical;font:inherit;width:100%;min-width:0}
+.private-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.visit{padding:8px 0;border-top:1px solid var(--line);font-size:12px;color:var(--sub)}
+.collection input{width:100%;min-width:0;margin:6px 0}
+.logbook [hidden]{display:none}
+.edge-note,.series-pending{display:block;color:#ffc77d;padding:5px 0}
+.tracker .star-flight,.compact-follow .star-flight{margin:5px 0}
+.instrument-toggle[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+.change-panel{font-size:12px;margin:6px 0;color:var(--sub)}
+.change-panel summary{cursor:pointer;color:var(--sky);padding:6px 0}
+.change-events{display:flex;overflow:auto;gap:5px;padding:5px 0}
+.change-events button{flex:0 0 auto;color:#ffcc87;border:1px solid #42536a;border-radius:7px;background:#12283c;padding:6px;font-size:11px;max-width:88%;white-space:normal;text-align:left}
+.change-events button[aria-pressed=true]{border-color:var(--mint)}
+.cross-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+.cross-charts svg{display:block;width:100%}
+.cross-charts small{display:block}
+.model-hours .change-hour{position:relative;box-shadow:inset 0 -2px #ffc77d}
+.model-hours .change-hour:after{content:"◆";position:absolute;right:1px;top:-1px;color:#ffc77d;font-size:8px;text-shadow:0 1px 2px #0a1626}
 `;

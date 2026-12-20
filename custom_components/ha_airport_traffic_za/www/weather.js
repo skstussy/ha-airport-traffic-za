@@ -129,6 +129,17 @@ export function windAlignment(icao,w) {
     <small>Observed wind only · Actual runway in use unknown</small></div>`;
 }
 
+export function crosswinds(icao) {
+  return (runways[icao] || []).map(row=>{
+    const bearing=bearingOf(row);
+    return {label:row[0]+" / "+row[3],read:cell=>{
+      const speed=cell?.[2], dir=cell?.[3];
+      if (speed===0) return 0;
+      return finite(speed) && finite(dir) ? Math.abs(speed*Math.sin(dir*deg-bearing)) : null;
+    }};
+  });
+}
+
 export function stationComparison(card,frame,label) {
   const w=card.weather, row=frame?.cells?.[12];
   if (!w || !row || !finite(Date.parse(w.observed))) return "";
@@ -143,6 +154,9 @@ export function stationComparison(card,frame,label) {
     differences.push("Wind directions differ by ≥60°");
   if (finite(w.temperature_c) && finite(d.temp) && Math.abs(w.temperature_c-d.temp)>=3)
     differences.push("Temperatures differ by ≥3°C");
+  const delta=(a,b,unit)=>finite(a) && finite(b)?(a>b?"+":"")+Number((a-b).toFixed(1))+unit:"";
+  const offsets=[delta(w.speed_kt,speed," kt"),delta(w.temperature_c,d.temp,"°C")].filter(Boolean);
+  if (direction(w) && finite(dir) && speed>0) offsets.push(Math.round(Math.abs((w.wind-dir+540)%360-180))+"° apart");
   const station=[warnings(w)||cloudText(w),num(w.temperature_c,"°C")].join(" · ");
   const model=label+" · "+(finite(d.temp)?d.temp+"°C":"—");
   return `<div class="wx-compare">
@@ -150,6 +164,7 @@ export function stationComparison(card,frame,label) {
     <span>${esc(from(w))} · ${num(w.speed_kt," kt")}</span></div>
     <div><b>Model · ${clock(frame.time*1000)}</b><span>${esc(model)}</span>
     <span>${finite(dir)&&speed>0?Math.round(dir)+"° ":""}${num(speed," kt")}</span><span>${finite(mm)?mm+" mm · 1 h":"Rain estimate unavailable"}</span></div>
+    ${!stale && offsets.length?`<small>Observed minus model · ${offsets.join(" · ")}</small>`:""}
     ${stale?'<small class="amber">Older observation · comparison paused</small>':differences.length?`<small class="amber">${differences.join(" · ")}. Station and hourly grid samples can differ.</small>`:""}
     </div>${windAlignment(card.icao,w)}`;
 }

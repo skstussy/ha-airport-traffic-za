@@ -199,7 +199,7 @@ async def test_personal_logbook_without_alerts_survives_restart(environment):
     book, entry, user, _, _ = environment
     store = Mock()
     fav = book.favourites = Favourites(store, {}, book)
-    cmd = dict(action="save_favourite", kind="flight", value="SA327")
+    cmd = dict(action="save_favourite", kind="flight", value="SA327", note="My jet")
     archives = {"FACT": FlightHistory(1)}
     fav.command(user, cmd, archives, {})
     assert fav.enabled()
@@ -221,9 +221,14 @@ async def test_personal_logbook_without_alerts_survives_restart(environment):
     saved = store.async_delay_save.call_args.args[0]()
     assert "latitude" not in str(saved)
     fav = book.favourites = Favourites(store, saved, book)
-    assert "visits" not in fav.list(user)[0]
+    assert "visits" not in fav.list(user)[0] and "note" not in fav.list(user)[0]
+    archives["FACT"].record([dict(plane, east_km=1, north_km=2)], 210, now)
     view = dict(action="favourites")
-    log = fav.command(user, view, archives, {})[0]["visits"]
+    row = fav.command(user, view, archives, {})[0]
+    assert row["note"] == "My jet"
+    log = row["visits"]
+    assert log[0]["track"] in archives["FACT"].tracks
+    assert "track" not in saved[user.id]["flight:SA327"]["visits"][0]
     assert len(log) == 1 and log[0]["reports"] == 2
     assert log[0]["last"] - log[0]["first"] == 60000
     assert fav.command(user, view, {}, {})[0]["visits"] == []

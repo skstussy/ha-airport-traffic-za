@@ -174,13 +174,15 @@ async def test_companion_watch_websocket(hass, hass_ws_client, hass_admin_user):
         await hass.async_block_till_done(wait_background_tasks=True)
         assert len(messages) == 1 and messages[0]["title"] == "SAA327 · CPT"
         fav = {**command, "action": "save_favourite", "kind": "flight", "value": "SAA327"}
-        await client.send_json({**fav, "id": 3})
+        await client.send_json({**fav, "id": 3, "note": "First sighting"})
         reply = (await client.receive_json())["result"]["favourites"][0]
+        assert reply["note"] == "First sighting"
         assert reply["sightings"][0]["icao"] == "FACT" and not reply["phone"]
         await client.send_json({**fav, "id": 4, "phone": "not-owned"})
         assert not (await client.receive_json())["success"]
         await client.send_json({**command, "id": 5, "action": "list"})
-        assert (await client.receive_json())["result"]["favourites"][0]["value"] == "SAA327"
+        badge = (await client.receive_json())["result"]["favourites"][0]
+        assert badge["value"] == "SAA327" and "note" not in badge
         # A coordinator update records a visit even without a favourite phone.
         await hass.data[f"{DOMAIN}.watches"].process(entry)
         await client.send_json({**command, "id": 6, "action": "favourites"})

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.24.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.25.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,40 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.25.0
+
+### Follow and replay
+
+In **Radar layers**, turn on **Predictions**, then follow an airborne aircraft. The hollow dot and widening halo show a short estimate for up to 60 seconds, or 30 after a turn. The aircraft icon remains on the observation. The amber diamond estimates the crossing of the configured radar circle at constant speed and track. At high zoom an arrow points towards an exit outside the view. Approaches, gaps, uncertain reports and recent sharp turns suppress the exit estimate. Coverage can end earlier or later. These graphics never create observations.
+
+**Auto replay on contact loss** is off by default. Turn it on for a Follow session with at least two readings. When the aircraft disappears from a working feed, replay starts once. The dashboard still watches for a fresh matching report and returns to live tracking if one arrives during the watch. Use **Go live** to return sooner. Fullscreen users can find the switch under **Show instruments**. A single reading gets a compact summary until more data arrives.
+
+### Profiles and weekly patterns
+
+Expand a flight to see the matched aircraft family, engine configuration and registration country when known. These are catalogue matches. The operator flag comes from the callsign lookup. An airline and a registry can legitimately have different countries. Unidentified ground contacts can be vehicles.
+
+Open **Activity → Weekly patterns** to compare the selected day and six preceding SAST dates. The retention label above the heatmap explains how far back the archive can reach. Missing hours are excluded. An observed hour with no aircraft contributes zero. A weekday average divides the sum of its hourly aircraft counts by its number of observed hours. Ties use the earliest hour. Coverage is estimated against a whole day, including the current unfinished day. Partial hours can undercount traffic.
+
+The rankings count each aircraft once per observed hour, even if several reports or track segments exist. Shares use all aircraft-hours, including those without identified operators or types. Departure totals include inferred departures. Tap a weekday to inspect it.
+
+![Illustrative weekly activity comparison](patterns25.png)
+
+### Forecast changes
+
+Open **Airport forecast**. Select a change to jump to its map hour. Diamond markers flag hourly changes in precipitation, storm risk onset, low cloud crossing 75%, surface wind changes of at least 8 kt, or a direction change of at least 45° when both winds are at least 5 kt. Missing hours break comparisons. **Crosswind trend** shows absolute modelled crosswind for each runway axis over the selected horizon. Actual runway use is unknown.
+
+Grid shift compares the weighted centres of modelled precipitation and low cloud above 50% between successive complete grids. Small shifts under a quarter of a cell are labelled as little change. Growth and decay can shift the centre too. In Follow with a model layer on, the short projected path can show intermediate conditions when it crosses cells. All estimates are for hobby use only.
+
+![Illustrative weather changes and crosswind trends](weather25.png)
+
+### My collection
+
+Use the star beside a history row, or select a recorded aircraft during replay and choose **Save**. Add an optional private note of up to 280 characters. **★ Aircraft → Visit history** searches registration, callsign, aircraft type, airline, airport and month. Monthly totals use visit start times in SAST. **First sighting** means the earliest visit for that aircraft in your retained collection. Saving a favourite starts logging future visits at configured airports. Older visits may lack an airline.
+
+Use **Replay** or **View position** when the matching observation is still in the current airport’s history. Switch to the matching configured airport to inspect visits elsewhere. If multiple retained tracks overlap a visit, the most recent matching one is linked. Notes stay out of CSV exports and routine badge updates. Removing a favourite also clears its notes and visits.
+
+<img src="logbook25.png" width="455" alt="Illustrative visit search, monthly counts and replay">
 
 ## Using the card
 

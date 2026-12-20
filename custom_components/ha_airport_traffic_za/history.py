@@ -366,6 +366,36 @@ class FlightHistory:
             )
         return days
 
+    def week(self, start):
+        """Count each reliable aircraft once per observed hour, even across track splits."""
+        seen = {}
+        movements = [[0, 0] for _ in range(24)]
+        for track in self.tracks.values():
+            for point in track["points"]:
+                stamp = point["batch"]
+                if point["uncertain"] or not start - 6 * DAY <= stamp < start + DAY:
+                    continue
+                hour = int((stamp - start) % DAY // 3600000)
+                bucket = seen.setdefault((track["id"], stamp // 3600000), {})
+                for key, value in (
+                    ("registrations", track.get("registration")),
+                    ("airlines", point.get("airline")),
+                    ("types", point.get("type")),
+                ):
+                    if value:
+                        bucket[key] = value
+                event = point.get("event")
+                if event in ("arrival", "departure"):
+                    movements[hour][int(event == "departure")] += 1
+        return {
+            "movements": movements,
+            "samples": len(seen),
+            **{
+                key: Counter(v[key] for v in seen.values() if key in v).most_common(8)
+                for key in ("airlines", "types", "registrations")
+            },
+        }
+
     def read(self, key=None, now=None, *, day=None, minutes=None, interval=210):
         now = now or datetime.now(UTC)
         self.prune(now)
@@ -406,6 +436,7 @@ class FlightHistory:
                 return {"frames": frames}
             return {
                 "trend": self.trends(start, interval),
+                "week": self.week(start),
                 "activity": activity(
                     (t, p)
                     for t in self.tracks.values()

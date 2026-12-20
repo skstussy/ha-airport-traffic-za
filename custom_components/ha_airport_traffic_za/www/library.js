@@ -1,6 +1,7 @@
 // Airport preferences stay in this browser. Flight history is fetched only on request.
 import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
+import { openFavourites } from "./favourites.js";
 import { showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
@@ -31,6 +32,11 @@ export function toolbar(card) {
 
 const normal = v => v.toLowerCase().replace(/[^a-z0-9]/g,"");
 export function openLibrary(card, action, filter=null) {
+  if (filter?.track) {
+    showHistory(card,filter.track);
+    card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
+    return;
+  }
   if (action==="activity") return openActivity(card);
   const search = action === "find-airport";
   const title = search ? "Search airports" : "Flight history · " + card.icao;
@@ -55,6 +61,7 @@ export function openLibrary(card, action, filter=null) {
   dialog.addEventListener("close", () => {
     if (!dialog.isConnected) return;
     dialog.remove();
+    if (selected?.save) return openFavourites(card,selected.save,openLibrary);
     if (selected?.code) chooseAirport(card, selected.code);
     else if (selected?.points && card.data) showHistory(card,selected);
     else card.render();
@@ -91,22 +98,33 @@ export function openLibrary(card, action, filter=null) {
     } else {
       if (!tracks || pending) return;
       // Keep the button under the pointer stable when a new radar report arrives.
-      const existing=new Map([...list.children].map(b=>[b.dataset.record,b]));
+      const existing=new Map([...list.children].map(row=>[row.firstElementChild.dataset.record,row]));
       const keys=filter?.keys && new Set(filter.keys);
       for (const t of tracks) {
         if (filter?.registration && normal(t.registration || "")!==normal(filter.registration)) continue;
         if (keys && !keys.has(t.key)) continue;
         if (date.value && (sastDate(t.start)>date.value || sastDate(t.end)<date.value)) continue;
         if (!normal([t.name,t.registration,t.type,t.booking,t.flight,sastDate(t.start),sastDate(t.end)].join(" ")).includes(term)) continue;
-        let button=existing.get(t.key);
+        let row=existing.get(t.key),button=row?.firstElementChild;
         if (!button) {
           button=document.createElement("button");
           button.className="record";
           button.dataset.record=t.key;
-          list.append(button);
+          row=document.createElement("div");
+          row.className="record-entry";
+          row.append(button);
+          list.append(row);
         }
         existing.delete(t.key);
         button.disabled=!!t.expired;
+        const label=t.registration || t.booking || t.flight || (t.name!==t.id && t.name);
+        if (label) {
+          const star=row.children[1] || document.createElement("button");
+          star.dataset.saveRecord=t.key;
+          star.setAttribute("aria-label","Save or edit "+label);
+          star.textContent="☆";
+          if (!star.parentNode) row.append(star);
+        } else row.children[1]?.remove();
         const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,t.type,t.registration].filter(Boolean).join(" · "))}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":""}</small></span>
           <span><small>${sastDate(t.start)}${sastDate(t.start)!==sastDate(t.end)?" → "+sastDate(t.end):""}</small>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
@@ -125,7 +143,12 @@ export function openLibrary(card, action, filter=null) {
     const button = e.target.closest("button");
     if (!button || pending) return;
     const {code,pin,record} = button.dataset;
-    if (pin) {
+    if (button.dataset.saveRecord) {
+      const t=tracks.find(t=>t.key===button.dataset.saveRecord);
+      if (!t) return;
+      selected={save:{id:t.id,registration:t.registration,callsign:t.name,booking_code:t.booking,flight_number:t.flight}};
+      dialog.close();
+    } else if (pin) {
       if (pins.has(pin)) pins.delete(pin);
       else pins.add(pin);
       button.setAttribute("aria-label",pinLabel(pin));
@@ -181,7 +204,7 @@ export function openLibrary(card, action, filter=null) {
         draw();
         list.scrollTop = scroll;
         if (active) {
-          const row = [...list.children].find(el=>el.dataset.record===active);
+          const row = [...list.querySelectorAll(".record")].find(el=>el.dataset.record===active);
           (row || field).focus({preventScroll:true});
         }
       } catch {
@@ -239,7 +262,41 @@ function heatmap(trend) {
     <small>Aircraft per hour · SAST · Brighter cells are busier. A dot means no data. Select a count for replay.</small></details>`;
 }
 
-function activitySummary(a,trend) {
+function patterns(trend,week) {
+  if (!week || !trend?.length) return "";
+  const rows=trend.filter(d=>d.hourly?.some(Number.isFinite));
+  if (!rows.length) return "";
+  const fmt=i=>String(i).padStart(2,"0")+":00";
+  const hours=Array.from({length:24},(_,i)=>{
+    const sample=rows.map(d=>d.hourly[i]).filter(Number.isFinite);
+    if (!sample.length) return null;
+    const mean=sample.reduce((a,b)=>a+b,0)/sample.length;
+    return {i,mean,n:sample.length};
+  }).filter(Boolean);
+  const order=[...hours].sort((a,b)=>b.mean-a.mean);
+  // Ties use the earliest observed hour for both extremes.
+  const quiet=order.find(h=>h.mean===order.at(-1).mean);
+  const range=h=>fmt(h.i)+" · "+Number(h.mean.toFixed(1));
+  const ranks=(field,title)=>week[field]?.length?`<b>${title}</b>${week[field].map(([name,n])=>
+    `<div class="week-line"><span>${esc(name)}</span><meter min="0" max="${week.samples}" value="${n}"></meter><span>${n} · ${Math.round(n*100/week.samples)}%</span></div>`).join("")}`:"";
+  return `<details class="patterns"><summary>Weekly patterns · ${rows.length} observed day${rows.length===1?"":"s"}</summary>
+    <small>Hourly means · SAST · Missing hours excluded. Partial coverage can lower counts.</small>
+    <div class="weekly-range"><b>Busiest · ${range(order[0])}</b><br>Quietest · ${range(quiet)}</div>
+    <b>Weekday · aircraft per observed hour</b>
+    ${rows.map(d=>{
+      const values=d.hourly.filter(Number.isFinite);
+      const day=new Date(d.day+"T12:00:00Z").toLocaleDateString("en-GB",{weekday:"short",timeZone:"UTC"});
+      return `<button class="rank" data-day="${d.day}"><span>${day} · ${values.length} h · ${d.coverage??"—"}% covered</span><b>${(values.reduce((a,b)=>a+b,0)/values.length).toFixed(1)} ›</b></button>`;
+    }).join("")}
+    <details><summary>Hour · mean aircraft · total in / out</summary>
+      ${hours.map(h=>`<div class="week-line"><span>${fmt(h.i)} · ${h.n}d</span><b>${h.mean.toFixed(1)}</b><span>${week.movements[h.i].join(" / ")}</span></div>`).join("")}
+    </details>
+    ${week.samples?`<small>Top eight · Share of ${week.samples} aircraft-hours. Each aircraft counts once per observed hour. Unknown labels omitted.</small>
+      ${ranks("airlines","Weekly airlines")}${ranks("types","Weekly types")}${ranks("registrations","Registrations")}`:""}
+    </details>`;
+}
+
+function activitySummary(a,trend,hours,week) {
   const peak=Math.max(...a.hourly);
   const stamp=i=>String(i).padStart(2,"0")+":00";
   const stat=(label,value,key)=>`<button class="stat" data-group="totals" data-label="${label}" ${key?`data-key="${esc(key)}"`:value && value!=="—"?"":"disabled"}>
@@ -258,7 +315,9 @@ function activitySummary(a,trend) {
     <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
     <small>${peak?`Busiest hour · ${stamp(a.hourly.indexOf(peak))} · ${peak} aircraft. Tap a bar to select that hour.`:"No reliable observations for this date."}</small>
     <div class="hour-info"></div>
+    <small class="retention">History · ${hours===168?"7 days":(hours || 2)+" h"}${hours<168?(hours===2?" · Short history":" · Choose 7 days in Configure for a full heatmap"):""} · No backfill</small>
     ${heatmap(trend)}
+    ${patterns(trend,week)}
     ${a.means && (a.means.alt!=null || a.means.speed!=null)?`<div class="means"><small>Airborne averages · per report</small><b>${num(a.means.alt," ft")} · ${num(a.means.speed," kt")}</b></div>`:""}
     ${a.movements?`<details><summary>Arrivals and departures by hour</summary>${a.movements.map(([arr,dep],i)=>a.hourly[i]?
       `<button class="rank" data-group="hours" data-label="${i}"><span>${stamp(i)}</span><b>${arr} in · ${dep} out ›</b></button>`:"").join("") || "<small>No movements</small>"}</details>`:""}
@@ -315,7 +374,7 @@ function openActivity(card) {
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
       const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.querySelector("summary").textContent));
       const scroll=dialog.querySelector(".library-body").scrollTop;
-      body.innerHTML=activitySummary(activity,trend);
+      body.innerHTML=activitySummary(activity,trend,hours,result.week);
       markHour();
       body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.querySelector("summary").textContent));
       dialog.querySelector(".library-body").scrollTop=scroll;

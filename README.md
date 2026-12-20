@@ -20,7 +20,23 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.24.0
+## What’s new in 0.25.0
+
+**See where coverage ends.** Start Follow and enable **Radar layers → Predictions**. An amber marker and countdown estimate where the aircraft could leave the radar area. A widening halo shows uncertainty around the short projection. The aircraft icon stays at its last reported position. Opt into **Auto replay on contact loss** to review the recorded track while the dashboard watches for a fresh report.
+
+![Illustrative Follow radar with a projected exit beyond the current zoom and mini instruments](docs/follow25.png)
+
+**Identify more flights.** The offline catalogue recognises 12 additional carriers, including ASKY. Aircraft profiles distinguish the operator’s flag from the registration country and show family and engine details where known. [Example profile](docs/profile25.png)
+
+**Compare busy periods.** **Activity → Weekly patterns** compares observed hours, weekdays, movement totals, aircraft types, airlines and registrations. Set **Configure → Flight history retention → 7 days** to collect a full week. [Example weekly patterns](docs/patterns25.png)
+
+**Check the forecast.** See changes in wind, precipitation and low cloud, compare model estimates with observations and open the crosswind chart for each runway pair. [Example forecast](docs/weather25.png)
+
+**Keep a spotting collection.** Save favourites directly from history or replay. Add private notes, search visits, review monthly totals and reopen a retained track at the current airport. [Example collection](docs/logbook25.png)
+
+All examples use synthetic data. The free polling schedule, dashboard theme and HACS installation process are unchanged. [See the 0.25.0 guide](docs/guide.md#new-controls-in-0250).
+
+### Earlier improvements in 0.24.0
 
 **Find a busy hour.** Open **Activity → Hourly heatmap** and select an aircraft count to set the replay date and time. See daily coverage, ranked airlines and aircraft, and average airborne readings. The time controls fold away to keep the charts visible.
 
@@ -326,7 +342,7 @@ To regenerate the bundled runway outlines, run `python tools/build_runways.py pa
 
 The optional CPT timetable reads the independent [Cape Town arrivals](https://www.capetown-airport.com/arrivals.php) and [departures](https://www.capetown-airport.com/departures.php) pages hourly by default. Page layout and availability can change. The calendar option reads timed events from the selected Home Assistant entity.
 
-Airport and city names and coordinates come from [OurAirports](https://ourairports.com/data/). Country flags are from [country-flag-icons](https://github.com/catamphetamine/country-flag-icons) under its [MIT licence](custom_components/ha_airport_traffic_za/www/routes/LICENSE-flags.txt). Airline marks come from the [airlines-logos-dataset](https://github.com/imgmongelli/airlines-logos-dataset). The marks belong to their respective owners and are displayed for carrier identification. No airline endorsement is implied.
+Airport and city names and coordinates come from [OurAirports](https://ourairports.com/data/). Country flags are from [country-flag-icons](https://github.com/catamphetamine/country-flag-icons) under its [MIT licence](custom_components/ha_airport_traffic_za/www/routes/LICENSE-flags.txt). The 12 additions in 0.25.0 use local ICAO letter badges. The registration lookup uses [ICAO nationality marks](https://www.icao.int/nationality-marks). See the [IATA entry for ASKY](https://www.iata.org/en/about/members/airline-list/asky/555/) for SKK and KP. Existing airline marks come from the [airlines-logos-dataset](https://github.com/imgmongelli/airlines-logos-dataset). The marks belong to their respective owners and are displayed for carrier identification. No airline endorsement is implied.
 
 Relief uses [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) accessed on 16 December 2026. Global GMTED2010 and SRTM elevation data courtesy of the U.S. Geological Survey. Global ETOPO1 data from NOAA. [Terrain attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 

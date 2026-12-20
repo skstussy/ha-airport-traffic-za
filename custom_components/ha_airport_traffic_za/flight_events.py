@@ -6,6 +6,18 @@ from .feeds import Record, is_airborne
 
 # ICAO callsign prefix -> (IATA booking code, display name). No network lookup.
 AIRLINES = {
+    "SKK": ("KP", "ASKY Airlines"),
+    "ATC": ("TC", "Air Tanzania"),
+    "UGD": ("UR", "Uganda Airlines"),
+    "SEY": ("HM", "Air Seychelles"),
+    "RAM": ("AT", "Royal Air Maroc"),
+    "AWA": ("AW", "Africa World Airlines"),
+    "QFA": ("QF", "Qantas"),
+    "ETD": ("EY", "Etihad Airways"),
+    "AIC": ("AI", "Air India"),
+    "SVA": ("SV", "Saudia"),
+    "IBE": ("IB", "Iberia"),
+    "TAP": ("TP", "TAP Air Portugal"),
     "AFR": ("AF", "Air France"),
     "BOT": ("BP", "Air Botswana"),
     "MAU": ("MK", "Air Mauritius"),

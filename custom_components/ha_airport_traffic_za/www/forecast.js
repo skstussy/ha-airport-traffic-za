@@ -1,7 +1,7 @@
 // Forecasts are hourly model samples. Keep them separate from airport observations.
 import {clock,esc,icon} from "./ui.js";
 import {compass,trackKnown} from "./aircraft.js";
-import {stationComparison} from "./weather.js";
+import {stationComparison,crosswinds} from "./weather.js";
 export function modelEnabled(card) {
   const o=card.options;
   return o.weather && (o.modelWind || o.modelRain || o.modelCloud || o.modelRisk);
@@ -126,6 +126,63 @@ function trends(cells,frames) {
   </div>${light.length?`<small class="day-change">${light.join(" · ")} SAST</small>`:""}`;
 }
 
+// Compare the weighted centres of complete fields. A shift can reflect
+// growth or decay as well as motion. Never infer cell movement across a gap.
+function fieldShift(a,b,read) {
+  const centre=f=>{
+    if (f?.cells?.length!==25) return;
+    let x=0,y=0,total=0;
+    for (let i=0;i<25;i++) {
+      const value=read(f.cells[i]);
+      if (!finite(value)) return;
+      total+=value;x+=value*(i%5-2);y+=value*(Math.floor(i/5)-2);
+    }
+    return total?[x/total,y/total]:null;
+  };
+  const before=centre(a),after=centre(b);
+  if (before===undefined || after===undefined) return "";
+  if (!before || !after) return after?"forming":before?"clearing":"";
+  const x=after[0]-before[0], y=after[1]-before[1];
+  return Math.hypot(x,y)<.25?"little shift":"toward "+compass(Math.atan2(x,y)*180/Math.PI);
+}
+
+export function changesAt(before,after) {
+  if (after?.time-before?.time!==3600) return [];
+  const a=before.cells[12],b=after.cells[12];
+  if (!a || !b) return [];
+  const labels=[];
+  if ([a[2],b[2]].every(finite) && Math.abs(b[2]-a[2])>=8)
+    labels.push("Wind "+(b[2]>a[2]?"+":"")+fmt(b[2]-a[2]," kt",1));
+  const angle=Math.abs((b[3]-a[3]+540)%360-180);
+  if ([a[3],b[3]].every(finite) && Math.min(a[2],b[2])>=5 && angle>=45) labels.push("Wind shift "+Math.round(angle)+"°");
+  if ([a[0],b[0]].every(finite) && (a[0]>0)!==(b[0]>0)) labels.push(b[0]>0?"Precipitation starts":"Precipitation eases");
+  if ([a[4]?.low,b[4]?.low].every(finite) && (a[4].low>=75)!==(b[4].low>=75)) labels.push(b[4].low>=75?"Low cloud builds":"Low cloud eases");
+  if ([a[4]?.code,b[4]?.code].every(finite) && storm(b[4].code) && !storm(a[4].code)) labels.push("Storm risk");
+  return labels;
+}
+
+function changePanel(card,frames,cells) {
+  const events=frames.map((f,i)=>{
+    const labels=changesAt(frames[i-1],f);
+    return labels.length?`<button data-action="forecast-pick" data-change="${i}" aria-pressed="${card.modelHour===i}" ${card.online?"":"disabled"}><b>${clock(f.time*1000)}</b> ${labels.join(" · ")}</button>`:"";
+  }).join("");
+  const i=card.modelHour || 0,a=frames[i],b=frames[i+1];
+  const drift=[];
+  if (b?.time-a?.time===3600) {
+    const rain=fieldShift(a,b,c=>c?.[0]);
+    const low=fieldShift(a,b,c=>finite(c?.[4]?.low)?Math.max(0,c[4].low-50):null);
+    if (rain) drift.push("Precip. "+rain);
+    if (low) drift.push("Low cloud "+low);
+  }
+  const charts=crosswinds(card.icao).map(({label,read})=>trend(cells,"RWY "+label,"#85c5ff",read," kt",1)).join("");
+  return `<section class="change-panel">
+    ${drift.length?`<small>Grid shift · ${clock(a.time*1000)} → ${clock(b.time*1000)} SAST<br>${drift.join(" · ")} · Model pattern only</small>`:""}
+    ${events?`<div class="change-events">${events}</div>`:""}
+    ${charts?`<details ${card.crossOpen?"open":""}><summary>Crosswind trend · Next ${frames.length-1} h</summary>
+      <div class="cross-charts">${charts}</div><small>Absolute crosswind from hourly airport model winds. Runway use unknown.</small></details>`:""}
+  </section>`;
+}
+
 export function forecastPanel(card) {
   if (!card.options.weather || card.replay || !card.data) return "";
   const open=card.forecastOpen, span=card.horizon || 6;
@@ -167,6 +224,7 @@ export function forecastPanel(card) {
       </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}
       <button class="trend-toggle" data-action="toggle-trends" aria-expanded="${!hideTrends}">${hideTrends?"Show":"Hide"} trends ${icon("chevron",13)}</button>
       ${hideTrends?"":trends(cells,frames)}
+      ${changePanel(card,frames,cells)}
       <div class="outlook-strip" style="--columns:${span+1}" role="region" aria-label="Hourly airport forecast" tabindex="0">${content}</div>
       <small>Precipitation covers the preceding hour. RH = relative humidity. Dashes indicate missing data.</small>`:
       `<small role="status">${card.model?.frames?"Forecast unavailable · retries automatically":"Loading forecast…"}</small>`}
@@ -314,8 +372,11 @@ function ahead(card,frame,fix,seconds,row) {
   }
   const later=current(card,1);
   const outlook=next && later && later!==target && cellAt(card,later,end);
+  const halfway=cellAt(card,fix.time+seconds*500>=frame.time*1000+HOUR?target || {cells:[]}:frame,
+    [(x+end[0])/2,(y+end[1])/2]);
+  const leg=halfway && halfway!==next?`<br>+${seconds/2}s · ${wind(halfway[2],halfway[3])} surface · ${fmt(halfway[0]," mm",2)} · ${fmt(halfway[1],"%")} cloud ${risks(halfway).join(" · ")}`:"";
   const forecast=outlook?`<br>Forecast at that location · ${clock(later.time*1000)} SAST · Surface ${wind(outlook[2],outlook[3])} · ${fmt(outlook[0]," mm",2)} · ${fmt(outlook[1],"%")} cloud`:"";
-  return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}${forecast}</small>`;
+  return `<small class="ahead" data-ahead="${expires}">Projected +${seconds}s · ${fmt(km," km",1)} · ${text}${leg}${forecast}</small>`;
 }
 
 export function followModel(card,fix,seconds) {
