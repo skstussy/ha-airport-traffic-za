@@ -12,6 +12,10 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-5874a1"></a>
 </p>
 
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
+
 [Install](#install) · [User manual](docs/guide.md) · [Check your setup](docs/guide.md#check-your-setup) · [Airport list](#south-african-coverage) · [Support](#support)
 
 **No account, subscription or API key needed.** Tap an aircraft to see its altitude, speed and direction. Follow approaches, check calculated arrival times and trigger a notification when a flight passes over your home.
@@ -398,10 +402,6 @@ Availability depends on local receivers, airport reports and provider coverage. 
 
 **Testing paid providers.** I use the free feeds. The optional Flightradar24 and FlightAware paths are tested with simulated responses. If you can help reproduce a provider-specific bug, [open an issue](https://github.com/skstussy/ha-airport-traffic-za/issues) with the provider, airport code, expected behaviour and what you saw. A redacted example usually helps. If you can offer temporary access, mention that in the issue so we can arrange it privately. Use a provider-approved, revocable test account with a spending limit and expiry. Never post keys, passwords, billing details or unredacted logs.
 
-If the integration has been useful, you can support development here.
-
-[Buy me a coffee on Ko-fi](https://ko-fi.com/skstussy43571) · [Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU)
-
 ## Credits
 
 The card uses an offline list of common aircraft models and families, following [ICAO aircraft type designators](https://www.icao.int/operational-safety/Designators-and-indicators). References include [Airways New Zealand’s designator list](https://ifis.airways.co.nz/script/planning/designators.asp) and [Boeing’s Dreamliner family](https://www.boeing.com/Commercial/787).
@@ -419,3 +419,7 @@ Airport and city names and coordinates come from [OurAirports](https://ourairpor
 Relief uses [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) accessed on 16 December 2026. Global GMTED2010 and SRTM elevation data courtesy of the U.S. Geological Survey. Global ETOPO1 data from NOAA. [Terrain attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
 Independent community project developed with generative AI assistance. Optional feeds are subject to their providers’ terms. [MIT licence](LICENSE)
+
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
