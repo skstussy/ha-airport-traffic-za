@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.37.0
+
+- **Landing continuation** can now begin at the estimated threshold crossing between radar updates. Watch a simulated flare, touchdown and deceleration while the observed aircraft stays at its last reported position.
+- **Airport TV** shows available route and aircraft details, up to three movement countdowns, recent reports, weather and wind. It switches between runway and overview shots and can play recorded highlights in quiet periods.
+- **Cinematic replay** adds a **Perspective** option, more distinctive aircraft profiles, sequenced approach lights, runway illumination at night and reverse thrust effects. Optional sound uses locally generated aircraft family profiles.
+- **Follow → Fullscreen cockpit** enlarges the instruments and adds live estimates, approach trends and touchdown progress. Reported readings remain separate.
+- **Today’s highlights** starts a selection of recorded movements from the dashboard. Open **Activity** for landing evidence, aircraft and airline rankings, and runway activity by hour. **Daily spotting** explains exclusions and picks a spotlight aircraft.
+
+Native Home Assistant themes and Midnight remain available. No new credentials, paid service or additional polling are required. Early scans remain optional and subject to the existing quota.
+
+These visual estimates are for hobby viewing. They never confirm a landing, change recorded positions or trigger airport events.
+
+[See the 0.37.0 guide](docs/guide.md#new-controls-in-0370).
+
 ## What’s new in 0.36.0
 
 - **Airport TV.** Start Automatic airport director and choose **TV** for a fullscreen radar with flight details and up to three upcoming aircraft. Tap an aircraft to inspect it for 30 seconds, or choose **Resume**.
@@ -84,7 +98,7 @@ Open **Runways → Replay airport → Runway clips** to watch takeoffs, landings
 
 - The runway camera follows the roll and returns to the previous radar range. The side view shows aircraft profiles, rotation, flare, lights, gear and shadows.
 - Runway estimates explain the evidence behind a match. Ambiguous clips keep a schematic view.
-- **Illustrate lost final** in Follow can show an unconfirmed landing while waiting for contact. This is optional and uses no extra radar requests.
+- **Illustrate final** in Follow can show an unconfirmed landing while waiting for contact. This is optional and uses no extra radar requests.
 - Resetting zoom preserves Follow and replay. Longer recordings now show hours, minutes and seconds.
 
 [Read the replay guide](docs/guide.md#new-controls-in-0320). Motion is illustrative. Recorded tracks, statistics and exports stay unchanged. Native Home Assistant themes and Midnight remain available.

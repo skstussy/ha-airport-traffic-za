@@ -29,7 +29,7 @@ export function geometry(card,p,end=p.runway_hint) {
 export function extendedEvidence(card,p,prior,end) {
   const g=geometry(card,p,end);
   const r=Math.hypot(p.x,p.y);
-  if (!(g.km>0 && g.km<=16 && r<=16)) return "Outside 16 km";
+  if (!(g.km>0 && g.km<=16)) return "Outside the 16 km preview range from the threshold";
   if (!prior || prior.ground || prior.uncertain || prior.maneuver || identityCheck(prior).warning ||
       p.gap || prior.gap || !(p.time>prior.time && p.time-prior.time<=330000) ||
       !valid(prior.alt) || prior.alt-p.alt<150 || Math.hypot(prior.x,prior.y)<r+.5 ||
@@ -74,7 +74,7 @@ function flightScales(p,heading,aligned) {
       ${markings.join("")}<path d="M145 24l-5 9h10Z" fill="var(--mint)"/>
       <text x="145" y="49" font-weight="bold" font-size="12">${valid(track)?String(Math.round(track)%360).padStart(3,"0")+"° TRK":"No track"}</text>
       ${aligned?`<g class="runway-bug"><path d="M${145-heading*2.1} 31v-12" stroke="var(--amber)" stroke-width="3"/>
-        <text x="145" y="68">RWY ${esc(p.runway_hint)} · ${Math.abs(heading)<.5?"Aligned":Math.round(Math.abs(heading))+"° "+(heading>0?"left":"right")}</text></g>`:""}
+        <text x="145" y="68" font-size="8">RWY ${esc(p.runway_hint)} · ${Math.abs(heading)<.5?"Aligned":Math.round(Math.abs(heading))+"° "+(heading>0?"right":"left")+" of axis"}</text></g>`:""}
     </g></svg>`;
 }
 
@@ -82,6 +82,14 @@ export function approachDisplay(card,p) {
   if (p.ground || p.uncertain) return "";
   const {height,angle,km,offset,heading,deviation}=geometry(card,p);
   const aligned=p.approach && !p.maneuver && !p.gap && km>0 && km<=16 && Math.abs(heading)<=25 && Math.abs(offset)<2;
+  const points=card.replay?.points || card.session?.points;
+  const prev=points?.[(card.replay?.index??points.length-1)-1];
+  const comparable=aligned && prev && !prev.uncertain && !prev.ground && !prev.maneuver &&
+    prev.runway_hint===p.runway_hint && prev.time<p.time && p.time-prev.time<=330000 &&
+    [angle,deviation,p.speed,prev.speed,prev.alt].every(valid);
+  const steady=comparable && Math.abs(heading)<=8 && Math.abs(offset)<=.4 &&
+    Math.abs(deviation)<=Math.max(180,km*42) && angle>=-4.5 && angle<=-1.5 &&
+    p.alt<prev.alt && Math.abs(p.speed-prev.speed)<=20;
   const w=p.station,age=p.time-Date.parse(w?.observed);
   const wind=age>=0 && age<=5400000 && course(w.wind) && course(p.track) && valid(w.speed_kt) && w.speed_kt>0;
   const relative=wind?Math.round(delta(w.wind,p.track)):null;
@@ -115,7 +123,7 @@ export function approachDisplay(card,p) {
     </svg>
     <small>Est. flight path · Attitude unavailable · ${wind?"Wind from "+(Math.abs(relative)<1?"ahead":Math.abs(relative)+"° "+(relative<0?"left":"right")):"No directional wind"}</small>
     ${nearField?"<small>Approximately ground level · Airport elevation reference</small>":valid(height)?`<small>${num(Math.round(height)," ft")} relative to airport elevation</small>`:""}
-    ${aligned?`<div class="path-guide"><small>RWY ${esc(p.runway_hint)} · ${offsetText}</small>
+    ${aligned?`<div class="path-guide"><small class="${steady?"mint":"amber"}">Approach trend · ${!comparable?"Need comparable reports":steady?"Steady descent":"Changing speed or path"} · Visual estimate</small><small>RWY ${esc(p.runway_hint)} · ${offsetText}</small>
       <div><i style="left:${50+clamp(offset*90,48)}%"></i></div>
       ${valid(deviation) && !nearField?`<small>3° reference · ${slopeText} · 50 ft at threshold</small>
       <div><i style="left:${50+clamp(deviation/10,48)}%"></i></div>`:""}</div>`:""}

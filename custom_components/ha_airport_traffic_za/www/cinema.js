@@ -1,3 +1,18 @@
+import { aircraftIcon, identityCheck } from "./tracking.js";
+
+// Stylised engine voices. Pitch and filter pairs approximate families,
+// without downloading samples or claiming to identify the fitted engine.
+export function engineVoice(p) {
+  const type=identityCheck(p).type;
+  const family=aircraftIcon(type)[0];
+  if (/prop|Light|Helicopter/i.test(family)) return [51,355,"triangle",false];
+  if (["Wide-body","Freighter"].includes(family)) return [60,750,"sine",true];
+  if (/^E[1279]/.test(type)) return [111,1280,"sine",true];
+  if (/^A3/.test(type)) return [86,1020,"sine",true];
+  if (/^B7/.test(type)) return [76,920,"sine",true];
+  return [92,850,"sine",family==="Business jet"];
+}
+
 // Local Web Audio only. Created from the replay button's user gesture.
 // Keep the envelopes tied to clip progress, including pause and slow motion.
 export function muteReplay(card) {
@@ -51,7 +66,10 @@ export function mixReplay(card,t) {
   if (r!==bus.replay || !r?.queue || !card.isConnected) return muteReplay(card);
   const {ctx,engine,fan,tone,wheels,rumble}=bus;
   const play=r.playing && !document.hidden && !card.offscreen && t!=null && t<1;
-  const out=r.queue[r.cursor].takeoff;
+  const {p,takeoff:out}=r.queue[r.cursor];
+  const [pitch,filter,wave,jet]=engineVoice(p);
+  if (fan.type!==wave) fan.type=wave;
+  const reverse=play && jet && !out && t>.53?Math.sin(Math.min(1,(t-.53)/.34)*Math.PI):0;
   const power=play?(out ? .28+.72*Math.sin(Math.PI*.83*t):.25+.43*(1-t)+.32*Math.exp(-100*(t-.62)**2)):0;
   const set=(param,x)=>{
     param.cancelScheduledValues(ctx.currentTime);
@@ -60,9 +78,9 @@ export function mixReplay(card,t) {
     if (param===engine.gain || param===tone.gain || param===wheels.gain)
       param.setTargetAtTime(0,ctx.currentTime+.15,.04);
   };
-  set(rumble.frequency,200+power*640);
-  set(fan.frequency,72+power*192);
-  set(engine.gain,power*.24);
+  set(rumble.frequency,160+power*filter+reverse*820);
+  set(fan.frequency,pitch*(1+power*2.3));
+  set(engine.gain,power*.22+reverse*.095);
   set(tone.gain,power*.019);
   set(wheels.gain,play && !out ? .25*Math.exp(-1100*(t-.514)**2):0);
 }
@@ -75,6 +93,15 @@ export function animateScenery(el,steps,opts) {
   })),opts);
   el.querySelector(".strip-rain")?.animate([{transform:"translate(0,0)"},{transform:"translate(-32px,64px)"}],
     {...opts,duration:opts.duration/14,iterations:14});
+  el.querySelector(".approach-lights")?.animate([{strokeDashoffset:"22"},{strokeDashoffset:"0"}],
+    {...opts,duration:opts.duration/10,iterations:10});
+  el.querySelector(".runway-glow")?.animate(steps.map(([offset,x,y])=>({
+    offset,transform:`translate(${x+31}px,52px) scaleX(${1+(43-y)/24})`,opacity:.56*(y/43)**3
+  })),opts);
+  if (el.dataset.roll==="in") el.querySelector(".reverse-jet")?.animate(
+    [[0,0],[.53,0],[.59,1],[.7,.9],[.87,0],[1,0]].map(([offset,v])=>({
+      offset,opacity:v,transform:"scaleX("+v+")"
+    })),opts);
   const rotor=el.querySelector(".spinner");
   if (rotor) {
     rotor.style.transformOrigin="center";

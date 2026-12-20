@@ -1114,6 +1114,29 @@ main.expanded{display:block}
 
 @container(max-width:580px){.director-box{top:47px;max-width:88%}.director-box small{font-size:10px}.director-box button{font-size:11px}}
 
+.day-board{display:grid;gap:5px;margin:10px 0;background:var(--raised,#112739);border-radius:10px;padding:12px;font-size:13px}
+.day-board strong,.day-board b{color:var(--mint)}
+.day-board .rwy-grid{display:grid;grid-template-columns:32px repeat(24,minmax(0,1fr));gap:1px;align-items:center;font:11px ui-monospace,monospace}
+.day-board .rwy-grid button{border:0;padding:0;min-width:0;width:100%;height:26px;min-height:0;background:var(--mint);opacity:var(--intensity);border-radius:2px}
+.day-board .rwy-grid button:is(:focus,:hover,[aria-pressed=true]){background:var(--amber);opacity:1}
+.tv-info{display:grid;gap:3px;flex:1 0 100%;color:var(--ink,#e1efff);font-size:clamp(11px,1.1vw,15px);border-top:1px solid var(--line);padding-top:5px;overflow-wrap:anywhere}
+.tv-info b{color:var(--sky)}
+.tv-info div{white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.4}
+.tv-info span{color:var(--mint)}
+:host([airport-tv]) .plot .director-box{max-height:calc(100% - 86px);overflow:auto;overscroll-behavior:contain}
+.early-clock,.estimated-motion{color:var(--amber);font-variant-numeric:tabular-nums}
+.estimated-motion:empty{display:none}
+:host([flight-deck]) .scope .plot .compact-follow{font-size:15px;border-top:3px solid var(--mint)}
+:host([flight-deck]) .compact-follow .instrument-body{max-height:none;flex:1 0 auto}
+:host([flight-deck]) .compact-follow:has(.instrument-body) .timeline{position:static;order:1}
+:host([flight-deck]) .compact-follow>.instrument-toggle{align-self:flex-start;padding:3px 8px;margin:2px 0}
+:host([flight-deck]) .compact-follow>.estimated-motion{font-size:14px;font-weight:600}
+:host([flight-deck]) .compact-follow .flight-guidance svg{max-height:145px}
+:host([flight-deck]) .compact-follow .flight-strip{font-size:16px}
+@media(min-width:900px){
+  :host([flight-deck]) .scope .plot{--flightwidth:min(540px,43vw)}
+  :host([flight-deck]) .scope .plot .scope-info.compact-follow{height:calc(100dvh - 128px);text-align:left}
+}
 .flight-guidance{margin:8px 0;padding:8px;background:var(--raised);color:var(--ink);border-radius:9px;font-size:12px;text-align:left}
 .flight-guidance svg{display:block;width:100%;max-height:96px;margin:5px auto;font:600 10px system-ui;text-anchor:middle}
 .flight-guidance .flight-scales{font:600 9px ui-monospace,monospace;letter-spacing:0}

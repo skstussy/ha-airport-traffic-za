@@ -1,5 +1,5 @@
 // Purely visual transitions. Never append synthetic points to a recording.
-import { animateScenery, runwayScene } from "./cinema.js";
+import { animateScenery, runwayScene, engineVoice } from "./cinema.js";
 import { extendedEvidence } from "./approach.js";
 import runways from "./runways.js";
 import { aircraftIcon, identityCheck } from "./tracking.js";
@@ -7,16 +7,7 @@ import { esc } from "./ui.js";
 
 import { strip, matchRunway } from "./runway-evidence.js";
 
-// Schematic rollout length and braking. Keep all inferred points on the
-// strip. Only a measured ground report can support a turn off the runway.
-function rollout(p) {
-  const family=aircraftIcon(identityCheck(p).type)[0];
-  const heavy=["Wide-body","Freighter"].includes(family);
-  const light=["Light aircraft","Twin turboprop","Turboprop","Helicopter"].includes(family);
-  const speed=Number.isFinite(p.speed)?p.speed:140;
-  const length=Math.max(.49,Math.min(.94,(heavy ? .9 : light ? .6 : .81)+(speed-140)*.001));
-  return {length,brake:heavy?1.65:light?2.55:2.05,seconds:heavy?11:light?8:9.7};
-}
+import { rollout } from "./landing.js";
 
 // A ground transition or a classified final is required. Losing a signal alone is never a landing.
 function runwayLeg(card,a,b) {
@@ -117,7 +108,7 @@ function profile(type) {
   const upperDeck=type==="A388" || /^B74/.test(type);
   const airbus=/^A3/.test(type),boeing=/^B7/.test(type),embraer=/^E(1|2|7|9)/.test(type);
   const design=light || twin?"Prop":airbus?"Airbus":boeing?"Boeing":embraer?"Embraer":"Other";
-  const nose=wide?24:light?12:embraer?16:18;
+  const nose=wide?24:light?12:embraer?16:twin?14:boeing?20:18;
   const spinner=light?13:twin?8:business?-6:wide?7:5;
   const fan=light||twin?`<ellipse class="spinner" cx="${spinner}" cy="-1" rx=".8" ry="7.5" fill="#d5f4ff" opacity=".84"/>`:
     `<g transform="translate(${spinner} ${business?-1:2.6})"><ellipse rx="1.1" ry="1.6" fill="#081528"/>
@@ -139,6 +130,10 @@ function profile(type) {
     ${!light?`<path class="roll-flap" d="M-8 3h-7l-2 -1h9Z" fill="#91ceff"/>
     <path class="roll-spoiler" d="M-5 0l-6 -1" stroke="#ffcb85" stroke-width="1.6"/>`:""}
     ${airbus?'<path d="M-13 3l-2 -5 3 2 1 3Z" fill="#ffca79"/>':boeing?'<path d="M-13 4l-5 -5 3 1 4 3Z" fill="#6abce9"/>':embraer?'<path d="M-13 4l-3 -6 3 2 2 3ZM-21 -9h7" stroke="#bbe4f5"/>':""}
+    ${twin?'<path d="M-23 -9h9l-6 -2h-5Z" fill="#9ac6db"/>':""}
+    ${!light && !twin && !business?`<path d="M${nose-8} -3v5h1v-5ZM-11 -3v5" stroke="#24607b" stroke-width=".5"/>
+      <path d="M-2 1h${wide?9:7}l-1 3h-6Z" fill="${boeing?"#7394b1":embraer?"#c1d7ed":"#91cede"}"/>`:""}
+    ${engineVoice({type})[3]?'<g class="reverse-jet" opacity="0"><path d="M0 1l7 -3 5 1M0 4l7 2h7" stroke="#fff5d6" stroke-dasharray="2 1" fill="none"/><path d="M1 1v3" stroke="#26374a" stroke-width="2"/></g>':""}
     ${fan}
     <path class="landing-beam" d="M${nose-2} 2l25 3v5Z" stroke="none" fill="#ffedab" opacity=".45"/>
     <circle class="nav-light" cx="-8" cy="2" r="1.7" fill="#ff4747" stroke="#fff"/>
@@ -172,6 +167,7 @@ export function rollStrip(plans,card) {
   return plans.filter(m=>m.end).map(m=>{
     const scene=runwayScene(m), sky=conditions(m,card);
     const night=sky.includes("night-lights");
+    const perspective=card?.replay?.queue?card.replay.perspective:card?.director?.tv;
     const track=card?.replay?.queue && card.replay.sideTrack;
     return `<div class="roll-strip" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
     <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name)} · RWY ${esc(m.end)} · ${esc(m.kind)}</small>
@@ -181,14 +177,23 @@ export function rollStrip(plans,card) {
       <path d="M-175 45H495V64H-175Z" fill="#264748" opacity=".72"/>
       <path d="M-170 44H0M320 44H490" stroke="#ffedb6" stroke-width="2" stroke-dasharray="2 9"/>
       <path d="M-32 47H0M-32 54H0" stroke="#fff" stroke-width="1.5" stroke-dasharray="1 5"/>
-      <path d="M6 52H314" stroke="#435569" stroke-width="13"/>
+      <path class="approach-lights" d="M-120 49H6" stroke="#fffbd1" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="1 21"/>
+      ${perspective?`<g class="perspective-runway">
+        <path d="M-170 43l43 -8 18 6 39 -11 58 10 27 -5 55 5 48 -7 40 7 74 -10 52 9 41 -4 60 8Z" fill="#41657d" opacity=".55"/>
+        <path d="M6 48L316 40V63L6 55Z" fill="#3c4b61" stroke="#aec4df" stroke-width=".75"/>
+        <path d="M8 51.5h6m5 0h8m6 0h10m7 0h13m9 0h17m10 0h19m12 0h22m14 0h28m18 0h33m20 0h38" stroke="white" stroke-width="1.1"/>
+        <path d="M8 48v7M12 48v7" stroke="#78f5cd" stroke-width="1.7"/>
+        <path d="M28 49l15 -.3m-15 5.3 15 .3M247 46l38 -1m-38 12 38 1" stroke="#fff" stroke-width="2"/>
+        <path d="M9 47L314 39M9 56L314 64" stroke="#f6eec4" stroke-width="1.6" stroke-dasharray="1 8"/>
+      </g>`:`<path d="M6 52H314" stroke="#435569" stroke-width="13"/>
       <path d="M7 46H313M7 58H313" stroke="#bedaf2" stroke-width="1.5" stroke-dasharray="2 8"/>
       <path d="M18 52H302" stroke="#f0f5fa" stroke-dasharray="12 8"/>
       <path d="M10 48v8m4-8v8m292-8v8m4-8v8" stroke="#fff" stroke-width="2"/>
       <path d="M5 46v12" stroke="#62ebbb" stroke-width="2"/><path d="M315 46v12" stroke="#ff8c79" stroke-width="2"/>
       <path d="M40 48h16m-16 8h16m206-8h16m-16 8h16" stroke="#fff" stroke-width="2.5"/>
       <path d="M78 48h8m-8 8h8m148-8h8m-8 8h8" stroke="#fff" stroke-width="1.4"/>
-      ${night?'<path class="edge-lights" d="M7 44H313M7 60H313" stroke="#fff7be" stroke-width="2.6" stroke-linecap="round" stroke-dasharray=".1 10"/>':""}
+      `}
+      ${night?'<g class="runway-glow" fill="#fff4bd"><ellipse rx="27" ry="3" opacity=".4"/><ellipse rx="14" ry="2.5"/></g><path class="edge-lights" d="M7 44H313M7 60H313" stroke="#fff7be" stroke-width="2.6" stroke-linecap="round" stroke-dasharray=".1 10"/>':""}
       ${scene.wet}
       <ellipse class="roll-shadow" rx="19" ry="2.1" fill="#041022" opacity=".65"/>
       ${!m.takeoff && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<g class="tyre-smoke" fill="#dce8f4" opacity="0"><ellipse rx="8" ry="2"/><ellipse cx="-5" cy="-2" rx="4" ry="3"/></g>':""}
@@ -501,11 +506,11 @@ export function finalLeg(card) {
   const p=s.points.at(-1),prior=s.points.at(-2);
   if (!p || identityCheck(p).warning || p.gap || p.ground || !p.approach || !(p.final || p.likely) || p.uncertain || p.maneuver ||
       !Number.isFinite(p.alt) || !(p.vertical< -100) || !(p.speed>=35 && p.speed<=250) ||
-      !Number.isFinite(p.track) || p.track<0 || p.track>360 || Math.hypot(p.x,p.y)>16 ||
+      !Number.isFinite(p.track) || p.track<0 || p.track>360 ||
       prior && (prior.maneuver || prior.uncertain || prior.alt!=null && prior.alt<=p.alt)) return;
   const evidence=matchRunway(card,p,prior,p.station);
   const axis=strip(card,evidence.end);
-  if (!axis || axis.offset(p)>.85 || axis.along(p)>.15 || Math.abs((p.track-axis.angle+540)%360-180)>16) return;
+  if (!axis || -axis.along(p)*axis.len>16 || axis.offset(p)>.85 || axis.along(p)>.15 || Math.abs((p.track-axis.angle+540)%360-180)>16) return;
   const extended=Math.hypot(p.x,p.y)>8 || !p.final;
   if (extended && extendedEvidence(card,p,prior,evidence.end)) return;
   const leg=runwayLeg(card,{...p,runway_hint:evidence.end,outcome:"Possible landing"},null);
@@ -544,13 +549,9 @@ export function animateContinuation(card,scale) {
     world.lastElementChild.animate([{opacity:.94},{opacity:.94,offset:.97},{opacity:0}],
       {duration:leg.eta-leg.p.time,delay:leg.p.time-Date.now(),fill:"both"});
   }
-  if (!card.lost || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  // Continue at the projected point, rather than jumping back to the fix.
-  // Never run the flare or ground roll until contact actually drops.
-  const start=card.landingStart??Date.now();
-  const progress=Math.min(1,Math.max(0,(start-leg.p.time)/Math.max(1,leg.eta-leg.p.time)));
-  const duration=rollout(leg.p).seconds*1000;
-  const opts={duration,delay:Math.min(0,start-Date.now())-progress*.39*duration,fill:"both"};
+  const run=card.landing;
+  if (!run?.active || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const opts={duration:run.duration,delay:run.start-Date.now(),fill:"both"};
   animateStrips(root,opts);
   world.insertAdjacentHTML("beforeend",`<g class="landing-preview" pointer-events="none" clip-path="url(#scope)">
     <g><path d="${aircraftIcon(identityCheck(leg.p).type)[2]}" transform="rotate(${leg.angle})" fill="#ffca79" stroke="#071626"/>

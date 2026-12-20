@@ -75,16 +75,21 @@ export function pickHighlights(card,list) {
 // Count distinct aircraft, not observations. Only compare the loaded SAST
 // interval, which may be a partial day. Never add illustrated positions.
 export function spottingReport(frames) {
-  const seen=new Map(), hours=new Map();
+  const seen=new Map(), hours=new Map(), reported=new Set(), all=new Set();
   for (const frame of frames) for (const p of frame.planes) {
-    if (!p.id || p.uncertain || identityCheck(p).warning) continue;
+    if (!p.id) continue;
+    all.add(p.id);
+    if (p.uncertain) continue;
+    reported.add(p.id);
+    if (identityCheck(p).warning) continue;
     const hour=new Date(p.time+7200000).getUTCHours();
     if (!hours.has(hour)) hours.set(hour,new Set());
     hours.get(hour).add(p.id);
     const item=seen.get(p.id);
-    seen.set(p.id,{type:p.type||item?.type,airline:p.airline||item?.airline});
+    seen.set(p.id,{name:p.registration||p.name||p.id,type:p.type||item?.type,airline:p.airline||item?.airline});
   }
-  if (!seen.size) return "";
+  const explanation=`<small class="spotting-count">${reported.size} distinct aircraft in this recording · ${reported.size-seen.size} excluded by identity checks · ${all.size-reported.size} with uncertain positions only. Activity includes identity warnings and covers the selected SAST day.</small>`;
+  if (!seen.size) return all.size?explanation:"";
   const ranked=field=>{
     const counts=new Map();
     for (const row of seen.values()) if (row[field])
@@ -94,7 +99,12 @@ export function spottingReport(frames) {
   const types=ranked("type"), airlines=ranked("airline");
   const [hour,traffic]=[...hours].sort((a,b)=>b[1].size-a[1].size)[0];
   const top=rows=>rows.slice(0,3).map(([k,n])=>esc(k)+" ("+n+")").join(" · ");
+  const freq=new Map(types);
+  const spotlight=[...seen.values()].filter(v=>v.type).sort((a,b)=>freq.get(a.type)-freq.get(b.type) ||
+    Number(/Wide-body|Freighter/.test(aircraftIcon(b.type)[0]))-Number(/Wide-body|Freighter/.test(aircraftIcon(a.type)[0])))[0];
   return `<small>${seen.size} aircraft · Busiest hour ${String(hour).padStart(2,"0")}:00 SAST (${traffic.size})</small>
+    ${explanation}
+    ${spotlight?`<small class="mint">Spotlight · ${esc(spotlight.name)} · ${esc(spotlight.type)} · Among the least common types (${freq.get(spotlight.type)})</small>`:""}
     ${airlines.length?`<small>Airlines · ${top(airlines)}</small>`:""}
     ${types.length?`<small>Types · ${top(types)}</small><small>Least common · ${top(types.filter(t=>t[1]===types.at(-1)[1]))}</small>`:""}`;
 }
@@ -199,6 +209,7 @@ export function directorAction(card,action,button) {
   const r=card.replay;
   if (!card.session?.airport || !r) return;
   if (action==="replay-sound" && r.queue) toggleSound(card);
+  else if (action==="perspective" && r.queue) r.perspective=!r.perspective;
   else if (action==="side-track" && r.queue) r.sideTrack=!r.sideTrack;
   else if (action==="slow-focus" && r.queue) {
     const at=clipPosition(r);
@@ -269,6 +280,7 @@ export function movementRail(card) {
       ${event?`<button data-action="slow-focus" aria-pressed="${!!r.slow}" title="Slow rotation or touchdown to one third speed">Slow motion</button>
         <button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
         <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>
+        <button data-action="perspective" aria-pressed="${!!r.perspective}">Perspective</button>
         <button data-action="side-track" aria-pressed="${!!r.sideTrack}">Track side view</button>
         <button data-action="replay-sound" aria-pressed="${!!card.replaySound}">Sound · ${card.replaySound?"On":"Off"}</button>`:""}
       ${event?'<button data-action="all-scans">All scans</button>':""}

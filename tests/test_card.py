@@ -176,6 +176,9 @@ def open_dashboard(browser, width, *, requests=None):
             "airport-traffic-za.js",
             "airport-motion.js",
             "cinema.js",
+            "landing.js",
+            "broadcast.js",
+            "operations.js",
             "director.js",
             "live-director.js",
             "approach.js",
@@ -1194,6 +1197,47 @@ def test_outlook_periods(browser, width):
     page.close()
 
 
+def test_startup_grace_and_daily_shortcut(browser):
+    page, errors = open_dashboard(browser, 1200)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      card.setConfig({entity:"sensor.cpt_airborne"});
+      card.hass={...h,states:{}};
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    assert "Connecting to airport" in page.evaluate("card.shell.innerText")
+    page.clock.fast_forward(46000)
+    assert "Airport unavailable" in page.evaluate("card.shell.innerText")
+    page.evaluate(
+        """h=>{
+      const time=Date.now()-20000;
+      h.callWS=async m=>{
+        if (m.until_minute===1440 && m.from_minute===0) return {frames:[{time,planes:[
+          {id:"a",key:"a",name:"TEST01",type:"B789",x:-1.8,y:7,event:"departure",
+          airline:"Example Air",time,runway_hint:"01",track:345,alt:3000,speed:190}]}]};
+        return {};
+      };
+      card.hass=h;
+    }""",
+        snapshot(),
+    )
+    loc("[data-action=daily]").click()
+    page.wait_for_function("card.replay?.queue?.length===1 && card.replay.playing")
+    assert page.evaluate(
+        """async path=>{
+      const {engineVoice}=await import(path+"/cinema.js");
+      const voices=["B789","B738","A320","E190","AT76"].map(type=>engineVoice({type})[0]);
+      return new Set(voices).size===5;
+    }""",
+        CARD_PATH,
+    )
+    assert not errors
+    page.close()
+
+
 def test_dedicated_dashboard_upgrade_guard(browser):
     page, errors = open_dashboard(browser, 960)
     state = snapshot()
@@ -1208,6 +1252,8 @@ def test_dedicated_dashboard_upgrade_guard(browser):
     page.locator(".quota").click()
     assert page.evaluate("!card.upgradeDue")
     page.evaluate("card.shadowRoot.activeElement?.blur()")
+    page.clock.fast_forward(32000)
+    assert page.evaluate("!!card.upgradeDue")
     page.route(
         "http://test.local/airport-traffic/0",
         lambda route: route.fulfill(content_type="text/html", body="<html>Updated</html>"),
@@ -2632,6 +2678,7 @@ def test_airport_activity_replay(browser, width):
             aircraft:i<5?null:i===5?29:34,arrivals:12,departures:9,partial:true,coverage:i<5?null:42.7,
             hourly:Array.from({length:24},(_,h)=>i<5 || h>14?null:h===13?15:0)
           })),activity:{aircraft:34,arrivals:12,departures:9,
+          runway_hours:{"01":Array.from({length:24},(_,h)=>h===13?4:0)},possible:2,estimates:{"Probable landing":1},
           means:{alt:5600,speed:220},groups:{totals:{Aircraft:["one"]},airlines:{Airlink:["one"]}},
           movements:Array.from({length:24},(_,h)=>h===13?[3,2]:[0,0]),visits:[["ZS-SZF",3]],
           hourly:[1,0,0,0,0,1,3,5,6,8,7,9,12,15,12,0,0,0,0,0,0,0,0,0],
@@ -2655,6 +2702,9 @@ def test_airport_activity_replay(browser, width):
     page.locator('[data-action="activity"]').click()
     page.locator(".hour-bars").wait_for()
     assert "13:00 · 15 aircraft" in page.locator(".activity-data").inner_text()
+    assert "1 probable · 2 possible" in page.locator(".day-board").inner_text()
+    page.locator(".rwy-grid [data-hour-index='13']").click()
+    assert page.locator(".activity input").first.input_value() == "13:00"
     assert page.locator(".activity select option").count() == 2
     assert page.locator(".week button").count() == 7
     assert "34* / 29*" in page.locator(".coverage").inner_text()
@@ -2696,10 +2746,10 @@ def test_airport_activity_replay(browser, width):
     page.locator("dialog .dismiss").click()
     page.locator('[data-action="activity"]').click()
     assert page.locator("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1")
-    page.locator('[data-hour-index="10"]').click()
+    page.locator('.hour-bars [data-hour-index="10"]').click()
     page.locator(".play-airport").click()
     page.get_by_text("No recorded positions in this interval.").wait_for()
-    page.locator('[data-hour-index="13"]').click()
+    page.locator('.hour-bars [data-hour-index="13"]').click()
     assert "3 in · 2 out" in page.locator(".hour-info").inner_text()
     page.locator(".play-airport").click()
     page.locator(".airport-replay").wait_for()
@@ -4024,7 +4074,39 @@ def test_extended_final_director(browser, width):
     }""",
         CARD_PATH,
     )
-    page.clock.fast_forward(210000)
+    loc(".compact-follow [data-action=cockpit]").click()
+    assert page.evaluate("card.hasAttribute('flight-deck')")
+    assert "Approach trend" in loc(".compact-follow").inner_text()
+    assert page.evaluate(
+        """async path=>{
+        const {finalLeg}=await import(path+"/airport-motion.js");
+        const {strip}=await import(path+"/runway-evidence.js");
+        const s=card.session, p=s.points.at(-1), axis=strip(card,"01");
+        const at=km=>({...p,...axis.at(-km/axis.len),alt:2720});
+        return Math.hypot(at(14.7).x,at(14.7).y)>16 &&
+          !!finalLeg({...card,session:{...s,points:[s.points[0],at(14.7)]}}) &&
+          !finalLeg({...card,session:{...s,points:[s.points[0],at(16.1)]}});
+    }""",
+        CARD_PATH,
+    )
+    remaining = page.evaluate("card.landing.leg.eta-Date.now()")
+    page.clock.fast_forward(int(remaining) + 1100)
+    assert page.evaluate("!card.lost && card.landing.active && card.session.points.length===2")
+    assert loc(".landing-preview").count() == 1
+    page.clock.fast_forward(2000)
+    assert "Rollout" in loc(".compact-follow [data-landing-status]").inner_text()
+    if width == 360:
+        # A corrected radar report can retain the original observation time.
+        page.evaluate("""()=>{
+          card.planes=card.planes.map(p=>({...p,vertical_fpm:650}));
+          card.render();
+        }""")
+        assert page.evaluate("!card.landing && card.session.points.length===2")
+        assert not loc(".landing-preview,.final-projection").count()
+        assert not errors
+        page.close()
+        return
+    page.clock.fast_forward(100000)
     page.evaluate("scan(0,0,false)")
     assert loc(".landing-preview").count() == 1
     assert "Unconfirmed" in loc(".compact-follow").inner_text()
@@ -4142,6 +4224,10 @@ def test_cinema_band_and_slow_motion(browser, width, height):
     loc("[data-action=side-size]").click()
     loc("[data-action=slow-focus]").click()
     loc("[data-action=side-track]").click()
+    loc("[data-action=perspective]").click()
+    assert loc(".perspective-runway").count() == 1
+    for part in (".reverse-jet", ".approach-lights", ".runway-glow"):
+        assert loc(".large-side " + part).evaluate("e=>e.getAnimations()[0].playState==='paused'")
     assert page.evaluate("card.replay.slow && card.replay.progress===.51")
     assert loc(".large-side .roll-plane").get_attribute("data-design") == "Boeing"
     assert loc(".large-side .side-track").evaluate("el=>el.getAnimations()[0].playState==='paused'")
@@ -4324,6 +4410,20 @@ def test_tv_inspection_and_optional_scans(browser):
     page.get_by_label("Airport TV", exact=True).click()
     loc("airport-traffic-za[airport-tv]").wait_for()
     assert not loc(".compact-follow").is_visible()
+    page.evaluate("""()=>{
+      const time=ms=>new Date(Date.now()+ms).toISOString();
+      card.timing={arrivals:[{flight:"AB123",time:time(20000)},{flight:"VOID",time:time(5000),cancelled:true}],
+        departures:[{flight:"CD321",time:time(35000)},{flight:"EF987",time:time(50000)}]};
+      card.movements={arrivals:[{flight:"AB001",time:time(-12000)}]};
+      card.weather={observed:time(-12000),wind:255,speed_kt:17,temperature_c:18};
+      card.render();
+    }""")
+    assert "255° 17 kt" in loc("[data-tv-wind]").inner_text()
+    assert "AB001" in loc("[data-tv-recent]").inner_text()
+    upcoming = loc("[data-tv-next]").inner_text()
+    assert "VOID" not in upcoming and "AB123" in upcoming and len(upcoming.splitlines()) == 3
+    page.clock.fast_forward(2000)
+    assert upcoming != loc("[data-tv-next]").inner_text()
     loc(".map .target[data-id='ZS-SZF']").dispatch_event("click")
     assert "Inspecting" in loc(".director-status").inner_text()
     page.clock.fast_forward(31000)
@@ -4368,6 +4468,8 @@ def test_daily_collection_sound_and_warnings(browser):
     loc(".daily-spotting summary").click()
     assert "Example Air (1)" in loc(".daily-spotting").inner_text()
     assert "C172" not in loc(".daily-spotting").inner_text()
+    assert "1 excluded by identity checks" in loc(".daily-spotting").inner_text()
+    assert "Spotlight · TEST01" in loc(".daily-spotting").inner_text()
     loc(".daily-spotting button").first.click()
     sound = loc("[data-action=replay-sound]")
     assert sound.get_attribute("aria-pressed") == "false"

@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.36.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.37.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,6 +81,38 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.37.0
+
+### Watch an estimated landing
+
+Choose **Follow → Illustrate final**. Automatic airport director enables this for its selections. The 16 km limit is measured along the runway centreline from the threshold. A matched runway, two consistent inbound reports and plausible speed, height, alignment and descent are required to start a rollout between scans. An amber symbol and a labelled readout show the estimated flare, touchdown and slowing aircraft. The height estimate is relative to the airport elevation. The rollout is time-compressed.
+
+The solid marker stays at the reported position. A newer report takes precedence, including a go-around. Weaker evidence may leave the aircraft waiting for another report or allow only a short illustration after contact loss. A completed illustration never confirms a landing or changes the archive, sensors or alerts. All motion is for hobby viewing.
+
+### Use Airport TV
+
+Start **Automatic airport director → TV**. Look for the current flight and camera, weather observation time, wind, upcoming movements and a rotating list of recent movements. Times use SAST. Flight details depend on available matches. **Est.** indicates a calculated arrival. **Board** uses the supplied board time. The next three timed flights may differ from the director’s preferred viewing order.
+
+With no eligible live movement, TV can show recorded highlights from today’s local archive. Live traffic takes priority. Use **Director settings → Show recorded highlights during quiet periods** to set a preference. TV enables highlights by default until you save a preference. Tap an aircraft for a 30-second inspection or choose **Resume**. The radar polling interval stays unchanged.
+
+### Try the cockpit and runway camera
+
+In **Follow**, choose **Fullscreen cockpit** to enlarge the flight scales, path and wind instruments. **Compact Follow** restores the smaller layout. Radar and early scan timers remain accessible with instruments closed. Where readings permit, estimates use reported vertical speed and a bounded ground speed trend for up to 60 seconds, or 30 seconds after a sharp turn. Approach trend compares two reports with the runway axis and a geometric 3° reference. It cannot measure aircraft attitude or operational stability.
+
+During a runway clip, use **Perspective** to change the side view and **Track side view** to follow the aircraft. Approach lights, night illumination and jet reverse thrust follow the playback position. **Sound** starts off. The generated sound varies by aircraft family and is an approximation. Pause or leave replay to silence it.
+
+### Explore the day
+
+Choose **Today’s highlights** to play up to ten supported runway movements from the local SAST day. Available history depends on retention and radar coverage. With recordings but no suitable highlights you can still browse the scans.
+
+**Activity** separates confirmed, probable and possible landings. Aircraft rankings use visits and airline rankings use distinct aircraft. Select a runway heatmap cell to set the hour for replay. Each aircraft counts once per runway and hour with an approach or movement hint. A dark cell can mean no coverage or no qualifying aircraft.
+
+**Runway clips → Daily spotting** covers the recording you opened, which can be a shorter interval than Activity. It skips aircraft whose only usable reports have identity warnings. Both views exclude uncertain positions. The spotlight favours a least common aircraft type in the recording, with larger aircraft preferred on ties.
+
+### After restarting Home Assistant
+
+Allow up to 45 seconds for the Airborne sensor to load. A dedicated airport dashboard showing an older card can reload once per installed version in each tab. Interaction postpones that reload. Follow, fullscreen, replay and open dialogs block it. Use **Reload dashboard** for a manual update.
+
 ## New controls in 0.36.0
 
 ### Set up Airport TV
@@ -91,7 +123,7 @@ Open the gear beside Director to opt into **Early scans on reliable descents**. 
 
 ### Read the approach display
 
-Choose **Follow → Illustrate lost final** or let Director select a flight. The solid aircraft stays at its last report. A hollow symbol estimates progress along a supported final to the runway threshold. The countdown uses the reported ground speed. At zero, wait for another report. If contact drops, an eligible approach can continue as a short, unconfirmed landing illustration. Aircraft family and speed influence the roll and braking. A new report replaces the estimate. The calculated positions stay out of history, sensors and alerts.
+Choose **Follow → Illustrate final** or let Director select a flight. The solid aircraft stays at its last report. A hollow symbol estimates progress along a supported final to the runway threshold. The countdown uses the reported ground speed. On a well-supported approach the illustration continues through touchdown and rollout. Otherwise wait for another report. If contact drops, an eligible approach can continue as a short, unconfirmed landing illustration. Aircraft family and speed influence the roll and braking. A new report replaces the estimate. The calculated positions stay out of history, sensors and alerts.
 
 **Show instruments** adds ground speed in knots, true track in degrees and reported altitude in feet. On aligned approaches a runway marker shows direction. The approach profile uses a dashed 3° line ending 50 ft above airport elevation. Height within 50 ft of field elevation is described as approximately ground level. Terrain directly beneath the aircraft can differ. These estimates are for hobby viewing only.
 
@@ -117,7 +149,7 @@ Choose **Automatic airport director** on the radar, then open the gear beside **
 
 ### Understand an estimated approach
 
-Use **Follow → Illustrate lost final** with Auto zoom and the runway layer. The director enables this for its selections. Beyond 8 km, an illustration requires two consistent inbound reports, a runway hint, a plausible height above the field, close alignment and a steady descent. It can start up to 16 km from the airport. A hollow marker shows estimated progress towards the runway threshold. The aircraft symbol stays at the reported fix. A missed report on a supported final may trigger a short illustrated landing. New reports replace the estimate. A gap, go-around or conflicting data can suppress it.
+Use **Follow → Illustrate final** with Auto zoom and the runway layer. The director enables this for its selections. Beyond 8 km, an illustration requires two consistent inbound reports, a runway hint, a plausible height above the field, close alignment and a steady descent. It can start up to 16 km from the runway threshold. A hollow marker shows estimated progress towards the runway threshold. The aircraft symbol stays at the reported fix. A missed report on a supported final may trigger a short illustrated landing. New reports replace the estimate. A gap, go-around or conflicting data can suppress it.
 
 **Show instruments** adds a flight-path display calculated from vertical rate and ground speed. Actual pitch and bank are unavailable. The arrows show vertical speed and airport wind relative to the reported track when available. On an aligned approach the bars show lateral offset and height relative to a geometric 3° line passing 50 ft above the threshold, using airport elevation. This is a hobby display. Never use it for navigation.
 
@@ -139,7 +171,7 @@ After a HACS update restart Home Assistant and reload the dashboard. On future u
 
 Choose **Automatic airport director** beside Layers on the live radar. This is an opt-in mode for the current session. It uses existing radar reports and local history. Favourites and heavy aircraft have priority within the rotation. Approaches and departures rotate every 22 seconds by default. A final approach takes precedence and stays on screen until the report changes or expires. When nothing qualifies, the director shows the airport overview. Use **■ Director** or the same toolbar button to stop.
 
-The director enables **Illustrate lost final** for its automatic selections. If radar contact ends on a supported descending final, the illustration runs for about ten seconds before selection resumes. Gaps, conflicting readings and go-arounds can prevent the illustration. The last observed report remains the source of the instruments. Motion, lights, gear and touchdown are artistic estimates for hobby viewing.
+The director enables **Illustrate final** for its automatic selections. If radar contact ends on a supported descending final, the illustration runs for about ten seconds before selection resumes. Gaps, conflicting readings and go-arounds can prevent the illustration. The last observed report remains the source of the instruments. Motion, lights, gear and touchdown are artistic estimates for hobby viewing.
 
 ### Arrange Follow and replay
 
@@ -173,7 +205,7 @@ The phase and percentage describe the animation. The time, altitude and speed re
 
 ### Follow an arrival
 
-Keep **Auto zoom** and the runway layer enabled. On a supported, descending final, Follow frames the last observed aircraft position and the runway together. Manual zoom takes control back. If contact is lost, **Illustrate lost final** can show a possible landing. It is optional and mutually exclusive with automatic track replay. A gap, conflicting reading, manoeuvre or poor alignment can prevent the illustration. A fresh report restores tracking. The flight summary offers **Replay track** when at least two reports are available.
+Keep **Auto zoom** and the runway layer enabled. On a supported, descending final, Follow frames the last observed aircraft position and the runway together. Manual zoom takes control back. If contact is lost, **Illustrate final** can show a possible landing. It is optional and mutually exclusive with automatic track replay. A gap, conflicting reading, manoeuvre or poor alignment can prevent the illustration. A fresh report restores tracking. The flight summary offers **Replay track** when at least two reports are available.
 
 ### Read identity warnings
 
@@ -198,7 +230,7 @@ The side view illustrates a typical roll, rotation, flare and gear movement. The
 
 ### Continue a lost final in Follow
 
-Enable **Illustrate lost final** while following a flight. It starts off and shares the contact-loss action with **Auto replay**. Choosing one turns the other off. If contact is lost during a reliable, descending final close to a matched runway, an amber illustration shows a possible landing. The last observed position stays on the map. A countdown appears while the estimated touchdown time is ahead. A passed estimate does not confirm arrival.
+Enable **Illustrate final** while following a flight. It starts off and shares the contact-loss action with **Auto replay**. Choosing one turns the other off. If contact is lost during a reliable, descending final close to a matched runway, an amber illustration shows a possible landing. The last observed position stays on the map. A countdown appears while the estimated touchdown time is ahead. A passed estimate does not confirm arrival.
 
 Follow keeps listening for the same aircraft during its normal contact window. A new valid report replaces the illustration. Use the flight summary and replay controls to review the recorded track. This feature makes no additional radar requests. It is for hobby viewing only.
 

@@ -87,6 +87,7 @@ def activity(samples):
     visits = Counter()
     hints = defaultdict(set)
     runway_counts = defaultdict(Counter)
+    runway_hours = defaultdict(lambda: [set() for _ in range(24)])
     approaches = {}
     runway_signals = []
     operations = []
@@ -117,6 +118,8 @@ def activity(samples):
         groups["hours"][str(hour)].append(key)
         end = p.get("runway_hint")
         event = p.get("event")
+        if end and (p.get("approach") or event in ("arrival", "departure")):
+            runway_hours[end][hour].add(ident)
         if end and event in ("arrival", "departure"):
             runway_counts[end][event] += 1
             operations.append((p["time"], end, event, key, track["name"]))
@@ -191,6 +194,7 @@ def activity(samples):
         types[kind or "Unknown"] += 1
     return {
         "runways": dict(runway_counts),
+        "runway_hours": {end: list(map(len, bins)) for end, bins in runway_hours.items()},
         "operations": [
             {"time": t, "end": end, "event": event, "key": key, "name": name}
             for t, end, event, key, name in sorted(operations, reverse=True)[:30]

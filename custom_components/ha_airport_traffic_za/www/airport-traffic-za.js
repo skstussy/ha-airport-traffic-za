@@ -1,9 +1,11 @@
+import { tickBroadcast } from "./broadcast.js";
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
 import { identify, editType } from "./identification.js";
 import { muteReplay } from "./cinema.js";
 import { inspectAircraft, directLive, toggleDirector, directorSettings, directorBadge, animateDirector } from "./live-director.js";
 import { openClips, directorAction, seekClip } from "./director.js";
-import { animateContinuation } from "./airport-motion.js";
+import { prepareLanding } from "./landing.js";
+import { finalLeg, animateContinuation } from "./airport-motion.js";
 import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets, runwayActivity } from "./scope.js";
 import { fullscreen, navigation, positionPanel, resetView, scrollPositions } from "./navigation.js";
@@ -47,14 +49,21 @@ const cardVersion = new URL(".", import.meta.url).pathname.split("/").at(-2);
 // A previously open dashboard can keep its old custom element through an HA restart.
 // On the dedicated page only, allow one idle refresh per newer version and tab.
 function upgradeNotice(card,version) {
-  if (!version || version===cardVersion) return "";
+  if (!version || version===cardVersion) {
+    card.upgradeDue=null;
+    card.pendingUpgrade=false;
+    card.checkedUpgrade=null;
+    return "";
+  }
   const key="airport-upgrade:"+version;
   if ((card.checkedUpgrade!==version || card.retryUpgrade) && card.isConnected && /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname)
       && /^\d+\.\d+\.\d+$/.test(version) && version.localeCompare(cardVersion,"en",{numeric:true})>0) {
     card.checkedUpgrade=version;
     card.retryUpgrade=false;
+    card.pendingUpgrade=false;
     try {
-      if (!sessionStorage.getItem(key) && !document.hidden && !card.session && !card.director && !card.layers &&
+      card.pendingUpgrade=!sessionStorage.getItem(key);
+      if (card.pendingUpgrade && !document.hidden && !card.session && !card.director && !card.layers &&
           !card.preview && !card.query && !card.shadowRoot.activeElement && !location.search) {
         card.upgradeDue=Date.now()+10000;
       }
@@ -322,8 +331,18 @@ class AirportTrafficZA extends HTMLElement {
           if (this.boost?.automatic) this.boost=null;
           this.director=null;
         }
+        if (action==="cockpit" && this.session && !this.session.airport) {
+          this.cockpit=!this.cockpit;
+          if (this.cockpit) {
+            this.instruments=true;
+            this.removeAttribute("panels-hidden");
+            if (!this.matches(":fullscreen,[wide-map]")) return fullscreen(this);
+          }
+          return this.render();
+        }
+        if (action==="instruments") this.cockpit=false;
         if (action==="runway-clips") return openClips(this);
-        if (["loop","camera","camera-mode","side-size","slow-focus","side-track","replay-sound","bookmark","movement","step-movement","all-scans"].includes(action))
+        if (["loop","camera","camera-mode","side-size","slow-focus","perspective","side-track","replay-sound","bookmark","movement","step-movement","all-scans"].includes(action))
           return directorAction(this,action,el);
         if (action==="boost" && this.follow && !this.replay) {
           if (this.director) this.director.holdScans=true;
@@ -446,7 +465,7 @@ class AirportTrafficZA extends HTMLElement {
           saveWeather(this);
         }
         if (action === "rain-loop") this.rainLoop = !this.rainLoop;
-        if (action === "find-airport" || action === "flight-history" || action==="activity" || action==="operations") {
+        if (action === "find-airport" || action === "flight-history" || action==="activity" || action==="daily" || action==="operations") {
           openLibrary(this,action);
           return;
         }
@@ -618,7 +637,15 @@ class AirportTrafficZA extends HTMLElement {
     } catch { /* Do not auto-reload without a loop guard. */ }
   }
   tick() {
-    this.recoverIfStale(Date.now());
+    if (this.startupUntil && Date.now()>=this.startupUntil) this.hass=this._hass;
+    if (!this.pendingUpgrade) this.recoverIfStale(Date.now());
+    if (this.pendingUpgrade && !this.upgradeDue && /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname) && Date.now()-(this.lastInteraction||0)>30000 &&
+        this.last[0]?.attributes?.integration_version===this.checkedUpgrade && !this.offscreen &&
+        !this.shadowRoot.activeElement && !this.showDisplay && !location.search) this.resumeUpgrade();
+    if (this.upgradeDue) {
+      const label=this.shadowRoot.querySelector("[data-upgrade]");
+      if (label) label.textContent=`Reloading in ${Math.max(0,Math.ceil((this.upgradeDue-Date.now())/1000))} seconds unless you interact.`;
+    }
     if (this.upgradeDue && Date.now()>=this.upgradeDue) {
       this.cancelUpgrade();
       if (!document.hidden && !this.session && !this.director && !this.query && !this.preview && !this.layers && !this.shadowRoot.activeElement &&
@@ -626,6 +653,7 @@ class AirportTrafficZA extends HTMLElement {
           this.last[0]?.attributes?.integration_version===this.checkedUpgrade &&
           /^\/airport-traffic(?:\/\d+)?\/?$/.test(location.pathname) && !location.search) {
         try {
+          this.pendingUpgrade=false;
           const key="airport-upgrade:"+this.checkedUpgrade;
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key,"1");
@@ -645,6 +673,7 @@ class AirportTrafficZA extends HTMLElement {
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
     tickReplay(this, now);
     tickFollow(this);
+    if (this.director?.tv) tickBroadcast(this);
     for (const label of this.shadowRoot.querySelectorAll("[data-wx-age]"))
       label.textContent=weatherAge(Number(label.dataset.wxAge));
     for (const label of this.shadowRoot.querySelectorAll("[data-age]"))
@@ -685,6 +714,9 @@ class AirportTrafficZA extends HTMLElement {
     if (this._hass) this.hass = this._hass;
   }
   resetAirport() {
+    this.startupUntil=null;
+    this.cockpit=false;
+    this.landing=null;
     this.endedFlight=this.finished=null;
     syncHeading(this,true);
     this.reveal=null;
@@ -750,6 +782,14 @@ class AirportTrafficZA extends HTMLElement {
       ? radar.attributes.airport_icao
       : this.data?.airport_icao;
     if (!icao) {
+      if (this.config.entity) {
+        this.startupUntil??=Date.now()+45000;
+        if (Date.now()<this.startupUntil && this.startupUntil) {
+          this.shell.innerHTML=empty("Connecting to airport","Waiting for Home Assistant to load the Airborne sensor…");
+          return;
+        }
+        this.startupUntil=0;
+      }
       this.shell.innerHTML = empty(
         this.config.entity ? "Airport unavailable" : "Choose an airport",
         this.config.entity
@@ -758,6 +798,7 @@ class AirportTrafficZA extends HTMLElement {
       );
       return;
     }
+    this.startupUntil=null;
     const count = Object.keys(hass.states).length;
     if (
       this.icao !== icao ||
@@ -966,7 +1007,7 @@ class AirportTrafficZA extends HTMLElement {
     const until = status.rate_limited_until;
     const limited = !this.online && Date.parse(until) > Date.now();
     const message = previewMessage(this.preview);
-    const radarMessage = message?.[0] || (limited ? "Radar rate limited" : "Radar unavailable");
+    const radarMessage = message?.[0] || (limited ? "Radar rate limited" : this._hass?.connected===false || this._hass?.config?.state==="STARTING"?"Reconnecting to airport":"Radar unavailable");
     const radarDetail = message?.[1] || (limited
       ? `Requests paused. Automatic retry from ${clock(until)} SAST.`
       : "Waiting for a new position report.");
@@ -995,6 +1036,7 @@ class AirportTrafficZA extends HTMLElement {
     const focus = root.activeElement;
     updateFollow(this);
     directLive(this);
+    prepareLanding(this,this.session?.continueLanding && finalLeg(this));
     const range = d.radius_km / this.zoom,
       scale = 224 / range;
     const air = (p) => !p.ground && !p.uncertain && p.altitude_ft != null;
@@ -1051,6 +1093,8 @@ class AirportTrafficZA extends HTMLElement {
     const wide = this.matches(":fullscreen") || this.hasAttribute("wide-map");
     const tv=wide && this.director?.tv;
     this.toggleAttribute("airport-tv",!!tv);
+    if (!wide || tv || !this.session || this.session.airport) this.cockpit=false;
+    this.toggleAttribute("flight-deck",!!this.cockpit);
     const fieldFrame=windFrame(this,modelFrame(this));
     const outlook=forecastPanel(this);
     const routes = current && !current.historical ? [

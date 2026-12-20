@@ -1,3 +1,4 @@
+import { dailyOperations } from "./operations.js";
 // Airport preferences stay in this browser. History queries use the local HA archive.
 import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
@@ -27,6 +28,7 @@ export function toolbar(card) {
     <button data-action="find-airport" title="Search and pin airports">☆ Airports</button>
     ${pins}
     <button data-action="activity">Activity</button>
+    <button data-action="daily" title="Play the best supported movements recorded today">Today’s highlights</button>
     <button data-action="operations">Runways</button>
     ${card.preview?"":'<button data-action="spotting">Spotting</button>'}
     <button data-action="favourites">★ Aircraft${card.stars?.length?" · "+card.stars.length:""}</button>
@@ -41,6 +43,7 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
+  if (action==="daily") return openActivity(card,false,true);
   if (action==="activity" || action==="operations") return openActivity(card,action==="operations");
   const search = action === "find-airport";
   const title = search ? "Search airports" : "Flight history · " + card.icao;
@@ -341,6 +344,7 @@ function activitySummary(a,trend,hours,week,report) {
     return v?`${num(v.value,unit)}<small>${esc(v.name)} · ${clock(v.time)}</small>`:"—";
   };
   return `<div class="activity-stats">${stat("Aircraft",a.aircraft)}${stat("Arrivals",a.arrivals)}${stat("Departures",a.departures)}</div>
+    ${dailyOperations(a)}
     ${a.possible!=null?`<small>${a.arrivals} ground-confirmed arrivals · ${a.possible?`<button data-group="totals" data-label="Possible landings">${a.possible} possible landing${a.possible===1?"":"s"} ›</button>`:"0 possible landings"} · Unconfirmed excluded from arrivals</small>`:""}
     ${Object.entries(a.estimates||{}).filter(([,n])=>n).map(([label,n])=>`<button class="rank" data-group="totals" data-label="${esc(label)}">${esc(label)} · Unconfirmed <b>${n} ›</b></button>`).join("")}
     ${Object.keys(a.runways||{}).length?`<div class="runway-activity"><b>Runway estimates · Selected day</b>
@@ -368,7 +372,7 @@ function activitySummary(a,trend,hours,week,report) {
     <small>Unique aircraft from retained reports. Arrivals require ground confirmation. Departures include inferred climbs. Coverage may be incomplete.</small>`;
 }
 
-function openActivity(card,operations=false) {
+function openActivity(card,operations=false,daily=false) {
   const heading=operations?"Runway operations":"Airport activity";
   const dialog=document.createElement("dialog");
   dialog.className="alerts library-dialog activity";
@@ -480,6 +484,7 @@ function openActivity(card,operations=false) {
     status.textContent=`Selected ${hour}:00–${hour}:59 SAST`;
   };
   play.onclick=async()=>{
+    const auto=daily;
     const start=from.valueAsNumber/60000, end=to.valueAsNumber/60000+1;
     if (!Number.isInteger(start) || !Number.isInteger(end) || !(end>start)) {status.textContent="Choose increasing times on one date.";return;}
     play.disabled=date.disabled=from.disabled=to.disabled=true;
@@ -488,12 +493,17 @@ function openActivity(card,operations=false) {
       const {frames}=await card._hass.callWS({...command,day:date.value,from_minute:start,until_minute:end});
       if (!dialog.open) return;
       if (!frames?.length) {status.textContent="No recorded positions in this interval.";return;}
-      selection={airport:true,name:card.icao,id:"airport-replay",points:frames,day:date.value};
+      selection={airport:true,daily:auto,name:card.icao,id:"airport-replay",points:frames,day:date.value};
       dialog.close();
     } catch {status.textContent="Could not load this interval.";}
     finally {play.disabled=date.disabled=from.disabled=to.disabled=false;}
   };
   dialog.addEventListener("reports",refresh);
   dialog.showModal();
+  if (daily) {
+    date.value=sastDate(Date.now());
+    play.click();
+    daily=false;
+  }
   date.onchange();
 }

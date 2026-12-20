@@ -1,3 +1,6 @@
+import { broadcast, tickBroadcast } from "./broadcast.js";
+import { landingStatus } from "./landing.js";
+const highlights=d=>d.idle || (d.tv && !d.idleConfigured);
 // Session-only wall display. Selection uses the current radar snapshot and
 // the same bounded, local track history as manual Follow.
 import { favourite } from "./favourites.js";
@@ -17,7 +20,7 @@ function preferences(card) {
   let saved;
   try {saved=JSON.parse(localStorage.getItem(settingsKey(card)));} catch {}
   return {priority:priorities.includes(saved?.priority)?saved.priority:priorities[0],
-    seconds:durations.includes(saved?.seconds)?saved.seconds:22,idle:saved?.idle===true,early:saved?.early===true};
+    seconds:durations.includes(saved?.seconds)?saved.seconds:22,idleConfigured:typeof saved?.idle==="boolean",idle:saved?.idle===true,early:saved?.early===true};
 }
 
 export function directorSettings(card) {
@@ -31,7 +34,7 @@ export function directorSettings(card) {
     <form class="clips-body">
       <label>Priority<select name="priority">${options(priorities,d.priority)}</select></label>
       <label>Seconds per flight<select name="seconds">${options(durations,d.seconds)}</select></label>
-      <label><input name="idle" type="checkbox" ${d.idle?"checked":""}> Show recorded highlights during quiet periods</label>
+      <label><input name="idle" type="checkbox" ${highlights(d)?"checked":""}> Show recorded highlights during quiet periods</label>
       ${card._hass.user?.is_admin && card.data.radar_interval_seconds===210 && card.data.free_airports===1 && card.data.radar_daily_limit===500?`<label><input name="early" type="checkbox" ${d.early?"checked":""}> Early scans on reliable descents · up to 3 per selection, spare free quota only</label>`:""}
       <small>Tap an aircraft to inspect it for 30 seconds. Final approaches stay in view until the next report. Live traffic takes precedence over highlights. Preferences stay in this browser.</small>
       <div class="clip-filters"><button class="watch">Apply</button></div>
@@ -41,7 +44,7 @@ export function directorSettings(card) {
     e.preventDefault();
     const data=new FormData(e.target);
     const prefs={priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
-    Object.assign(d,prefs,{until:0,reselect:true,holdScans:false});
+    Object.assign(d,prefs,{idleConfigured:true,until:0,reselect:true,holdScans:false});
     if (!d.early && card.boost?.automatic) card.boost=null;
     try {localStorage.setItem(settingsKey(card),JSON.stringify(prefs));} catch {}
     dialog.close();
@@ -71,7 +74,7 @@ async function loadReel(card,d) {
     d.reel=pickHighlights(card,clips).filter(c=>!identityCheck(c.p).warning);
     d.note=d.reel.length?"":"No supported clips today";
   } catch {d.note="Local replay unavailable";}
-  if (card.isConnected && card.director===d && !card.session && d.idle) {
+  if (card.isConnected && card.director===d && !card.session && highlights(d)) {
     d.until=0;
     card.render();
   }
@@ -116,7 +119,9 @@ export function directorBadge(card) {
     ${d.tv && card.session?`<small>${card.lost?"Signal lost":"Observed"} · ${clock(card.session.points.at(-1).time,true)} SAST</small>`:""}
     ${d.flight?`<small class="director-flight">${esc(d.flight)}</small>`:""}
     <small>${esc(d.line)}${d.eta?` · Est. arrival <span data-touchdown="${d.eta}">${clock(d.eta,true)}</span>`:""}</small>
-    ${d.tv && card.lost && continuation(card)?rollStrip([{...continuation(card),kind:"Estimated landing"}],card):""}
+    ${d.tv?landingStatus(card):""}
+    ${d.tv && card.landing?.active?rollStrip([{...card.landing.leg,kind:"Estimated landing"}],card):""}
+    ${d.tv?broadcast(card):""}
     ${d.early && card.boost?.automatic?'<small data-boost-state>Early scans · Checking quota</small>':""}
     ${c?`<div class="quiet-reel"><small>Recorded highlight · ${clock(c.p.time,true)} SAST</small>${rollStrip([c],card)}</div>`:""}
   </div>`;
@@ -126,9 +131,10 @@ export function animateDirector(card) {
   const d=card.director;
   const box=card.shadowRoot.querySelector(".director-box");
   if (box) box.closest(".plot").parentElement.style.setProperty("--director-bottom",box.offsetTop+box.offsetHeight+8+"px");
-  const shot=JSON.stringify([card.follow,d.reason,d.inspect]);
+  if (d.tv) tickBroadcast(card);
+  const shot=JSON.stringify([card.follow,d.reason,d.inspect,d.tv,card.landing?.active]);
   if (shot!==d.shot && !card.motion.matches) {
-    card.shadowRoot.querySelector(".map")?.animate([{opacity:.72},{opacity:1}],{duration:380,easing:"ease-out"});
+    card.shadowRoot.querySelector(".map")?.animate([{opacity:.72,scale:d.tv?(card.session?".95":"1.06"):"1"},{opacity:1,scale:"1"}],{duration:d.tv?850:380,easing:"ease-out"});
   }
   d.shot=shot;
   const el=card.shadowRoot.querySelector(".quiet-reel");
@@ -210,7 +216,7 @@ export function directLive(card) {
     card.zoom=1;
     card.selected=null;
     d.line=!card.online?"Waiting for radar":card.planes.length?"Waiting for a reliable approach or departure":"No aircraft in range";
-    if (d.idle && card.online) {
+    if (highlights(d) && card.online) {
       loadReel(card,d);
       if (d.reel?.length) {
         if (!d.quiet || now>=d.until) {
@@ -242,6 +248,11 @@ export function directLive(card) {
   const leg=next.p.approach && finalLeg(card);
   if (leg) {
     d.eta=leg.eta;
+    if (d.tv && card.session.auto && card.options.runways) {
+      const a=strip(card,leg.end),target=a.at(.55),p=leg.p;
+      card.view=[(target.x+p.x)/2,(target.y+p.y)/2];
+      card.zoom=Math.max(1,Math.min(8,card.data.radius_km/Math.max(4,.8*Math.hypot(p.x-target.x,p.y-target.y))));
+    }
     d.reason=(next.reason.includes("★")?"★ ":"")+(next.reason.includes("Heavy")?"Heavy · ":"")+(leg.extended?"Approach · RWY "+leg.end:"Final · RWY "+leg.end);
   }
   armDirectorScan(card,d,next.p);

@@ -437,6 +437,9 @@ def test_daily_runway_counts_and_change_evidence():
     )
     list(h.tracks.values())[0]["outcome"] = "Probable landing"
     a = h.read(day="2026-12-19", now=NOW + timedelta(minutes=10))["activity"]
+    assert len(a["runway_hours"]["01"]) == 24
+    assert a["runway_hours"]["01"][14] == 2
+    assert sum(a["runway_hours"]["19"]) == 3
     assert a["runways"]["01"] == {"approach": 2, "estimated": 1, "probable": 1}
     assert {row["event"] for row in a["operations"][:2]} == {"arrival", "departure"}
     assert all(row["key"] in a["groups"]["totals"]["RWY " + row["end"]] for row in a["operations"])
