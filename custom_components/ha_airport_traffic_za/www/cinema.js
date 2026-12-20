@@ -1,5 +1,20 @@
 import { aircraftIcon, identityCheck } from "./tracking.js";
 
+// Locally drawn colour bands, selected only by an identified operator.
+const colours=new Map([
+  ["flysafair",["#1973bf","#eb1770"]],["south african airways",["#07559e","#159a6b"]],
+  ["airlink",["#13345d","#c89152"]],["lift",["#252433","#ffcf2d"]],
+  ["emirates",["#c52342","#20905c"]],["qatar airways",["#76213f","#b6becc"]],
+  ["british airways",["#182e68","#d82646"]],["klm",["#10a7e1","#15395e"]],
+  ["ethiopian airlines",["#279343","#efb715"]],["turkish airlines",["#bc1034","#eee"]],
+  ["delta air lines",["#172f69","#dc153e"]],["lufthansa",["#152b52","#ffc500"]],
+  ["virgin atlantic",["#c31343","#753167"]],["kenya airways",["#be183c","#199151"]]
+]);
+
+export function livery(name) {
+  return colours.get(String(name||"").trim().toLowerCase()) || ["#16788d","#ffbc70"];
+}
+
 // Stylised engine voices. Pitch and filter pairs approximate families,
 // without downloading samples or claiming to identify the fitted engine.
 export function engineVoice(p) {
@@ -91,6 +106,14 @@ export function animateScenery(el,steps,opts) {
   el.querySelector(".side-track")?.animate(steps.map(([offset,x])=>({
     offset,transform:"translateX("+(160-x)*.87+"px)"
   })),opts);
+  if (el.querySelector(".side-track")) el.querySelector(".terminal")?.animate(steps.map(([offset,x])=>({
+    offset,transform:"translateX("+(160-x)*.25+"px)"
+  })),opts);
+  const exhaust=el.querySelector(".engine-wake");
+  if (exhaust) exhaust.animate(steps.map(([offset])=>({
+    offset,opacity:el.dataset.roll==="out"?.12+.6*Math.sin(offset*Math.PI):.15,
+    transform:"scaleX("+(.45+.53*Math.sin(offset*Math.PI))+")"
+  })),opts);
   el.querySelector(".strip-rain")?.animate([{transform:"translate(0,0)"},{transform:"translate(-32px,64px)"}],
     {...opts,duration:opts.duration/14,iterations:14});
   el.querySelector(".approach-lights")?.animate([{strokeDashoffset:"22"},{strokeDashoffset:"0"}],
@@ -112,6 +135,16 @@ export function animateScenery(el,steps,opts) {
   const gear=el.querySelector(".suspension");
   if (gear && el.dataset.roll==="in") gear.animate([[0,0],[.475,0],[.515,-1.2],[.55,-.35],[.6,-.6],[.72,0],[1,0]]
     .map(([offset,y])=>({offset,transform:"translateY("+y+"px)"})),opts);
+}
+
+// A distant terminal and near-field markers move at different speeds.
+export function scenery(night) {
+  const lamps=night?"#ffd691":"#b5d6e4";
+  return `<g class="terminal" fill="${night?"#152741":"#516e83"}" stroke="#b3d5e2" stroke-width=".35">
+    <path d="M-80 44v-9h21v-3h37v12M24 44v-7h16l8 -5h39l6 4h14v8M184 44V19h5v25M180 19l-3 -7h19l-3 7ZM186 12V5M219 44V33l25 -6 24 6v11M310 44V32h56v12H410V34H450V44"/>
+    <path d="M28 39H104M50 35H83M222 36H264M314 36H361M415 38H446M-76 39H-29" stroke="${lamps}" stroke-width="1.6" stroke-dasharray="3 2"/>
+    <path d="M180 14H193" stroke="${lamps}" stroke-width="2"/><circle cx="186" cy="5" r=".9" fill="#ff5b50"/>
+  </g>`;
 }
 
 export function runwayScene(m) {

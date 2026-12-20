@@ -3589,6 +3589,9 @@ def test_follow_distance_events_and_live_estimate(browser):
     page.locator("[data-action=estimate-position]").click()
     assert page.locator(".position-estimate circle").count() == 1
     assert "projected" in page.locator("[data-estimate-status]").inner_text()
+    assert page.locator(".predicted-aircraft").evaluate(
+        "e=>e.getAnimations()[0].effect.getKeyframes().length>10"
+    )
     page.clock.fast_forward(62000)
     assert not page.locator(".position-estimate circle").count()
     page.evaluate("""()=>{
@@ -4077,6 +4080,26 @@ def test_extended_final_director(browser, width):
     loc(".compact-follow [data-action=cockpit]").click()
     assert page.evaluate("card.hasAttribute('flight-deck')")
     assert "Approach trend" in loc(".compact-follow").inner_text()
+    assert "3° reference" in loc(".deck-path").inner_text()
+    height = loc("[data-meter=alt] b").inner_text()
+    page.clock.fast_forward(2200)
+    assert height and height != loc("[data-meter=alt] b").inner_text()
+    if width >= 900:
+        gauge = loc(".cockpit-panel .flight-scales")
+        gauge.scroll_into_view_if_needed()
+        box = gauge.bounding_box()
+        panel = loc(".cockpit-panel")
+        before = panel.evaluate("e=>e.scrollTop")
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.wheel(0, 410)
+        page.wait_for_function(
+            "y=>card.shadowRoot.querySelector('.cockpit-panel').scrollTop>y",
+            arg=before,
+            timeout=3000,
+        )
+        assert panel.evaluate(
+            "e=>e.querySelector('.deck-head').getBoundingClientRect().top>=e.getBoundingClientRect().top-1"
+        )
     assert page.evaluate(
         """async path=>{
         const {finalLeg}=await import(path+"/airport-motion.js");
@@ -4147,17 +4170,27 @@ def test_quiet_director_preferences_and_return(browser):
     page.get_by_label("Automatic airport director").click()
     assert "No aircraft" in loc(".director-box").inner_text()
     page.get_by_label("Director settings").click()
+    loc(".director-dialog select[name=overlay]").select_option("Hidden")
     loc(".director-dialog select[name=priority]").select_option("Departures")
     loc(".director-dialog select[name=seconds]").select_option("12")
     loc(".director-dialog input").check()
     loc(".director-dialog .watch").click()
     loc(".quiet-reel .roll-plane").wait_for()
+    page.get_by_label("Airport TV", exact=True).click()
+    loc(".tv-stage .roll-plane").wait_for(timeout=3000)
+    assert loc(".tv-stage").bounding_box()["width"] > 760
+    assert "Recorded highlight" in loc(".tv-caption").inner_text()
+    assert not loc("[data-tv-clock],[data-tv-wind]").count()
     assert page.evaluate("!card.replay && !card.session")
     page.evaluate("report(true)")
     assert not loc(".quiet-reel").count()
     assert page.evaluate("card.follow==='ZS-FGB' && card.director.seconds===12")
     assert "SAA327" in loc(".director-box").inner_text()
-    page.clock.fast_forward(13000)
+    assert loc(".tv-departure .roll-plane").count() == 1
+    page.clock.fast_forward(10000)
+    page.evaluate("card.tick()")
+    assert not loc(".tv-stage").count()
+    page.clock.fast_forward(3000)
     page.evaluate("card.tick()")
     assert page.evaluate("card.follow==='ZS-SZF'")
     assert not page.evaluate("queries.some(q=>q.endsWith('/follow_refresh'))")
@@ -4236,6 +4269,10 @@ def test_cinema_band_and_slow_motion(browser, width, height):
         ".roll-spoiler",
         ".tyre",
         ".tyre-smoke",
+        ".tyre-mist",
+        ".terminal",
+        ".livery",
+        ".taxi-lights",
         ".edge-lights",
         ".strip-haze",
         ".strip-mist",
@@ -4385,6 +4422,39 @@ def test_optional_lost_final_reconnect(browser, aligned):
     page.close()
 
 
+def test_inspect_returns_to_cinematic_queue(browser):
+    page, errors = open_dashboard(browser, 1250)
+    page.evaluate(
+        """async ([h,path])=>{
+        window.card=document.querySelector("airport-traffic-za");
+        const {showHistory}=await import(path+"/follow.js");
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+        const time=Date.parse("2026-12-15T22:30:00Z");
+        const p={id:"a",key:"a",name:"TEST01",type:"B789",x:1.4,y:-5,outcome:"Probable landing",
+          landing_evidence:"Two aligned descents",approach:true,time,runway_hint:"01",track:345,alt:900,speed:140};
+        card.setAttribute("wide-map","");
+        showHistory(card,{id:"airport",name:"FACT",airport:true,day:"2026-12-16",points:[{time,planes:[p]}]});
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc("[data-action=step-movement]").last.click()
+    loc("[data-clip-position]").fill("510")
+    for _ in range(3):
+        loc("[data-action=camera-mode]").click()
+    assert page.evaluate("card.replay.cameraMode==='Director'")
+    loc("[data-action=solo-replay]").click(timeout=3000)
+    assert "Probable landing" in loc(".flight-summary").first.inner_text()
+    assert "Two aligned descents" in loc(".landing-basis").first.inner_text()
+    loc("[data-action=back-replay]").first.click(timeout=3000)
+    assert page.evaluate(
+        "card.replay.queue.length===1 && card.replay.cursor===0 && !card.replay.playing && card.replay.progress===.51"
+    )
+    assert loc("[data-clip-position]").input_value() == "510"
+    assert not errors
+    page.close()
+
+
 def test_tv_inspection_and_optional_scans(browser):
     page, errors = open_dashboard(browser, 1250)
     page.evaluate(
@@ -4418,6 +4488,14 @@ def test_tv_inspection_and_optional_scans(browser):
       card.weather={observed:time(-12000),wind:255,speed_kt:17,temperature_c:18};
       card.render();
     }""")
+    assert "SAST" in loc("[data-tv-clock]").inner_text()
+    assert page.evaluate(
+        """async path=>{
+        const {countdown}=await import(path+"/broadcast.js");
+        return countdown(3948)==="1h 05m 48s" && countdown(3599)==="59:59";
+    }""",
+        CARD_PATH,
+    )
     assert "255° 17 kt" in loc("[data-tv-wind]").inner_text()
     assert "AB001" in loc("[data-tv-recent]").inner_text()
     upcoming = loc("[data-tv-next]").inner_text()

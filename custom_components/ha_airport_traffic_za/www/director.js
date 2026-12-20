@@ -6,7 +6,7 @@ import { clock, esc } from "./ui.js";
 import { aircraftIcon, identityCheck } from "./tracking.js";
 import { favourite } from "./favourites.js";
 
-const angles=["Track","Fixed","Overview"];
+const angles=["Track","Fixed","Overview","Director"];
 const keyFor=(card,name)=>JSON.stringify(["runway-"+name,card._hass.user?.id,card.icao]);
 function read(card,name) {
   try {return JSON.parse(localStorage.getItem(keyFor(card,name)));} catch {return null;}
@@ -176,12 +176,17 @@ export function updateProgress(card,position) {
   if (!slider) return;
   const t=position??clipPosition(r);
   const label=phaseAt(r.queue[r.cursor],t)+" · "+Math.round(t*100)+"%";
-  slider.value=Math.round(t*1000);
+  const value=Math.round(t*1000);
+  if (slider.valueAsNumber!==value) slider.value=value;
   if (label!==slider.getAttribute("aria-valuetext") || !r.playing) {
     slider.setAttribute("aria-valuetext",label);
     const mark=root.querySelector("[data-action=bookmark]");
-    if (mark) mark.textContent=bookmarkLabel(r,t);
-    root.querySelector(".clip-phase").textContent="Illustrated · "+label;
+    if (mark && !r.playing) {
+      const text=bookmarkLabel(r,t);
+      if (mark.textContent!==text) mark.textContent=text;
+    }
+    const phase=root.querySelector(".clip-phase");
+    if (phase && phase.textContent!=="Illustrated · "+label) phase.textContent="Illustrated · "+label;
   }
 }
 
@@ -276,7 +281,7 @@ export function movementRail(card) {
       <button data-action="step-movement" data-step="1" aria-label="Next movement">›</button>
       <button data-action="loop" aria-pressed="${!!r.loop}">Loop</button>
       <button data-action="camera" aria-pressed="${r.camera!==false}" title="Automatically frame illustrated runway movements">Camera</button>
-      <button data-action="camera-mode" aria-label="Camera angle · ${r.cameraMode||"Track"}" title="Switch between aircraft tracking, fixed runway and overview">${r.cameraMode||"Track"} ↻</button>
+      <button data-action="camera-mode" aria-label="Camera angle · ${r.cameraMode||"Track"}" title="Switch between aircraft tracking, fixed runway, overview and automatic Director shots">${r.cameraMode||"Track"} ↻</button>
       ${event?`<button data-action="slow-focus" aria-pressed="${!!r.slow}" title="Slow rotation or touchdown to one third speed">Slow motion</button>
         <button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
         <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>
@@ -385,7 +390,7 @@ export function openClips(card) {
       stage.textContent="No matching movements. Try a different runway or flight.";
       return;
     }
-    stage.innerHTML=rollStrip([clip],card)+`<small>${esc([clip.p.airline,clip.p.type,clip.p.registration,clip.p.route_match && "Timetable · "+clip.p.route_match].filter(Boolean).join(" · "))}${clip.leg?"":" · Side view only"}</small>`;
+    stage.innerHTML=rollStrip([clip],card)+(clip.p.landing_evidence?`<small class="landing-basis">${esc(clip.p.landing_evidence)}</small>`:"")+`<small>${esc([clip.p.airline,clip.p.type,clip.p.registration,clip.p.route_match && "Timetable · "+clip.p.route_match].filter(Boolean).join(" · "))}${clip.leg?"":" · Side view only"}</small>`;
     const labels=topicsFor(card,clip,airline.value.trim());
     if (labels.length) stage.insertAdjacentHTML("beforeend",`<small class="mint">${labels.join(" · ")}</small>`);
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches)

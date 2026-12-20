@@ -505,6 +505,9 @@ class FlightHistory:
                 and track.get("outcome") != lost["outcome"]
             ):
                 track["outcome"] = lost["outcome"]
+                track.pop("landing_evidence", None)
+                if lost.get("landing_evidence"):
+                    track["landing_evidence"] = lost["landing_evidence"]
                 modified = True
         for p in aircraft:
             ident = p.get("id")
@@ -567,6 +570,7 @@ class FlightHistory:
                     else "delay"
                 )
             previous.pop("outcome", None)
+            previous.pop("landing_evidence", None)
             previous["poll"] = self.poll
             modified = True
             for key in ("booking_code", "flight_number"):
@@ -961,7 +965,10 @@ class FlightHistory:
                                     "foreign_operator": p.get("airline") in FOREIGN_OPERATORS,
                                     "international": route in PLACES and PLACES[route][2] != "ZA",
                                     **(
-                                        {"outcome": t["outcome"]}
+                                        {
+                                            "outcome": t["outcome"],
+                                            "landing_evidence": t.get("landing_evidence"),
+                                        }
                                         if p is t["points"][-1] and t.get("outcome")
                                         else {}
                                     ),

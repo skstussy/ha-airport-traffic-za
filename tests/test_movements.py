@@ -312,6 +312,31 @@ def test_last_seen_outcomes_and_confirmed_phases():
     assert t.last_seen([], T + timedelta(seconds=450), 40)[0]["outcome"] == "Likely left coverage"
 
 
+@pytest.mark.parametrize("rate,probable", [(-740, True), (-2200, False)])
+def test_lost_final_requires_vertical_agreement_and_elapsed_time(rate, probable):
+    tracker = MovementTracker("FACT")
+
+    def observe(sec, p):
+        now = T + timedelta(seconds=sec)
+        rows = aircraft([p], tracker.centre, 80, False, now)
+        tracker.update(rows, now)
+        assert not tracker.last_seen(rows, now, 80)
+
+    observe(0, dict(APPROACH, lat=-33.925, lon=18.5895, alt_baro=870))
+    observe(24, dict(APPROACH, lat=-33.94, lon=18.594, alt_baro=580, gs=140, baro_rate=rate))
+    early = tracker.last_seen([], T + timedelta(seconds=30), 80)[0]
+    assert early.get("outcome") != "Probable landing"
+    assert "_threshold_seconds" not in early
+    lost = tracker.last_seen([], T + timedelta(seconds=70), 80)[0]
+    assert (lost.get("outcome") == "Probable landing") is probable
+    if probable:
+        assert "RWY 19" in lost["landing_evidence"]
+        assert "Two aligned descents" in lost["landing_evidence"]
+    observe(92, CLIMB)
+    new = tracker.last_seen([], T + timedelta(seconds=130), 80)[0]
+    assert "landing_evidence" not in new and not tracker.landings
+
+
 def test_different_registration_does_not_confirm_landing():
     tracker = MovementTracker("FACT")
     replay(tracker, 0, dict(APPROACH, r="ZS-ABC"))

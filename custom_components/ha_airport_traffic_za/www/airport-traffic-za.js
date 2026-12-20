@@ -668,7 +668,10 @@ class AirportTrafficZA extends HTMLElement {
     tickRain(this);
     refreshModel(this);
     const now = Date.now();
-    if (this.director?.until<=now && !document.hidden) this.render();
+    if (this.director && !document.hidden && (this.director.until<=now || this.director.departureDue<=now)) {
+      delete this.director.departureDue;
+      this.render();
+    }
     if (this.runwayExpiry && this.runwayExpiry<=now) {this.runwayExpiry=null;this.render();}
     if (this.expiry <= now || (this.session && now >= this.followDeadline)) this.render();
     tickReplay(this, now);
@@ -1167,7 +1170,7 @@ class AirportTrafficZA extends HTMLElement {
        ${this.options.rings ? `<g class="rings">${grid(range)}</g>` : ""}
        ${station(this)}
        ${pathOverview(this,scale)}${exitMarker(this,scale)}
-       ${markers}${this.estimatePosition && this.follow && !frame?`<g class="position-estimate" data-scale="${scale}" pointer-events="none" stroke="#ffd28a" stroke-width="2" fill="none"></g>`:""}</g></svg>
+       ${markers}${(this.estimatePosition || this.director?.tv) && this.follow && !frame?`<g class="position-estimate" data-scale="${scale}" pointer-events="none" stroke="#ffd28a" stroke-width="2" fill="none"></g>`:""}</g></svg>
        ${tv ? "" : wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : miniPanel(this)}
        ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay · Scan" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :

@@ -53,12 +53,11 @@ class Observation:
     touchdown: bool = False
 
 
-def runway_hint(code, plane, inbound):
-    """Estimate a runway end from heading and cross-track distance. Reject ties."""
+def _axes(code, plane):
+    """Signed km from the threshold along the axis, lateral km and track error."""
     heading = plane.get("track")
     if heading is None or not 0 <= heading <= 360 or plane.get("uncertain"):
-        return None
-    matches = []
+        return
     for a, x, y, b, u, v, _ in RUNWAYS.get(code, ()):
         for name, lon, lat, end_lon, end_lat in ((a, x, y, u, v), (b, u, v, x, y)):
             dx, dy = offset(end_lat, end_lon, (lat, lon))
@@ -69,14 +68,73 @@ def runway_hint(code, plane, inbound):
             e, n = offset(plane["latitude"], plane["longitude"], (lat, lon))
             along = e * math.sin(angle) + n * math.cos(angle)
             lateral = abs(e * math.cos(angle) - n * math.sin(angle))
-            if (inbound and not -16 <= along <= 0.6) or (not inbound and not 0 <= along <= 18):
-                continue
-            if lateral <= min(1.2, 0.45 + abs(along) * 0.055):
-                matches.append((lateral + error / 35, name))
+            yield name, along, lateral, error
+
+
+def runway_hint(code, plane, inbound):
+    """Estimate a runway end from heading and cross-track distance. Reject ties."""
+    matches = []
+    for name, along, lateral, error in _axes(code, plane):
+        if (inbound and not -16 <= along <= 0.6) or (not inbound and not 0 <= along <= 18):
+            continue
+        if lateral <= min(1.2, 0.45 + abs(along) * 0.055):
+            matches.append((lateral + error / 35, name))
     matches.sort()
     if not matches or (len(matches) > 1 and matches[1][0] - matches[0][0] < 0.25):
         return None
     return matches[0][1]
+
+
+def _landing_hint(code, p, height):
+    """Candidate only. A missed scan is required before exposing this evidence."""
+    speed = p.get("speed_kt") or 0
+    rate = p.get("vertical_fpm") or 0
+    if (
+        p.get("approach") != "final"
+        or p.get("maneuver")
+        or p.get("uncertain")
+        or not 35 <= speed <= 210
+        or not -2400 <= rate <= -130
+    ):
+        return {}
+    end = p.get("runway_hint")
+    aligned = (
+        next(
+            ((along, lateral, err) for name, along, lateral, err in _axes(code, p) if name == end),
+            None,
+        )
+        if end
+        else None
+    )
+    close = p["airport_distance_km"] <= 3 and -300 <= height <= 500
+    if aligned:
+        along, lateral, error = aligned
+        km = max(0, -along)
+        seconds = km * 3600 / (speed * 1.852)
+        # Require vertical and horizontal projections to agree near the
+        # threshold. Allow for barometric error and slowing before the flare.
+        supported = (
+            p.get("supported_final")
+            and -0.6 <= -along <= 4
+            and lateral <= 0.32
+            and error <= 9
+            and seconds <= 100
+            and -100 <= height <= 850
+            and abs(height - (50 + 172 * km)) <= 255
+            and abs(height + rate * seconds / 60 - 50) <= 300
+        )
+        if supported or close:
+            return {
+                "outcome": "Possible landing",
+                "landing_evidence": f"RWY {end} · {round(lateral * 1000)} m off axis · {round(height)} ft relative to field · {round(rate)} ft/min",
+                **({"_threshold_seconds": seconds} if supported else {}),
+            }
+    if close:
+        return {
+            "outcome": "Possible landing",
+            "landing_evidence": "Low descending final · No unique runway match",
+        }
+    return {}
 
 
 def _row(p: Record, distance: float, status: str, when: datetime) -> Record:
@@ -182,18 +240,9 @@ class MovementTracker:
                     "maneuver",
                 )
             }
-            # A low aligned final can support a hint only after the signal goes
-            # missing. Never create an arrival, automation or confirmed event.
-            if (
-                p.get("approach") == "final"
-                and p["airport_distance_km"] <= 3
-                and -300 <= p["altitude_ft"] - self.elevation <= 500
-                and (p.get("vertical_fpm") or 0) <= -130
-                and 35 <= p["speed_kt"] <= 210
-            ):
-                current[ident]["outcome"] = (
-                    "Probable landing" if p.get("supported_final") else "Possible landing"
-                )
+            hint = _landing_hint(self.icao, p, (p.get("altitude_ft") or 0) - self.elevation)
+            if hint:
+                current[ident].update(hint)
             elif (
                 p["distance_km"] >= radius * 0.85
                 and (p.get("speed_kt") or 0) >= 60
@@ -212,7 +261,23 @@ class MovementTracker:
         )[:25]
         self.tracks = {p["id"]: p for p in recent}
         self.tracks.update(current)
-        return recent
+        display = []
+        for item in recent:
+            row = dict(item)
+            eta = row.pop("_threshold_seconds", None)
+            if row.get("outcome") == "Departed coverage":
+                row.pop("landing_evidence", None)
+            elif "landing_evidence" in row:
+                age = (now - datetime.fromisoformat(row["observed"])).total_seconds()
+                if eta is not None and age >= eta:
+                    row["outcome"] = "Probable landing"
+                    row["landing_evidence"] += (
+                        " · Two aligned descents · No signal after estimated threshold"
+                    )
+                else:
+                    row["landing_evidence"] += " · Signal lost before confirmation"
+            display.append(row)
+        return display
 
     def update(self, planes: list[Record], now: datetime, interval=60) -> Record:
         """Infer approaches and new departures. Signal loss never means landed."""
@@ -402,8 +467,10 @@ class MovementTracker:
                             and prev.distance > distance
                             and prev.altitude is not None
                             and prev.altitude > alt
-                            and height <= 350
-                            and distance <= 2.6
+                            and 10 <= (when - prev.time).total_seconds() <= 300
+                            and prev.altitude - alt >= 80
+                            and height <= 850
+                            and distance <= 7
                         ):
                             p["supported_final"] = True
                     self.last_approach[ident] = when

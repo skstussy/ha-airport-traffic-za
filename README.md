@@ -24,6 +24,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.38.0
+
+- **Flight motion** shows a moving hollow estimate between radar reports. Watch a supported approach progress through flare, touchdown and braking. A recorded ground position can show a turn off the runway.
+- **Airport TV** pairs live radar with a larger runway view, a flight banner and an optional SAST clock and weather display. Recorded highlights can fill quiet periods.
+- **Cinematic replay** adds an automatic Director angle, larger aircraft with airline-inspired colours, moving scenery, engine effects, tyre smoke and improved night lighting.
+- **Follow** keeps the playback controls visible as you scroll through the fullscreen cockpit. Compare reported readings with estimated height, speed and progress towards the threshold.
+- **Airport operations** explains why a lost approach qualifies as a possible or probable landing. A missed report alone cannot confirm touchdown.
+
+Native Home Assistant themes and Midnight remain available. Everything runs on existing feeds and local history. No subscription, API key or extra radar polling is required.
+
+[Open the 0.38.0 guide](docs/guide.md#new-controls-in-0380).
+
 ## What’s new in 0.37.0
 
 - **Landing continuation** can now begin at the estimated threshold crossing between radar updates. Watch a simulated flare, touchdown and deceleration while the observed aircraft stays at its last reported position.

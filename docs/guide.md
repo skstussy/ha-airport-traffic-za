@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.37.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.38.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,34 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.38.0
+
+### Read a moving estimate
+
+Select an aircraft, choose **Follow**, then turn on **Estimated position**. The solid marker shows the last radar report. A hollow amber aircraft moves along the reported track, with a widening wedge for uncertainty. The estimate lasts up to 60 seconds, or 30 seconds after a sharp turn. A speed trend from successive reports affects the first 30 seconds. Missing or unreliable data can suppress the estimate.
+
+**Illustrate final** uses a separate runway estimate for suitable approaches. A new observation takes priority. The compressed landing sequence can show flare, touchdown and braking. In replay a slow ground report beyond the centreline can support an illustrated turn off the runway. A lost signal by itself cannot establish an exit.
+
+### Watch Airport TV
+
+Choose **Automatic airport director → TV**. The director switches between radar and a larger illustrated runway view on supported finals and detected departures. The banner shows the flight and available airline, model and registration. Airline colours are stylised, and the runway view is drawn locally. Quiet periods can show labelled recordings from local history until live traffic returns.
+
+Open **Director settings → Airport TV overlay** to show both weather and the SAST clock, either one, or neither. The movement list stays available. **Show recorded highlights during quiet periods** controls the recorded clips. Preferences are local to this browser, account and airport. Early radar scans remain optional and quota limited.
+
+### Direct the replay
+
+Start a runway clip in **Airport replay**. With **Camera** on, cycle the angle through **Track**, **Fixed**, **Overview** and **Director**. Director changes the framing during the clip. Try **Large side view** with **Perspective** to see the aircraft profile, terminal, lights and touchdown effects. Scrub to a moment, choose **Inspect**, then choose **Back to airport replay**. The playlist stays paused at the same point.
+
+### Use the fullscreen cockpit
+
+In fullscreen Follow, choose **Fullscreen cockpit**. The controls stay at the top as you scroll over the gauges. The instrument strip shows reported data. Amber bars show estimates when available, including height above the field during an illustrated landing. The approach diagram compares the reported height with a dashed three-degree reference and shows progress along the last 16 km. **Compact Follow** returns to the smaller panel.
+
+### Interpret a missing arrival
+
+A low descending final followed by signal loss may be labelled **Possible landing**. A **Probable landing** requires two consistent inbound observations, a close runway match, plausible height and descent, and no signal after the estimated threshold time. The final report must be within 4 km of the threshold on approach or at most 600 m beyond it. The flight summary and runway clip details show the available evidence for new estimates. A new report for the same track clears the old estimate.
+
+Both labels are unconfirmed. The app keeps illustrated positions out of history, exports and automations. Only a qualifying ground observation can confirm an arrival. These displays are for hobby viewing.
 
 ## New controls in 0.37.0
 

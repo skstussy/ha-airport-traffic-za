@@ -41,17 +41,39 @@ export function prepareLanding(card,leg) {
     height:g.height};
 }
 
-export function landingReadout(run,now=Date.now()) {
+export function landingSample(run,now=Date.now()) {
   const {leg,model,start,duration,height}=run;
   const t=Math.max(0,Math.min(1,(now-start)/duration));
-  const inbound=Math.min(1,Math.max(0,(now-leg.p.time)/Math.max(1,leg.eta-leg.p.time)));
+  const inbound=run.active?Math.min(1,t/.39):Math.min(1,Math.max(0,(now-leg.p.time)/Math.max(1,leg.eta-leg.p.time)));
   const brake=Math.max(0,(t-.51)/.49);
   const speed=leg.p.speed*Math.pow(1-brake,model.brake-1);
   const ft=t<.39?height-(height-Math.min(50,height))*inbound:Math.min(50,height)*Math.max(0,(.51-t)/.12);
   const phase=t<.39?"Approach":t<.51?"Flare":t<.57?"Touchdown":t<1?"Rollout":"Illustration complete";
+  return {speed,ft,t,phase,progress:t<.39?inbound*.39:t};
+}
+
+export function landingReadout(run,now=Date.now()) {
+  const {start,duration,height}=run;
+  const {speed,ft,t,phase,progress}=landingSample(run,now);
   if (t>=1) return "Illustration complete · Awaiting radar confirmation";
   const countdown=t<.51?" · Touchdown in "+Math.ceil((start+.51*duration-now)/1000)+"s":"";
-  return `Estimated · ${phase}${countdown} · ${Math.round(speed)} kt${Number.isFinite(height)?" · "+Math.round(ft)+" ft above field":""} · ${Math.round(t<.39?inbound*39:t*100)}%`;
+  return `Estimated · ${phase}${countdown} · ${Math.round(speed)} kt${Number.isFinite(height)?" · "+Math.round(ft)+" ft above field":""} · ${Math.round(progress*100)}%`;
+}
+
+// Integrate a bounded ground-speed trend once for the marker and readouts.
+// Never extrapolate an acceleration indefinitely or across a missing scan.
+export function trajectory(points,seconds) {
+  const p=points.at(-1),prev=points.at(-2);
+  const span=prev?(p.time-prev.time)/1000:0;
+  const limit=Math.min(.45,p.speed*.004);
+  const trend=span>=10 && !prev.uncertain && !prev.ground && !p.gap && Number.isFinite(prev.speed)?
+    Math.max(-limit,Math.min(limit,(p.speed-prev.speed)/span)):0;
+  const accelerating=Math.min(30,seconds);
+  const speed=p.speed+trend*accelerating;
+  const distance=(speed*seconds-.5*trend*accelerating**2)*1.852/3600;
+  const alt=Number.isFinite(p.alt) && Number.isFinite(p.vertical) && Math.abs(p.vertical)<=6000?
+    p.alt+p.vertical*seconds/60:null;
+  return {speed,distance,alt};
 }
 
 export function landingStatus(card) {
@@ -63,6 +85,11 @@ export function tickLanding(card) {
   const run=card.landing;
   if (!run || card.replay || card.session?.points.at(-1)!==run.fix) return;
   if (!run.active && Date.now()>=run.leg.eta) {
+    card.render();
+    return;
+  }
+  if (card.director?.tv && !card.lost && Date.now()>=run.start+run.duration+1500 &&
+      card.shadowRoot.querySelector(".tv-final")) {
     card.render();
     return;
   }

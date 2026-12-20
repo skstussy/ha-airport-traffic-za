@@ -1,5 +1,5 @@
 // Purely visual transitions. Never append synthetic points to a recording.
-import { animateScenery, runwayScene, engineVoice } from "./cinema.js";
+import { animateScenery, runwayScene, engineVoice, scenery, livery } from "./cinema.js";
 import { extendedEvidence } from "./approach.js";
 import runways from "./runways.js";
 import { aircraftIcon, identityCheck } from "./tracking.js";
@@ -30,6 +30,13 @@ function runwayLeg(card,a,b) {
   const steps=takeoff?
     [[0,departure(.03),.65],[.12,departure(.06),.65],[.24,departure(.15),.66],[.36,departure(.3),.67],[.48,departure(.51),.69],[.55,departure(.67),.75],[.61,departure(.82),.84],[.68,departure(1),.96],[1,p,1.12]]:
     [[0,p,1.12],[.39,arrival(0),.88],[.51,arrival(.18),.69],[.6,arrival(.45),.68],[.7,arrival(.69),.67],[.8,arrival(.86),.66],[.9,arrival(.965),.65],[1,arrival(1),.65]];
+  if (takeoff) {
+    // Accelerate along the runway, then ease into the reported climb.
+    for (const step of steps.slice(0,-1)) step[1]=departure(.03+.97*(step[0]/.68)**2);
+    const lift=steps.at(-2)[1];
+    const mid={x:(lift.x+p.x)/2,y:(lift.y+p.y)/2};
+    steps.splice(-1,0,[.84,mid,1.06]);
+  }
   if (landing) for (const step of steps) if (step[0]>.51) {
     const u=(step[0]-.51)/.49;
     step[1]=arrival(.18+.82*(1-Math.pow(1-u,model.brake)));
@@ -91,7 +98,8 @@ export function airportMotion(card) {
 }
 
 // A side elevation, independent of the map scale and of the measured fixes.
-function profile(type) {
+function profile(type,airline) {
+  const [base,accent]=livery(airline);
   const family=aircraftIcon(type)[0];
   const wide=family==="Wide-body" || family==="Freighter";
   const light=family==="Light aircraft" || family==="Turboprop";
@@ -114,14 +122,19 @@ function profile(type) {
     `<g transform="translate(${spinner} ${business?-1:2.6})"><ellipse rx="1.1" ry="1.6" fill="#081528"/>
        <path class="spinner" d="M0 -1.4V1.4M-.7 0H.7" stroke="#b6dce6" stroke-width=".55"/></g>`;
   const tail=wide?-27:light?-15:embraer?-18:-20;
-  return `<g class="roll-plane" data-family="${family}" data-design="${design}" fill="var(--mint)" stroke="#071c32" stroke-width=".65">
+  return `<g class="roll-plane" data-family="${family}" data-design="${design}" fill="#e0f0fa" stroke="#071c32" stroke-width=".65">
     <path d="M${tail} -2l-2 ${wide?-11:-7}h4l7 ${wide?8:5}H${nose-7}Q${nose-(airbus?1:4)} ${wide?-7:-5} ${nose} ${boeing?0:-1}Q${nose+2} 2 ${nose-5} 3H-8Z"/>
+    <g class="livery">
+      <path d="M${tail} -2l-2 ${wide?-11:-7}h4l7 ${wide?8:5}Z" fill="${base}"/>
+      <path d="M${tail+3} -2L-8 2H${nose-5}" fill="none" stroke="${base}" stroke-width="1.5"/>
+      <path d="M${tail} -4l7 3H${nose-4}" fill="none" stroke="${accent}" stroke-width=".85"/>
+    </g>
     <path d="M${tail+8} -2H${nose-8}" stroke="#102639" stroke-width="1.35" stroke-dasharray="1.2 2"/>
     <path d="M${nose-7} -4h3l3 3h-6Z" fill="#102639"/>
     ${light?'<path d="M-7 -5H9L6 -7H-11ZM13 -6V5" stroke="#9cd8ff" stroke-width="1.5"/>':
       `<path d="M6 -1L-9 4H-14L-2 -1Z" fill="#91ceff"/>
        ${business || twin?"":`<rect x="-1" y="1" width="${wide?9:7}" height="${wide?4:3}" rx="1.5" fill="#7cb6d7"/>`}`}
-    <path d="M${tail+1} -4l-1 -4h2l4 4Z" fill="#ffca79"/>
+    <path d="M${tail+1} -4l-1 -4h2l4 4Z" fill="${accent}"/>
     ${upperDeck?`<path d="M${type==="A388"?-17:1} -5l4 -3H14Q18 -8 21 -4Z"/>
       <path d="M${type==="A388"?-13:6} -6H15" stroke="#193a56" stroke-dasharray="1 2"/>`:""}
     ${quad?'<rect x="-9" y="2" width="7" height="3.3" rx="1.5" fill="#94bfd4"/>':""}
@@ -134,6 +147,7 @@ function profile(type) {
     ${!light && !twin && !business?`<path d="M${nose-8} -3v5h1v-5ZM-11 -3v5" stroke="#24607b" stroke-width=".5"/>
       <path d="M-2 1h${wide?9:7}l-1 3h-6Z" fill="${boeing?"#7394b1":embraer?"#c1d7ed":"#91cede"}"/>`:""}
     ${engineVoice({type})[3]?'<g class="reverse-jet" opacity="0"><path d="M0 1l7 -3 5 1M0 4l7 2h7" stroke="#fff5d6" stroke-dasharray="2 1" fill="none"/><path d="M1 1v3" stroke="#26374a" stroke-width="2"/></g>':""}
+    ${light || twin?"":'<path class="engine-wake" d="M-2 3h-10m8 1h-16m13 1h-7" stroke="#d6efff" stroke-width=".75" opacity=".1"/>'}
     ${fan}
     <path class="landing-beam" d="M${nose-2} 2l25 3v5Z" stroke="none" fill="#ffedab" opacity=".45"/>
     <circle class="nav-light" cx="-8" cy="2" r="1.7" fill="#ff4747" stroke="#fff"/>
@@ -168,11 +182,11 @@ export function rollStrip(plans,card) {
     const scene=runwayScene(m), sky=conditions(m,card);
     const night=sky.includes("night-lights");
     const perspective=card?.replay?.queue?card.replay.perspective:card?.director?.tv;
-    const track=card?.replay?.queue && card.replay.sideTrack;
-    return `<div class="roll-strip" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
+    const track=card?.replay?.queue && (card.replay.sideTrack || card.replay.cameraMode==="Director");
+    return `<div class="roll-strip" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
     <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name)} · RWY ${esc(m.end)} · ${esc(m.kind)}</small>
     <svg viewBox="0 0 320 64" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · schematic">
-      <svg width="320" height="64" overflow="hidden">${sky}
+      <svg width="320" height="64" overflow="hidden">${sky}${scenery(night)}
       <g class="${track?"side-track":"side-fixed"}">
       <path d="M-175 45H495V64H-175Z" fill="#264748" opacity=".72"/>
       <path d="M-170 44H0M320 44H490" stroke="#ffedb6" stroke-width="2" stroke-dasharray="2 9"/>
@@ -194,10 +208,12 @@ export function rollStrip(plans,card) {
       <path d="M78 48h8m-8 8h8m148-8h8m-8 8h8" stroke="#fff" stroke-width="1.4"/>
       `}
       ${night?'<g class="runway-glow" fill="#fff4bd"><ellipse rx="27" ry="3" opacity=".4"/><ellipse rx="14" ry="2.5"/></g><path class="edge-lights" d="M7 44H313M7 60H313" stroke="#fff7be" stroke-width="2.6" stroke-linecap="round" stroke-dasharray=".1 10"/>':""}
+      ${night?'<g class="taxi-lights" fill="none" stroke-linecap="round"><path d="M8 44H312M8 60H312" stroke="#ffda74" opacity=".2" stroke-width="5" stroke-dasharray=".1 10"/><path d="M15 41H308" stroke="#63cfff" stroke-width="1.25" stroke-dasharray=".1 8"/></g>':""}
+      ${m.exit||m.leg?.exit?'<path class="turn-off" d="M202 52Q227 52 244 39" fill="none" stroke="#fed274" stroke-width="1.35"/>':""}
       ${scene.wet}
       <ellipse class="roll-shadow" rx="19" ry="2.1" fill="#041022" opacity=".65"/>
-      ${!m.takeoff && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<g class="tyre-smoke" fill="#dce8f4" opacity="0"><ellipse rx="8" ry="2"/><ellipse cx="-5" cy="-2" rx="4" ry="3"/></g>':""}
-      ${profile(identityCheck(m.p).type)}</g>${scene.mist}${scene.rain}</svg></svg>
+      ${!m.takeoff && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<ellipse class="tyre-mist" rx="6" ry="2.5" fill="#fff" opacity="0"/><g class="tyre-smoke" fill="#dce8f4" opacity="0"><ellipse rx="8" ry="2"/><ellipse cx="-5" cy="-2" rx="4" ry="3"/></g>':""}
+      ${profile(identityCheck(m.p).type,m.p.airline)}</g>${scene.mist}${scene.rain}</svg></svg>
     ${m.confidence?`<small class="runway-reason">${esc(m.confidence)} · ${esc(m.reason)}</small>`:""}</div>`;}).join("");
 }
 
@@ -250,13 +266,14 @@ function camera(card,world,plans,xy,opts) {
   const panel=card.shadowRoot.querySelector(".scope-info.airport-replay");
   const narrow=panel && world.ownerSVGElement.clientWidth<600;
   const mode=card.replay.cameraMode||"Track";
-  if (mode==="Overview") radarInset(card,world,leg,opts);
+  const auto=mode==="Director";
+  if (mode==="Overview" || auto) radarInset(card,world,leg,opts);
   const mid=[(x+u)/2,(y+v)/2];
   const extent=Math.max(length/2,...leg.steps.map(([,p])=>{
     const [a,b]=xy(p);
     return Math.hypot(a-mid[0],b-mid[1]);
   }));
-  const fit=mode==="Track"?13:(narrow?135:206)/extent;
+  const fit=mode==="Track" || auto?13:(narrow?135:206)/extent;
   const zoom=Math.max(1,Math.min(mode==="Overview"?3:13,fit,(narrow?165:235)/length));
   if (zoom<=1) return;
   const keys=[];
@@ -269,9 +286,14 @@ function camera(card,world,plans,xy,opts) {
       const [t0,a]=m.steps[next<0?m.steps.length-2:next-1];
       const [t1,b]=m.steps[next<0?m.steps.length-1:next];
       const k=(t-t0)/(t1-t0);
-      const [cx,cy]=mode==="Track"?xy({x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k}):[(x+u)/2,(y+v)/2];
+      const [mx,my]=xy({x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k});
+      // Blend the overview, tracking and fixed runway shots on the same
+      // normalized path as the aircraft, including reverse seeks.
+      const ease=f=>{const v=Math.min(1,Math.max(0,f));return v*v*(3-2*v);};
+      const follow=auto?ease((t-.08)/.23)*(1-ease((t-.67)/.19)):Number(mode==="Track");
+      const cx=mid[0]+(mx-mid[0])*follow,cy=mid[1]+(my-mid[1])*follow;
       const ramp=Math.min(1,t/(m.takeoff ? .22:.42),(1-t)/(m.takeoff ? .34:.22));
-      const weight=mode==="Track"?ramp*ramp*(3-2*ramp):1;
+      const weight=auto?.18+.82*ease(t/.38)*(1-.62*ease((t-.76)/.24)):mode==="Track"?ramp*ramp*(3-2*ramp):1;
       // Limit zoom by the most distant runway end at every camera key.
       const bound=Math.max(Math.hypot(cx-x,cy-y),Math.hypot(cx-u,cy-v),1);
       const z=1+(Math.max(1,Math.min(zoom,202/bound))-1)*weight;
@@ -446,9 +468,14 @@ export function animateStrips(root,base) {
       .map(([offset,a])=>({offset,transform:"rotate("+a+"deg)"})),opts);
     el.querySelector(".tyre-smoke")?.animate([
       {offset:0,opacity:0,transform:"translate(136px,50px)"},
-      {offset:.47,opacity:0,transform:"translate(136px,50px) scale(.4)"},
-      {offset:.5,opacity:.7,transform:"translate(137px,48px)"},
+      {offset:.51,opacity:0,transform:"translate(144px,51px) scale(.4)"},
+      {offset:.535,opacity:.7,transform:"translate(145px,49px)"},
       {offset:.64,opacity:0,transform:"translate(122px,42px) scale(2)"},{offset:1,opacity:0}
+    ],opts);
+    el.querySelector(".tyre-mist")?.animate([
+      {offset:0,opacity:0},{offset:.52,opacity:0,transform:"translate(147px,51px) scale(.3)"},
+      {offset:.555,opacity:.52,transform:"translate(150px,49px) scale(.86)"},
+      {offset:.68,opacity:0,transform:"translate(143px,46px) scale(2.4)"},{offset:1,opacity:0}
     ],opts);
     el.querySelector(".nav-light").animate(Array.from({length:17},(_,i)=>({
       offset:i/16,opacity:i%2?.2:1
@@ -466,14 +493,28 @@ export function animateStrips(root,base) {
     const steps=rotor?(out?[[0,90,43,0],[.45,90,32,0],[.7,127,25,4],[1,230,15,3]]:
       [[0,32,15,1],[.37,126,27,-3],[.51,149,43,0],[1,149,43,0]]):out?[[0,32,43,0],[.18,40,43,0],[.36,65,43,0],[.5,103,43,0],[.53,113,42.8,-2],[.56,124,42,-6],[.6,139,40.5,-9],[.65,159,38,-10],[.81,217,27,-10],[1,291,14,-8]]:
       [[0,32,15,1],[.22,81,31,0],[.37,114,40,-4],[.47,139,42.5,-5],[.51,149,42.7,-4],[.56,161,43,-1],[.59,168,43,0],[.72,195,43,0],[.87,215,43,0],[1,222,43,0]];
-    if (!out && !rotor) {
+    const exit=el.dataset.exit==="true" && !rotor;
+    if (exit) steps.splice(-1,1,[.93,228,40,0],[1,244,34,0]);
+    if (out && !rotor) {
+      const prop=plane.dataset.design==="Prop";
+      for (const step of steps) if (step[0]>.5) {
+        step[3]*=prop?.76:1;
+        step[2]=43-(43-step[2])*(prop?.84:.94);
+      }
+    }
+    if (!out && !rotor && !exit) {
       const family=plane.dataset.family;
       const factor=["Wide-body","Freighter"].includes(family)?1.22:["Light aircraft","Twin turboprop","Turboprop"].includes(family) ? .7 : 1;
       for (const step of steps) if (step[0]>.51) step[1]=149+(step[1]-149)*factor;
     }
     animateScenery(el,steps,opts);
-    plane.animate(steps.map(([offset,x,y,a])=>({offset,transform:`translate(${x}px,${y}px) rotate(${a}deg)`})),opts);
-    el.querySelector(".roll-shadow").animate(steps.map(([offset,x,y])=>({offset,transform:`translate(${x}px,51px) scale(${.6+y/108},${1.5-y/90})`,opacity:(y/43)**2*.7})),opts);
+    const perspective=el.querySelector(".perspective-runway");
+    plane.animate(steps.map(([offset,x,y,a])=>{
+      const size=(1.08+(perspective?x/1750:0))*(exit && offset>.87?1-(offset-.87)*2:1);
+      const top=Math.max(plane.dataset.family==="Wide-body"?17:14,y-7*(size-1));
+      return {offset,transform:`translate(${x}px,${top}px) rotate(${a}deg) scale(${size})`};
+    }),opts);
+    el.querySelector(".roll-shadow").animate(steps.map(([offset,x,y])=>({offset,transform:`translate(${x}px,${exit && offset>.87?y+8:51}px) scale(${.6+y/108},${1.5-y/90})`,opacity:(y/43)**2*.7})),opts);
   }
 }
 
