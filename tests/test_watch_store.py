@@ -190,3 +190,62 @@ async def test_favourites_private_sightings_and_alerts(environment):
     plane["uncertain"] = False
     await book.process(entry)
     assert book.deliver.await_count == 2
+
+
+async def test_personal_logbook_without_alerts_survives_restart(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+    from custom_components.ha_airport_traffic_za.history import FlightHistory
+
+    book, entry, user, _, _ = environment
+    store = Mock()
+    fav = book.favourites = Favourites(store, {}, book)
+    cmd = dict(action="save_favourite", kind="flight", value="SA327")
+    archives = {"FACT": FlightHistory(1)}
+    fav.command(user, cmd, archives, {})
+    assert fav.enabled()
+    now = datetime.now(UTC)
+    plane = dict(
+        id="abc",
+        registration="ZS-AAA",
+        callsign="SAA327",
+        booking_code="SA327",
+        latitude=1,
+        observed=(now - timedelta(seconds=60)).isoformat(),
+    )
+    entry.runtime_data["radar"] = SimpleNamespace(
+        last_update_success=True, data={"traffic": {"aircraft": [plane]}}
+    )
+    await asyncio.gather(book.process(entry), book.process(entry))
+    plane["observed"] = now.isoformat()
+    await book.process(entry)
+    saved = store.async_delay_save.call_args.args[0]()
+    assert "latitude" not in str(saved)
+    fav = book.favourites = Favourites(store, saved, book)
+    assert "visits" not in fav.list(user)[0]
+    view = dict(action="favourites")
+    log = fav.command(user, view, archives, {})[0]["visits"]
+    assert len(log) == 1 and log[0]["reports"] == 2
+    assert log[0]["last"] - log[0]["first"] == 60000
+    assert fav.command(user, view, {}, {})[0]["visits"] == []
+    assert fav.command(SimpleNamespace(id="u2"), view, archives, {}) == []
+    book.readable.return_value = False
+    assert fav.command(user, view, archives, {})[0]["visits"] == []
+    book.deliver.assert_not_called()
+
+
+def test_logbook_distinct_visits_airports_and_limit():
+    from custom_components.ha_airport_traffic_za.favourites import MAX_VISITS, record_visit
+
+    item = {}
+    p = dict(id="abc")
+    assert record_visit(item, "FACT", p, 100)
+    assert not record_visit(item, "FACT", p, 100)
+    assert record_visit(item, "FACT", p, 1899)
+    assert record_visit(item, "FACT", p, 3699)
+    assert record_visit(item, "FAOR", p, 3700)
+    assert record_visit(item, "FAOR", dict(id="def"), 3700)
+    assert len(item["visits"]) == 4
+    for i in range(MAX_VISITS + 2):
+        record_visit(item, "FACT", p, 6000 + i * 1900)
+    assert len(item["visits"]) == MAX_VISITS
+    assert item["visits"][-1]["first"] == 9800000

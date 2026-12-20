@@ -149,3 +149,23 @@ def test_weekly_trends_distinguish_quiet_days_and_missing_coverage():
     )
     restored.prune(now + timedelta(days=8))
     assert not restored.batches
+
+
+def test_coverage_means_and_ranked_history_links():
+    h = FlightHistory(7)
+    h.record([sample()], 210, NOW)
+    h.record([sample(60, altitude_ft=3500, speed_kt=130)], 210, NOW + timedelta(seconds=60))
+    h.record(
+        [sample(270, ground=True, speed_kt=0, altitude_ft=0)], 210, NOW + timedelta(seconds=270)
+    )
+    h.record([], 210, NOW + timedelta(hours=1))
+    now = NOW + timedelta(hours=1)
+    data = h.read(now=now, day="2026-12-19")
+    row = data["trend"][-1]
+    assert row["hourly"][13:16] == [None, 1, 0]
+    assert row["coverage"] == round((210 + 60 + 210 + 210) / 864, 1)
+    assert data["trend"][-2]["coverage"] is None
+    stats = data["activity"]
+    assert stats["means"] == {"alt": 2500, "speed": 110}
+    for record in stats["peaks"].values():
+        assert h.read(record["key"], now)["track"]["registration"] == "ZS-ABC"

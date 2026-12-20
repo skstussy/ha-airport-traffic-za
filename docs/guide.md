@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.23.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.24.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -93,6 +93,10 @@ The header shows how long ago Home Assistant refreshed radar and when the next p
 
 ### Identify an aircraft
 
+Expand a live aircraft’s details to see a type silhouette, manufacturer and model where recognised. The airline badge and flag identify the inferred operator and its home country. The flag does not indicate the aircraft’s registration country. A missing type or operator is explained in the profile. Select **Sightings here** for the same registration at the current airport, including its present track. The search ignores spaces, punctuation and letter case.
+
+![Illustrative Boeing 787 profile with operator flag and registration history shortcut](profile24.png)
+
 Select a marker or traffic row and open the flight strip. The card looks up model names locally, for example `B789` becomes **Boeing 787-9 Dreamliner**. A code can refer to a family of aircraft. An unfamiliar code remains visible. An incomplete callsign such as `N` falls back to the registration when available. Flight alerts keep the original identifiers.
 
 The expanded panel shows the recognised airline, its home-country flag and logo, plus the route when the provider supplies one or the timetable has a unique matching flight. The arrow on the map points along the reported **ground track**, which can differ from the direction the nose points. A ring with a dot means the track is unknown. Zero degrees is a valid northbound track.
@@ -145,9 +149,17 @@ Open **★ Aircraft** or tap **☆ Save** in the aircraft details. Choose **Regi
 
 Look for highlighted matches on the radar. **Recent sightings** lists up to ten retained tracks per favourite from configured airports you can view and the current Quick view. Tap a sighting for the current airport to find its track in history. Switch airports first to inspect a different airport’s recording.
 
-<img src="favourites23.png" width="360" alt="Favourite aircraft settings and a saved registration with a recent Cape Town sighting">
+<img src="logbook24.png" width="360" alt="Illustrative logbook with two visits by the same favourite at Cape Town and Johannesburg">
 
-**Notify on sighting** defaults to **Off**. Select your Companion App phone and save to receive alerts even when the dashboard is closed. Each configured airport can alert again after 30 minutes without a sighting. Quick view highlights matches without sending alerts. Use **Edit** to turn notifications off or **Remove** to delete the favourite.
+**Notify on sighting** defaults to **Off**. Select your Companion App phone and save to receive alerts even when the dashboard is closed. Each configured airport can alert again after 30 minutes without a sighting. Quick view highlights matches without sending alerts. Use **Edit** to turn notifications off or **Remove** to delete the favourite. When the favourite has logged visits, confirm **Remove & clear visits** to remove both.
+
+### Spotting logbook
+
+Open **★ Aircraft** after saving a favourite. From the next radar update, Home Assistant logs new, reliable sightings at configured airports you can read, including when the dashboard is closed and notifications are off. Quick view and earlier history do not populate this log. **Recent sightings** can still open retained history tracks.
+
+A visit groups reports of the same aircraft at one airport less than 30 minutes apart. A longer gap can start a new visit even when an aircraft stayed parked. Totals count visits, which may include overflights. The log combines overlapping matches for the same aircraft and airport across your favourites. Check **Recent visits** for the latest 25 or **Export CSV** for all retained visits visible to your account. The file includes airport, identifier, registration, callsign, flight, type, first and last times in SAST and matched favourites.
+
+Each favourite stores at most 100 visits, newest first, with no coordinates. Statistics cover this retained window. The logbook lives in private Home Assistant storage independently of the flight history retention setting, including when flight history uses memory only. Export visits before removing a favourite. Protect local backups and downloaded CSV files.
 
 ### Airport activity and replay
 
@@ -157,9 +169,13 @@ Tap a total, a movement count under **Arrivals and departures by hour**, an airl
 
 Open **Activity** beside **Flight history**. Choose a SAST date. Each distinct aircraft counts once for the day and once in each hour when it reported. The chart uses the time of the radar update. The highest and fastest readings come from airborne aircraft. Uncertain reports are excluded from statistics. Arrivals require an approach followed by a ground report near the field. Departures include qualifying climbs. These counts depend on the retained observations and can miss movements between updates.
 
-<img src="activity23.png" width="360" alt="Example hourly activity, aircraft totals and replay controls for Cape Town">
+![Illustrative Cape Town activity, coverage, heatmap and airborne averages](activity24.png)
 
-Tap a bar to select an hour, or set **From** and **Through** on one date. Both minutes are included. Select **Replay airport**. Each frame shows the retained positions from one radar update. An aircraft missing from the next update disappears. Tap a marker or a name to pause and inspect a report. **Go live** restores the current radar. The live board keeps updating separately.
+Open **Hourly heatmap** for up to seven days of hourly aircraft counts. On a phone, scroll sideways to see later hours. Zero means updates arrived with no reliable aircraft. A dot means no retained updates. Tap a positive count to choose that date and hour for replay. Brightness is scaled to the busiest hour shown.
+
+The coverage percentage estimates how much of the full 24-hour SAST day was sampled. Each successful update accounts for up to one polling interval before it arrived. Overlaps count once and future hours contribute nothing. Changing polling intervals or expiring records can affect this estimate. Airborne averages use each reliable report that contains the relevant reading, so aircraft with more reports have more influence.
+
+Tap a bar to select an hour, or open **Edit times** to set **From** and **Through** on one date. Both minutes are included. Select **Replay airport**. Each frame shows the retained positions from one radar update. An aircraft missing from the next update disappears. Tap a marker or a name to pause and inspect a report. **Go live** restores the current radar. The live board keeps updating separately.
 
 A mint trail indicates a climb, blue a descent and grey a level segment or unknown altitude. Gaps interrupt the trail. Select a plane to highlight its path and see altitude and speed changes between consecutive reports. Choose **Inspect** for that aircraft’s track within the selected interval. **Back to airport replay** returns to the same frame.
 
@@ -173,10 +189,14 @@ A mint trail indicates a climb, blue a descent and grey a level segment or unkno
 
 ### Smart Aircraft Follow
 
+Choose **Mini panel** while following live traffic to float the readouts on the map. Tap **×** to dismiss the panel while tracking continues. The direction arrow shows reported ground track. Vertical speed uses ft/min. The timer measures time following live traffic, while replay measures elapsed time between reports. Track distance skips gaps and uncertain segments. Ground reports hide empty speed graphs and airborne readings. Contact messages on the card show when the last report arrived or tracking resumed.
+
+![Illustrative aircraft approach with the Follow mini panel](follow24.png)
+
 After signal loss or at the end of an individual recording, review the **Flight summary**. First and last sightings, peak readings and distance describe the observed part of the flight. Cumulative climb and descent exclude gaps, uncertain segments and ground reports. Movement labels distinguish possible arrivals, probable departures and possible overflights when enough evidence exists. After signal loss, **Replay track** appears when there are at least two reports.
 
 1. Select a live aircraft on the radar or in the list and tap **Follow**. The card clears the search and filters so a change of flight phase won't hide the aircraft.
-2. The radar stays centred on reported positions. **Auto zoom** uses speed, altitude and approach distance. The wheel and zoom buttons switch to manual zoom. Tap **Auto zoom** to resume it.
+2. The radar stays centred on reported positions. **Auto zoom** uses flight phase, speed, altitude and approach distance. It can zoom in on takeoff, final approach and slow low-level traffic. The wheel and zoom buttons switch to manual zoom. Tap **Auto zoom** to resume it.
 3. On desktop, look beneath the traffic list. Smaller and expanded layouts place the instruments below the map. **Observed** shows the age of the aircraft report. **Radar in** counts down to the next scheduled poll, including in fullscreen. After a prediction expires the marker stays at the reported position. **Last known** indicates lost contact. The timer beside the report count measures elapsed tracking time. **Track** shows direction over the ground, which can differ from the direction the aircraft is pointing. Enable **HA home** for live distance and bearing from home. A level track at 18,000 ft or higher is labelled **Likely cruise** when vertical speed is available.
 4. Read altitude in feet and ground speed in knots. The first report shows the reading. Arrows show changes between consecutive usable reports. The range below each graph covers its visible readings. Hover over a point for its value and SAST time. Amber highlights changes of at least 1,000 ft or 30 kt between consecutive reliable reports. The summary compares the first and selected reports, with distance totals excluding gaps. Uncertain readings are omitted and lines break across missed reports. The optional **Predictions** layer shows a separate moving estimate and a countdown. It never adds points to a graph.
 5. Enter fullscreen with the four corners icon for a compact view. The horizontal arrow expands the map within the dashboard. Exit fullscreen with the on-screen control or Escape to return to your previous scroll position.
@@ -213,6 +233,14 @@ The tab keeps up to 120 reports for one followed aircraft per user and airport s
 If the dashboard and integration versions differ, select **Reload dashboard** after the Home Assistant restart. A missing airport icon or terrain image falls back to an inline radar symbol or the bundled vector map until you reload. If Home Assistant displays a page loading error before the card appears, reload the page and check the Home Assistant logs if it recurs.
 
 ### Weather layers
+
+Open **Airport forecast** to compare the latest station observation with the current model hour. The card flags observed rain during a dry model hour, temperature differences of at least 3 °C, speed differences of at least 5 kt and direction differences of at least 60° with both winds at 3 kt or more. The station samples a point in time while the model gives a grid estimate. The comparison pauses for observations older than 90 minutes.
+
+**Most headwind** compares runway ends using sustained observed wind and runway geometry. The card omits the ranking when the reported direction varies, the observation is too old or there is no meaningful headwind. This is a hobby display. Actual runway use is unknown.
+
+![Illustrative difference between station rain and a dry hourly model, with runway components](weather24.png)
+
+When the chosen pressure level has no usable wind in the visible area, select **Use surface** in the map legend. Rain and cloud transitions ease between estimates and soften changes in colour. They respect reduced motion.
 
 The forecast shows the minimum visibility and peak gust from available hours in the selected period. Wind arrows point downwind and the numbers give the direction the wind comes from. While browsing other forecast hours, choose **Now** to restore live aircraft weather.
 

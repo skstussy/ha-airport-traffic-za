@@ -31,6 +31,17 @@ function field(cells,airport,step) {
   };
 }
 
+// Keep the categorical legend colours, soften jumps at the band edges.
+const rainPalette=Array.from({length:1201},(_,i)=>blendedRain(i/100));
+const cloudPalette=Array.from({length:101},(_,i)=>`rgb(${191+Math.round(34*i/100)} ${213+Math.round(23*i/100)} ${237+Math.round(13*i/100)})`);
+function blendedRain(mm) {
+  for (const edge of [1,4,10]) {
+    const t=(mm/edge-.9)*5;
+    if (t>0 && t<1) return `color-mix(in srgb, ${rainColour(edge)} ${Math.round(t*100)}%, ${rainColour(edge/2)})`;
+  }
+  return rainColour(mm);
+}
+
 function paintShade(canvas,sample,o,next,mix=0) {
   const ctx=canvas.getContext("2d");
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -48,12 +59,13 @@ function paintShade(canvas,sample,o,next,mix=0) {
     if (cloud>0) {
       // A smooth falloff softens thin edges without inventing cloud cells.
       const density=cloud/100;
-      ctx.fillStyle=density>.72?"#e1ecfa":"#bfd5ed";
+      // Continuous colour ramp avoids flashing as a cell crosses a threshold.
+      ctx.fillStyle=cloudPalette[Math.min(100,Math.round(cloud))];
       ctx.globalAlpha=.33*density*density*(3-2*density);
       ctx.fillRect(x/4,y/4,1,1);
     }
     if (rain>0) {
-      ctx.fillStyle=rainColour(rain);
+      ctx.fillStyle=rainPalette[Math.min(1200,Math.round(rain*100))];
       ctx.globalAlpha=Math.min(.7,.22+.19*Math.sqrt(rain))*Math.min(1,rain*10);
       ctx.fillRect(x/4,y/4,1,1);
     }
@@ -81,7 +93,8 @@ export function drawField(card,frame,scale,nextFrame) {
       if (!card.isConnected || !shade.isConnected || !card.modelPlaying || card.offscreen || document.hidden) return;
       const mix=Math.max(0,Math.min(1,1-(card.modelNext-Date.now())/1500));
       if (now-last>=120 || mix===1) {
-        paintShade(shade,sample,card.options,next,mix);
+        // Ease between hours to avoid a sharp stop at each forecast boundary.
+        paintShade(shade,sample,card.options,next,mix*mix*(3-2*mix));
         last=now;
       }
       if (mix<1) card.cloudFrame=requestAnimationFrame(transition);

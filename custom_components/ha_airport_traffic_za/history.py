@@ -42,6 +42,8 @@ def activity(samples):
     links = defaultdict(list)
     groups = {k: defaultdict(list) for k in ("airlines", "types", "visits", "totals", "hours")}
     peaks = {}
+    totals = Counter()
+    counts = Counter()
     for track, p in samples:
         if p["uncertain"]:
             continue
@@ -66,8 +68,17 @@ def activity(samples):
         if not p["ground"]:
             for key in ("speed", "alt"):
                 v = p.get(key)
-                if v is not None and (key not in peaks or v > peaks[key]["value"]):
-                    peaks[key] = {"value": v, "name": track["name"], "time": p["time"], "key": key}
+                if not isinstance(v, (int, float)) or not isfinite(v):
+                    continue
+                totals[key] += v
+                counts[key] += 1
+                if key not in peaks or v > peaks[key]["value"]:
+                    peaks[key] = {
+                        "value": v,
+                        "name": track["name"],
+                        "time": p["time"],
+                        "key": track["key"],
+                    }
     for ident, (airline, kind) in aircraft.items():
         groups["airlines"][airline or "Unknown"].extend(links[ident])
         groups["types"][kind or "Unknown"].extend(links[ident])
@@ -81,6 +92,7 @@ def activity(samples):
         "airlines": airlines.most_common(),
         "types": types.most_common(),
         "peaks": peaks,
+        "means": {k: round(totals[k] / n) for k, n in counts.items()},
         "movements": movements,
         "visits": visits.most_common(20),
         "groups": {
@@ -295,6 +307,8 @@ class FlightHistory:
                 {
                     "day": datetime.fromtimestamp(day / 1000, SAST).date().isoformat(),
                     "polls": 0,
+                    "hourly": [None] * 24,
+                    "covered_ms": 0,
                     "first": None,
                     "last": None,
                     "gaps": 0,
@@ -312,6 +326,13 @@ class FlightHistory:
             if 0 <= i < 7:
                 row = days[i]
                 row["polls"] += 1
+                midnight = start + (i - 6) * DAY
+                hour = int((stamp - midnight) // 3600000)
+                if row["hourly"][hour] is None:
+                    row["hourly"][hour] = set()
+                # Each successful poll represents at most one polling interval.
+                # Count only the union of those intervals within this SAST day.
+                row["covered_ms"] += max(0, min(interval * 1000, stamp - (row["last"] or midnight)))
                 row["first"] = row["first"] or stamp
                 if row["last"] and stamp - row["last"] > (interval + 120) * 1000:
                     row["gaps"] += 1
@@ -323,11 +344,17 @@ class FlightHistory:
                     continue
                 row = days[i]
                 row["aircraft"].add(t["id"])
+                hour = datetime.fromtimestamp(p["batch"] / 1000, SAST).hour
+                if row["hourly"][hour] is None:
+                    row["hourly"][hour] = set()
+                row["hourly"][hour].add(t["id"])
                 if p.get("event") in ("arrival", "departure"):
                     row[p["event"] + "s"] += 1
         for i, row in enumerate(days):
             midnight = start + (i - 6) * DAY
             margin = (interval + 120) * 1000
+            row["hourly"] = [None if ids is None else len(ids) for ids in row["hourly"]]
+            row["coverage"] = round(row.pop("covered_ms") * 100 / DAY, 1) if row["polls"] else None
             row["aircraft"] = len(row["aircraft"]) if row["polls"] else None
             row["partial"] = bool(
                 row["polls"]

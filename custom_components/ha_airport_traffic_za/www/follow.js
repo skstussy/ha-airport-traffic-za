@@ -76,8 +76,10 @@ function autoZoom(card, p) {
   if (!p || p.uncertain) return card.zoom;
   const radius = card.data.radius_km;
   const horizon = (p.speed_kt || 0) * 1.852 / 60;
-  const detail = p.ground ? 3 : p.approach === "final" ? 6 :
-    p.altitude_ft > 10000 || p.speed_kt > 300 ? 25 : 12;
+  const close=p.approach==="final" || /taking off|initial climb/i.test(phase(p));
+  const detail = p.ground ? 3 : close ? 6 : p.approach ? 12 :
+    p.altitude_ft > 10000 || p.speed_kt > 300 ? 25 :
+    (p.altitude_ft>0 && p.altitude_ft<3000 && p.speed_kt<140 ? 8 : 12);
   const needed = Math.max(detail, horizon * 1.5,
     p.approach ? (p.airport_distance_km ?? p.distance_km) * 1.2 : 0);
   return [8, 4, 2, 1].find(z => radius / z >= needed) || 1;
@@ -482,8 +484,8 @@ function elapsedTime(start, end) {
 
 export function tickFollow(card) {
   if (!card.session || card.session.archived) return;
-  const duration = card.shadowRoot.querySelector("[data-duration-start]");
-  if (duration) duration.textContent = elapsedTime(Number(duration.dataset.durationStart), Date.now());
+  for (const duration of card.shadowRoot.querySelectorAll("[data-duration-start]"))
+    duration.textContent = elapsedTime(Number(duration.dataset.durationStart), Date.now());
   const [tone, status, next] = signal(card);
   for (const label of card.shadowRoot.querySelectorAll("[data-signal]")) {
     if (label.textContent !== status) {
@@ -553,36 +555,45 @@ function summary(card,points) {
   return `<div class="flight-summary"><b>Flight summary · ${label}</b>
     <small>${stamp(first)} → ${stamp(last)} SAST</small>
     ${outcome?`<small>${esc(outcome)}</small>`:""}
-    <small>${legs?`Climb ${num(up," ft")} · Descent ${num(down," ft")}`:"Insufficient altitude samples"} · ${points.length} report${points.length===1?"":"s"}</small>
+    <small>${points.every(p=>p.ground)?"Ground reports only":legs?`Climb ${num(up," ft")} · Descent ${num(down," ft")}`:"Insufficient altitude samples"} · ${points.length} report${points.length===1?"":"s"}</small>
     ${!card.replay && points.length>1?'<button class="instrument-toggle" data-action="summary-replay">Replay track</button>':""}</div>`;
 }
 
-function progress(points) {
-  if (points.length<2) return "";
-  const valid = p => !p.uncertain;
-  const peak = (k,unit) => {
-    const values = points.filter(valid).map(p=>p[k]).filter(Number.isFinite);
-    return values.length ? num(Math.max(...values),unit) : "—";
-  };
+const validFix = p => !p.uncertain;
+function peakReading(points,k,unit) {
+  const values=points.filter(validFix).map(p=>p[k]).filter(Number.isFinite);
+  return values.length ? num(Math.max(...values),unit) : "—";
+}
+
+function distanceStats(points) {
   let km = 0, legs = 0, latest = null;
   for (let i=1; i<points.length; i++) {
     const a=points[i-1], b=points[i];
-    if (b.gap || !valid(a) || !valid(b)) continue;
+    if (b.gap || !validFix(a) || !validFix(b)) continue;
     const distance = Math.hypot(b.x-a.x,b.y-a.y);
     km += distance;
     if (i===points.length-1) latest=distance;
     legs++;
   }
+  return {km,legs,latest};
+}
+
+function progress(points) {
+  if (points.length<2) return "";
+  const {km,legs,latest}=distanceStats(points);
   const a=points[0], b=points.at(-1);
-  const delta = points.length>1 && valid(a) && valid(b) && [a.alt,b.alt].every(Number.isFinite) ? b.alt-a.alt : null;
-  const speed = points.length>1 && valid(a) && valid(b) && [a.speed,b.speed].every(Number.isFinite) ? b.speed-a.speed : null;
+  if (points.every(p=>p.ground)) return `<div class="progress ground-progress">
+    <span>Ground track<b>${legs?km.toFixed(2)+" km":"—"}</b></span>
+    <span>On radar<b>${elapsedTime(a.time,b.time)}</b></span></div>`;
+  const delta = validFix(a) && validFix(b) && [a.alt,b.alt].every(Number.isFinite) ? b.alt-a.alt : null;
+  const speed = validFix(a) && validFix(b) && [a.speed,b.speed].every(Number.isFinite) ? b.speed-a.speed : null;
   return `<div class="progress">
     <span>Track distance<b>${legs ? km.toFixed(1)+" km" : "—"}</b></span>
     <span>Last segment<b>${latest===null?"—":latest.toFixed(1)+" km"}</b></span>
     <span>Altitude change<b>${delta>0 ? "+" : ""}${num(delta," ft")}</b></span>
     <span>Speed change<b>${speed>0 ? "+" : ""}${num(speed," kt")}</b></span>
-    <span>Peak altitude<b>${peak("alt"," ft")}</b></span>
-    <span>Top speed<b>${peak("speed"," kt")}</b></span>
+    <span>Peak altitude<b>${peakReading(points,"alt"," ft")}</b></span>
+    <span>Top speed<b>${peakReading(points,"speed"," kt")}</b></span>
   </div>`;
 }
 
@@ -604,10 +615,11 @@ function changeMarker(points,i,key) {
 function graphs(card) {
   const points = card.replay?.points || card.session.points;
   const index = card.replay?.index ?? points.length-1;
-  if (card.replay && points.length===1) return "";
+  if ((card.replay && points.length===1) || (points.every(p=>p.ground) && !points.some(p=>Number.isFinite(p.speed)))) return "";
+  const onlySpeed=points.every(p=>p.ground);
   const events=["alt","speed"].map(key=>changeMarker(points,index,key)).filter(Boolean);
   const marked=points.some((_,i)=>changeMarker(points,i,"alt") || changeMarker(points,i,"speed"));
-  return `<div class="series-grid">${chart(points,index,"alt","Altitude"," ft")}${chart(points,index,"speed","Ground speed"," kt")}</div>
+  return `<div class="series-grid">${onlySpeed?"":chart(points,index,"alt","Altitude"," ft")}${points.some(p=>Number.isFinite(p.speed))?chart(points,index,"speed","Ground speed"," kt"):""}</div>
     ${points.length>1?"<small>Tap a graph to inspect a report</small>":""}
     ${marked?`<small class="amber">◆ ${events.join(" · ") || "Climb / descent on altitude · Turn on speed"}</small>`:""}`;
 }
@@ -679,6 +691,44 @@ function airportPanel(card,compact) {
   </section>`;
 }
 
+function contactNote(card,fix) {
+  if (card.replay || (!card.lost && !fix.gap)) return "";
+  const lost=card.lost;
+  return `<small class="contact-note ${lost?"amber":"mint"}" role="status">
+    ${lost?`Last contact · ${clock(fix.time,true)} SAST · Watching for contact until ${clock(card.followDeadline,true)}`:
+    `Contact restored · ${clock(fix.time,true)} SAST · Track resumes after a gap`}</small>`;
+}
+
+function vectorReadout(fix) {
+  const heading=trackKnown(fix.track)?`<span title="Ground track"><i style="transform:rotate(${fix.track}deg)">↑</i> ${course(fix)}</span>`:"";
+  const rate=fix.vertical;
+  const climb=!fix.ground && Number.isFinite(rate)?`<span title="Vertical speed">${rate>0?"↗":rate<0?"↘":"→"} ${num(rate," ft/min")}</span>`:"";
+  return heading+climb;
+}
+
+function strip(card,points) {
+  const fix=points.at(-1), {legs,km}=distanceStats(points);
+  const time=elapsedTime(points[0].time,fix.time);
+  const live=!card.lost && !card.replay;
+  const since=Number.isFinite(card.session.started)?card.session.started:points[0].time;
+  const speed=Number.isFinite(fix.speed)?`<span>${num(fix.speed," kt")}</span>`:"";
+  return `<div class="flight-strip" aria-label="Flight instruments">
+    ${fix.ground?'<span>Ground</span>':`<span>${num(fix.alt," ft")}</span>`}${speed}${vectorReadout(fix)}
+    ${legs?`<span>${km.toFixed(fix.ground?2:1)} km</span>`:""}
+    ${live?`<span title="Time following" data-duration-start="${Number(since)}">${elapsedTime(since,Date.now())}</span>`:`<span>${points.length>1?time:"1 report"}</span>`}</div>`;
+}
+
+export function miniPanel(card) {
+  if (!card.mini || !card.session || card.replay || card.layers) return "";
+  const {points,name}=card.session;
+  const fix=points.at(-1);
+  return `<div class="mini-follow" role="group" aria-label="Compact Follow">
+    <button data-action="mini" title="Hide mini panel" aria-label="Hide mini panel">×</button>
+    <b>${esc(name)}</b> &nbsp; ${signalLabel(card)}
+    ${strip(card,points)}${card.lost?`<small>Last report · ${clock(fix.time,true)} SAST</small>`:""}
+    </div>`;
+}
+
 export function compactFollow(card, p) {
   if (card.session.airport) return airportPanel(card,true);
   const r = card.replay;
@@ -688,7 +738,8 @@ export function compactFollow(card, p) {
   return `<div class="scope-info compact-follow">
     <div class="follow-heading"><b>${esc(fix.name || card.session.name)}</b>
     ${r ? `<strong class="amber">${r.points.length===1?"Recorded position":"Replay"} · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + (card.lost ? " · Last known " : " · Observed ") + age}</div>
-    <small>${esc(phaseText(card,p))} · ${num(fix.alt," ft")} · ${num(fix.speed," kt")} · ${course(fix)}</small>
+    <small>${esc(phaseText(card,p))}</small>
+    ${strip(card,points)}${contactNote(card,fix)}
     ${r ? "" : `<small data-countdown>${signal(card)[2].replace("Next in","Radar in")}</small>${projectionLabel(card,points)}`}
     ${timeline(card,true)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
@@ -718,6 +769,7 @@ export function followPanel(card, p, home) {
   const header = `<section class="tracker" aria-label="Aircraft tracking">
     <div class="track-row">
       <b>${esc(last.name || s.name)} ${r ? `<span class="amber">${r.points.length===1 ? "Recorded position" : `Replay · ${r.index+1}/${r.points.length}`}</span>` : signalLabel(card)}</b>
+      ${r?"":`<button data-action="mini" aria-pressed="${!!card.mini}">Mini panel</button>`}
       ${s.archived ? "" : `<button data-action="auto" aria-pressed="${s.auto === true}" ${card.lost || r ? "disabled" : ""}>Auto zoom</button>`}
       ${s.archived ? '<span class="archive-label">History</span>' : '<button data-action="stop-follow">Stop</button>'}
     </div>
@@ -730,12 +782,13 @@ export function followPanel(card, p, home) {
     ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
       <small>${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
-    <div class="instruments">
+    ${contactNote(card,last)}
+    ${last.ground?strip(card,points):`<div class="instruments">
       ${metric("Altitude",num(last.alt," ft"))}
       ${metric("Ground speed",num(last.speed," kt"))}
-      ${metric("Track",course(last))}
-      ${metric("Vertical speed",num(last.vertical," ft/min"))}
-    </div>
+      ${metric("Track",trackKnown(last.track)?`<i class="track-arrow" style="transform:rotate(${last.track}deg)">↑</i> ${course(last)}`:"—")}
+      ${metric("Vertical speed",(Number.isFinite(last.vertical)?last.vertical>0?"↗ ":last.vertical<0?"↘ ":"":"")+num(last.vertical," ft/min"))}
+    </div>`}
     ${bearing ? `<small>From home · ${esc(bearing)}</small>` : ""}
     ${airportProgress(card,last)}${weatherInstruments(card,last,points)}
     <div class="track-meta timing">

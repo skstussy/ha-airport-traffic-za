@@ -87,7 +87,7 @@ function profile(p, home, places) {
   const code = p.operator;
   const country = Object.hasOwn(countries, code) && countries[code];
   const carrier = country ? `<img class="carrier" alt="" src="${routeIcon(code + ".png")}">
-    <img class="nation" alt="${country}" src="${routeIcon("flag-" + country + ".svg")}">` : "";
+    <img class="nation" alt="${country}" title="Operator country · ${country}" src="${routeIcon("flag-" + country + ".svg")}">` : "";
   const kind = aircraftIcon(p.aircraft_type)[0];
   const name = modelName(p.aircraft_type);
   const route = p.origin && p.destination ? `<div class="profile-route">
@@ -106,10 +106,14 @@ function profile(p, home, places) {
   if (p.trend?.altitude != null) metrics.push(["Altitude change", trend(p.trend.altitude, "ft")]);
   if (p.trend?.speed != null) metrics.push(["Speed change", trend(p.trend.speed, "kt")]);
   return `<div class="extra">
-    <div class="profile"><b>${esc(name || p.aircraft_type || "Unknown type")}</b>
+    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${jet(0,42,p.aircraft_type)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
       <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
       ${p.airline ? `<div class="operator">${carrier}${esc(p.airline)} ${esc(p.booking_code || p.flight_number || "")}</div><small>Airline inferred from callsign · Aircraft type from radar</small>` : ""}
       ${route}
+      ${!p.aircraft_type?'<small class="identity-note">The feed did not supply an aircraft type.</small>':!name?'<small class="identity-note">Type code reported. Model details unavailable.</small>':""}
+      ${!p.airline?'<small class="identity-note">No airline match for this callsign.</small>':""}
+      ${p.registration?`<button class="reg-history" data-action="registration-history" data-registration="${esc(p.registration)}">${icon("clock",15)} ${esc(p.registration)} · Sightings here ›</button>`:
+        '<small class="identity-note">Registration unavailable. Only the reported identifier can be shown.</small>'}
     </div>
     ${metrics.map(([name, value]) => `<div><small>${name}</small><b>${value}</b></div>`).join("")}
   </div>`;

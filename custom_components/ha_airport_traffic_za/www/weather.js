@@ -113,6 +113,47 @@ export function followWeather(card, fix) {
   </button>`;
 }
 
+// Rank geometric runway ends by observed headwind only. This never indicates ATC use.
+export function windAlignment(icao,w) {
+  if (!w || !direction(w) || w.wind_sector?.length || !finite(Date.parse(w.observed)) ||
+      Math.abs(Date.now()-Date.parse(w.observed))>5400000) return "";
+  const ends=(runways[icao] || []).flatMap(row=>[row[0],row[3]].map((id,i)=>{
+    const bearing=bearingOf(row)+i*Math.PI;
+    return {id,bearing,head:w.speed_kt*Math.cos(w.wind*deg-bearing)};
+  })).sort((a,b)=>b.head-a.head);
+  const best=ends[0];
+  if (!best || best.head<0.1) return "";
+  const top=ends.filter(e=>best.head-e.head<.1).map(e=>esc(e.id)).join(" / ");
+  return `<div class="alignment"><b>Most headwind · RWY ${top}</b>
+    <small>${components(w,best.bearing).join(" · ")} · estimate</small>
+    <small>Observed wind only · Actual runway in use unknown</small></div>`;
+}
+
+export function stationComparison(card,frame,label) {
+  const w=card.weather, row=frame?.cells?.[12];
+  if (!w || !row || !finite(Date.parse(w.observed))) return "";
+  const [mm,,speed,dir,d={}]=row;
+  const observed=Date.parse(w.observed);
+  const stale=Math.abs(Date.now()-observed)>5400000;
+  const differences=[];
+  const rain=w.phenomena?.includes("rain") || w.weather_codes?.some(code=>code.includes("RA"));
+  if (rain && mm===0) differences.push("Rain reported locally despite a dry model hour");
+  if (finite(speed) && finite(w.speed_kt) && Math.abs(w.speed_kt-speed)>=5) differences.push("Wind speeds differ by ≥5 kt");
+  if (direction(w) && speed>=3 && w.speed_kt>=3 && finite(dir) && Math.abs((w.wind-dir+540)%360-180)>=60)
+    differences.push("Wind directions differ by ≥60°");
+  if (finite(w.temperature_c) && finite(d.temp) && Math.abs(w.temperature_c-d.temp)>=3)
+    differences.push("Temperatures differ by ≥3°C");
+  const station=[warnings(w)||cloudText(w),num(w.temperature_c,"°C")].join(" · ");
+  const model=label+" · "+(finite(d.temp)?d.temp+"°C":"—");
+  return `<div class="wx-compare">
+    <div><b>Observed · ${clock(w.observed)}</b><span>${esc(station)}</span>
+    <span>${esc(from(w))} · ${num(w.speed_kt," kt")}</span></div>
+    <div><b>Model · ${clock(frame.time*1000)}</b><span>${esc(model)}</span>
+    <span>${finite(dir)&&speed>0?Math.round(dir)+"° ":""}${num(speed," kt")}</span><span>${finite(mm)?mm+" mm · 1 h":"Rain estimate unavailable"}</span></div>
+    ${stale?'<small class="amber">Older observation · comparison paused</small>':differences.length?`<small class="amber">${differences.join(" · ")}. Station and hourly grid samples can differ.</small>`:""}
+    </div>${windAlignment(card.icao,w)}`;
+}
+
 function runwayRows(icao,w) {
   if (!direction(w)) return "<small>Runway components need a steady reported direction.</small>";
   // METAR uses true north. Runway numbers are rounded magnetic headings.
@@ -150,7 +191,7 @@ export function weatherDetails(icao,w) {
     ${direction(w) && w.wind_sector?.length===2 ? `<small>Direction varies · ${esc(w.wind_sector.join("° – "))}° from true north</small>`:""}
     <small>Clouds · heights above airport</small>${esc(cloudText(w))}
     <h4>Runway wind · estimated</h4>
-    ${runwayRows(icao,w)}
+    ${windAlignment(icao,w)}${runwayRows(icao,w)}
     <small>Arrows show airflow with each runway heading up. L / R indicates the side the wind comes from. Surface observations only. For display, never for flight planning.</small>
     <code>${esc(w.report || "Raw report unavailable")}</code></div>`;
 }

@@ -1,6 +1,7 @@
 // Forecasts are hourly model samples. Keep them separate from airport observations.
 import {clock,esc,icon} from "./ui.js";
 import {compass,trackKnown} from "./aircraft.js";
+import {stationComparison} from "./weather.js";
 export function modelEnabled(card) {
   const o=card.options;
   return o.weather && (o.modelWind || o.modelRain || o.modelCloud || o.modelRisk);
@@ -160,7 +161,7 @@ export function forecastPanel(card) {
   return `<section class="outlook">${head}
     <div class="outlook-body">
       <small>${esc(card.icao)} · Hourly estimates · SAST · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></small>
-      ${ready?`<div class="outlook-options">
+      ${ready?`${stationComparison(card,frames[0],condition(cells[0]?.[4]?.code))}<div class="outlook-options">
         <span>${card.online?"Select an hour to update the map":"Radar offline"}</span>
         <button data-action="forecast-span" aria-label="12 hour forecast" aria-pressed="${span===12}">${span===12?"Show 6 h":"Show 12 h"}</button>
       </div><small class="extremes">${extremes.join(" · ")}</small>${outlookBands(card,cells,frames)}

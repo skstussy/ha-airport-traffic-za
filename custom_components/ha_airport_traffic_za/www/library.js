@@ -92,8 +92,9 @@ export function openLibrary(card, action, filter=null) {
       if (!tracks || pending) return;
       // Keep the button under the pointer stable when a new radar report arrives.
       const existing=new Map([...list.children].map(b=>[b.dataset.record,b]));
-      const keys=filter && new Set(filter.keys);
+      const keys=filter?.keys && new Set(filter.keys);
       for (const t of tracks) {
+        if (filter?.registration && normal(t.registration || "")!==normal(filter.registration)) continue;
         if (keys && !keys.has(t.key)) continue;
         if (date.value && (sastDate(t.start)>date.value || sastDate(t.end)<date.value)) continue;
         if (!normal([t.name,t.registration,t.type,t.booking,t.flight,sastDate(t.start),sastDate(t.end)].join(" ")).includes(term)) continue;
@@ -116,6 +117,8 @@ export function openLibrary(card, action, filter=null) {
     }
     status.textContent = list.children.length ? "" : !search && !tracks.length ?
       "No recorded aircraft yet. History builds with radar updates." : "No matches";
+    if (filter?.registration && list.children.length)
+      status.textContent=`${list.children.length} retained track${list.children.length===1?"":"s"} for ${filter.registration} at ${card.icao} · Includes current reports`;
   }
   field.oninput = draw;
   list.onclick = async e => {
@@ -212,13 +215,28 @@ function trendChart(trend) {
   const day=day=>day.slice(8)+"/"+day.slice(5,7);
   const total=d=>d?.aircraft==null?"—":d.aircraft+(d.partial?"*":"");
   const bars=trend.map(d=>`<button data-day="${d.day}" ${d.polls?"":"disabled"}
-      aria-label="${d.day} · ${total(d)} aircraft" title="${d.day} · ${d.arrivals} arrivals · ${d.departures} departures">
+      aria-label="${d.day} · ${total(d)} aircraft" title="${d.day} · ${d.polls?d.arrivals+' arrivals · '+d.departures+' departures':'No retained data'}">
       <b>${total(d)}</b><i style="height:${Math.max(2,48*d.aircraft/max)}px"></i><small>${day(d.day)}</small></button>`).join("");
   const coverage=last.polls?`${clock(last.first,true)}–${clock(last.last,true)} SAST · ${last.polls} updates · ${last.gaps} long gaps`:"No recorded updates on this day";
   return `<div class="coverage"><b>${last.day===sastDate(Date.now())?"Today / yesterday":"Selected / previous day"}</b>
     <small>Aircraft ${total(last)} / ${total(prior)} · Arrivals ${last.polls?last.arrivals:"—"} / ${prior?.polls?prior.arrivals:"—"} · Departures ${last.polls?last.departures:"—"} / ${prior?.polls?prior.departures:"—"}</small>
-    <small>${coverage}</small></div>
+    <small>${coverage}</small>
+    ${last.coverage!=null?`<small class="coverage-label" title="Estimate based on polling intervals, including updates with no aircraft">≈ ${last.coverage}% of 24 h covered · SAST</small>`:""}</div>
     <div class="week">${bars}</div><small>7 days · * Partial day · — No retained data</small>`;
+}
+
+function heatmap(trend) {
+  if (!trend?.some(d=>d.hourly)) return "";
+  const peak=Math.max(1,...trend.flatMap(d=>d.hourly||[]));
+  const axis=Array.from({length:24},(_,i)=>`<small>${i%3===0?String(i).padStart(2,"0"):""}</small>`).join("");
+  return `<details class="heat"><summary>Hourly heatmap · 7 days</summary>
+    <div class="heat-scroll"><div class="heat-grid"><span></span>${axis}
+    ${trend.map(d=>`<small>${d.day.slice(8)}/${d.day.slice(5,7)}</small>${Array.from({length:24},(_,i)=>{
+      const n=d.hourly?.[i], label=`${d.day} · ${String(i).padStart(2,"0")}:00 · ${n==null?"No data":n+" aircraft"}`;
+      return `<button title="${label}" aria-label="${label}" data-heat="${d.day}" data-slot="${i}"
+        style="--heat:${n?0.2+0.8*n/peak:0}" ${n?"":"disabled"}>${n==null?"·":n}</button>`;
+    }).join("")}`).join("")}</div></div>
+    <small>Aircraft per hour · SAST · Brighter cells are busier. A dot means no data. Select a count for replay.</small></details>`;
 }
 
 function activitySummary(a,trend) {
@@ -226,8 +244,8 @@ function activitySummary(a,trend) {
   const stamp=i=>String(i).padStart(2,"0")+":00";
   const stat=(label,value,key)=>`<button class="stat" data-group="totals" data-label="${label}" ${key?`data-key="${esc(key)}"`:value && value!=="—"?"":"disabled"}>
     <small>${label}</small><strong>${value}</strong></button>`;
-  const rank=(items,title,group)=>`<details><summary>${title}</summary>${items.map(([name,n])=>
-    `<button class="rank" data-group="${group}" data-label="${esc(name)}"><span>${esc(name)}</span><b>${n} ›</b></button>`).join("")}</details>`;
+  const rank=(items,title,group)=>`<details><summary>${title}</summary>${items.map(([name,n],index)=>
+    `<button class="rank" data-group="${group}" data-label="${esc(name)}"><span><em>${index+1}</em> ${esc(name)}</span><b>${n} ›</b></button>`).join("")}</details>`;
   const record=(key,unit)=>{
     const v=a.peaks[key];
     return v?`${num(v.value,unit)}<small>${esc(v.name)} · ${clock(v.time)}</small>`:"—";
@@ -240,6 +258,8 @@ function activitySummary(a,trend) {
     <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
     <small>${peak?`Busiest hour · ${stamp(a.hourly.indexOf(peak))} · ${peak} aircraft. Tap a bar to select that hour.`:"No reliable observations for this date."}</small>
     <div class="hour-info"></div>
+    ${heatmap(trend)}
+    ${a.means && (a.means.alt!=null || a.means.speed!=null)?`<div class="means"><small>Airborne averages · per report</small><b>${num(a.means.alt," ft")} · ${num(a.means.speed," kt")}</b></div>`:""}
     ${a.movements?`<details><summary>Arrivals and departures by hour</summary>${a.movements.map(([arr,dep],i)=>a.hourly[i]?
       `<button class="rank" data-group="hours" data-label="${i}"><span>${stamp(i)}</span><b>${arr} in · ${dep} out ›</b></button>`:"").join("") || "<small>No movements</small>"}</details>`:""}
     ${peak?`<div class="activity-stats records">${stat("Highest",record("alt"," ft"),a.peaks.alt?.key)}${stat("Fastest",record("speed"," kt"),a.peaks.speed?.key)}</div>
@@ -256,13 +276,15 @@ function openActivity(card) {
     <div class="library-body">
       <select aria-label="Activity date in SAST">${dateChoices(card.preview?2:168)}</select>
       <div class="activity-data"></div>
-      <div class="play-dock"><div class="activity-title">Airport replay · SAST</div>
+    </div>
+    <div class="play-dock"><details><summary class="range-label">All day · Edit times (SAST)</summary>
       <div class="range-fields"><label>From<input type="time" value="00:00"></label>
-        <label>Through<input type="time" value="23:59"></label></div>
+        <label>Through<input type="time" value="23:59"></label></div></details>
       <button class="play-airport">Replay airport</button><small role="status"></small></div>
     </div>`;
   const date=dialog.querySelector("select"), body=dialog.querySelector(".activity-data");
   const [from,to]=dialog.querySelectorAll("input");
+  const timeLabel=dialog.querySelector(".range-label");
   const play=dialog.querySelector(".play-airport"), status=dialog.querySelector("[role=status]");
   const command=historyCommand(card);
   let selection,filter,activity,sequence=0;
@@ -291,10 +313,12 @@ function openActivity(card) {
       activity=result.activity;
       const day=date.value;
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
-      const expanded=[...body.querySelectorAll("details")].map(d=>d.open);
+      const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.querySelector("summary").textContent));
+      const scroll=dialog.querySelector(".library-body").scrollTop;
       body.innerHTML=activitySummary(activity,trend);
       markHour();
-      body.querySelectorAll("details").forEach((d,i)=>d.open=!!expanded[i]);
+      body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.querySelector("summary").textContent));
+      dialog.querySelector(".library-body").scrollTop=scroll;
     } catch {
       if (token===sequence) body.textContent="Activity unavailable. Check the radar connection.";
     }
@@ -303,6 +327,7 @@ function openActivity(card) {
   function markHour() {
     const start=from.valueAsNumber/60000,end=to.valueAsNumber/60000;
     const index=start%60===0 && end-start===59 ? start/60 : -1;
+    timeLabel.textContent=(start===0 && end===1439?"All day":(from.value||"—")+"–"+(to.value||"—"))+" · Edit times (SAST)";
     for (const el of body.querySelectorAll("[data-hour-index]"))
       el.setAttribute("aria-pressed",String(Number(el.dataset.hourIndex)===index));
     const row=activity?.movements?.[index];
@@ -313,6 +338,19 @@ function openActivity(card) {
   body.onclick=e=>{
     if (play.disabled) return;
     const data=e.target.closest("button")?.dataset;
+    if (data?.heat) {
+      if (![...date.options].some(o=>o.value===data.heat)) return;
+      const changed=date.value!==data.heat;
+      date.value=data.heat;
+      const hour=data.slot.padStart(2,"0");
+      from.value=hour+":00";to.value=hour+":59";markHour();
+      status.textContent=`Selected ${date.value} · ${hour}:00–${hour}:59 SAST`;
+      if (changed) {
+        body.textContent="Loading…";
+        refresh();
+      }
+      return;
+    }
     if (data?.day && [...date.options].some(o=>o.value===data.day)) {
       date.value=data.day;date.onchange();return;
     }

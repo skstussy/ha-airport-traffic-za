@@ -884,6 +884,10 @@ def test_interactive_forecast_and_auto_winds(browser, width):
     page.locator(".outlook-button").click()
     assert page.locator(".trends svg").count() == 3
     assert "Sunset between 18:00 and 19:00" in page.locator(".day-change").inner_text()
+    compare = page.locator(".wx-compare")
+    assert "Observed" in compare.inner_text() and "Model" in compare.inner_text()
+    assert "Wind directions differ" in compare.inner_text()
+    assert "Most headwind · RWY" in page.locator(".outlook .alignment").inner_text()
     page.locator("[data-action=forecast-span]").click()
     assert page.locator(".outlook-hour").count() == 13
     assert page.locator("[data-offset='9']").is_disabled()
@@ -926,13 +930,16 @@ def test_interactive_forecast_and_auto_winds(browser, width):
     page.locator("[data-hour='4']").click()
     assert not page.locator(".flow").count()
     assert "unavailable" in page.locator(".wind-altitude").inner_text()
+    assert page.locator("[data-action=surface-wind]").is_visible()
     page.locator("[data-action=model-cell]").click()
     assert "850 hPa · unavailable" in page.locator(".model-detail").inner_text()
     page.locator("[data-hour='0']").click()
     assert "850 hPa · ~4921 ft MSL" in page.locator(".model-detail").inner_text()
     page.locator("[data-action=model-cell]").click()
     page.get_by_label("Fullscreen radar").click()
+    page.get_by_label("Exit fullscreen").wait_for()
     page.locator("[data-hour='6']").click()
+    page.locator('.wx-hud .outlook-hour[data-offset="6"][aria-pressed="true"]').wait_for()
     assert page.locator(".outlook-strip").evaluate("""s=>{
       const r=s.querySelector('[aria-pressed=true]').getBoundingClientRect(),p=s.getBoundingClientRect();
       return r.left>=p.left-1 && r.right<=p.right+1 && s.scrollLeft>0;
@@ -2558,9 +2565,10 @@ def test_airport_activity_replay(browser, width):
         if (m.until_minute) return {frames:m.from_minute===600?[]:frames};
         if (m.day) return {hours:24,trend:Array.from({length:7},(_,i)=>({
             day:"2026-12-"+(10+i),polls:i<5?0:100,first:start-9000000,last:start,gaps:0,
-            aircraft:i<5?null:i===5?29:34,arrivals:12,departures:9,partial:true
+            aircraft:i<5?null:i===5?29:34,arrivals:12,departures:9,partial:true,coverage:i<5?null:42.7,
+            hourly:Array.from({length:24},(_,h)=>i<5 || h>14?null:h===13?15:0)
           })),activity:{aircraft:34,arrivals:12,departures:9,
-          groups:{totals:{Aircraft:["one"]},airlines:{Airlink:["one"]}},
+          means:{alt:5600,speed:220},groups:{totals:{Aircraft:["one"]},airlines:{Airlink:["one"]}},
           movements:Array.from({length:24},(_,h)=>h===13?[3,2]:[0,0]),visits:[["ZS-SZF",3]],
           hourly:[1,0,0,0,0,1,3,5,6,8,7,9,12,15,12,0,0,0,0,0,0,0,0,0],
           airlines:[["Airlink",12],["FlySafair",10],["Other",12]],types:[["B738",10],["E190",9],["A320",8],["Other",7]],
@@ -2587,6 +2595,18 @@ def test_airport_activity_replay(browser, width):
     assert page.locator(".week button").count() == 7
     assert "34* / 29*" in page.locator(".coverage").inner_text()
     assert page.locator(".play-airport").bounding_box()["y"] < 735
+    assert "42.7%" in page.locator(".coverage-label").inner_text()
+    assert "220 kt" in page.locator(".means").inner_text()
+    page.locator(".range-label").click()
+    assert page.locator(".range-fields").is_visible()
+    page.locator(".range-label").click()
+    page.locator(".heat summary").click()
+    assert page.locator(".heat-grid button").count() == 168
+    page.locator('[data-heat="2026-12-16"][data-slot="13"]').click()
+    assert "13:00–13:59" in page.locator(".range-label").inner_text()
+    assert page.locator(".activity").evaluate(
+        """d=>d.querySelector(".library-body").getBoundingClientRect().bottom<=d.querySelector(".play-dock").getBoundingClientRect().top+1"""
+    )
     page.get_by_text("Airlines", exact=True).click()
     assert "Airlink" in page.locator(".activity-data").inner_text()
     page.locator("[data-group=airlines]").first.click()
@@ -2649,7 +2669,10 @@ def test_personal_favourites_and_sightings(browser, width):
         if(m.type.endsWith("/history"))return {hours:24,tracks:[
           {key:"seen",name:"SAA327",count:1,start:Date.now(),end:Date.now()},
           {key:"other",name:"OTHER",count:1,start:Date.now(),end:Date.now()}]};
-        if(m.action==="save_favourite")favourites=[{...m,sightings:[{icao:"FACT",name:"SAA327",time:Date.now(),key:"seen"}]}];
+        if(m.action==="save_favourite")favourites=[{...m,
+          visits:[{icao:"FACT",id:"ABC",registration:"ZS-SZF",callsign:"=1+1",last:Date.now(),first:Date.now()-10000},
+          {icao:"FAOR",id:"ABC",registration:"ZS-SZF",callsign:"SAA327",last:Date.now()-80000,first:Date.now()-90000}],
+          sightings:[{icao:"FACT",name:"SAA327",time:Date.now(),key:"seen"}]}];
         if(m.action==="remove_favourite")favourites=[];
         return {favourites,phones:[{id:"mine",name:"My phone"}],watches:[]};
       };
@@ -2668,6 +2691,15 @@ def test_personal_favourites_and_sightings(browser, width):
     assert "★" in page.locator(".row.traffic").first.inner_text()
     page.locator("[data-action=favourites]").click()
     assert "Last seen · FACT" in page.locator(".star-item").inner_text()
+    assert "2 visits" in page.locator(".log-visit").inner_text()
+    assert "FAOR" in page.locator(".logbook").inner_text()
+    assert page.locator(".log-totals b").all_text_contents() == ["2", "1", "2"]
+    with page.expect_download() as saved:
+        page.locator("[data-export]").click()
+    download = saved.value
+    assert download.suggested_filename == "airport-sightings.csv"
+    csv = download.path().read_text(encoding="utf-8-sig")
+    assert len(csv.splitlines()) == 3 and "'=1+1" in csv and "ZS-SZF" in csv
     page.locator("[data-edit]").click()
     page.locator(".favourites [name=phone]").select_option("mine")
     page.locator(".favourites button[type=submit]").click()
@@ -2681,6 +2713,7 @@ def test_personal_favourites_and_sightings(browser, width):
     page.locator("dialog .dismiss").click()
     page.locator("[data-action=favourites]").click()
     page.locator("[data-delete]").click()
+    page.locator("[data-confirm]").click()
     page.get_by_text("Favourite removed").wait_for()
     page.locator(".favourites .dismiss").click()
     page.locator(".star-marker").wait_for(state="detached")
@@ -2758,3 +2791,93 @@ if __name__ == "__main__":
             test_card(chrome, size)
         test_visual_editor(chrome, 460)
         chrome.close()
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_registration_history_and_ground_panel(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 768})
+    state = snapshot()
+    traffic = state["states"]["sensor.cpt_airborne"]["attributes"]["aircraft"]
+    traffic[:] = [
+        dict(
+            traffic[0],
+            ground=True,
+            speed_kt=None,
+            altitude_ft=0,
+            track=None,
+            vertical_fpm=None,
+            approach=None,
+        )
+    ]
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      h.callWS=async m=>m.type.endsWith("/history")?{hours:24,tracks:[
+        {key:"mine",registration:"ZSSZF",type:"A320",name:"SAA123",start:Date.now(),end:Date.now(),count:1},
+        {key:"other",registration:"ZS-SZF2",type:"B738",name:"SAA327",start:Date.now(),end:Date.now(),count:1}
+      ]}:{watches:[]};
+      card.setConfig({entity:"sensor.cpt_airborne",details:true});
+      card.hass=h;
+    }""",
+        state,
+    )
+    assert page.locator(".profile .airframe-icon svg").is_visible()
+    page.locator(".reg-history").click()
+    page.locator(".record").first.wait_for()
+    assert page.locator(".record").count() == 1 and "SAA123" in page.locator(".record").inner_text()
+    page.locator(".clear-history").click()
+    assert page.locator(".record").count() == 2
+    page.locator("dialog .dismiss").click()
+    page.locator("[data-action=follow]").click()
+    assert page.evaluate("card.zoom") == 8
+    assert not page.locator(".tracker .series").count()
+    page.locator(".tracker [data-action=mini]").click()
+    strip = page.locator(".mini-follow")
+    assert "Ground" in strip.inner_text() and "ft/min" not in strip.inner_text()
+    assert strip.evaluate("s=>s.scrollWidth<=s.clientWidth+1")
+    page.get_by_label("Hide mini panel").click()
+    assert not strip.count()
+    page.get_by_label("Fullscreen radar").click()
+    page.get_by_text("Show instruments").click()
+    assert "No readings" not in page.locator(".compact-follow").inner_text()
+    assert not errors
+    page.close()
+
+
+def test_local_missing_level_and_weather_differences(browser):
+    page, errors = open_dashboard(browser, 1366)
+    state = snapshot()
+    state["states"]["sensor.cpt_temperature"]["attributes"].update(
+        phenomena=["rain"], weather_codes=["RA"]
+    )
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const hour=Math.floor(Date.now()/3600000)*3600;
+      h.callWS=async m=>m.type.endsWith("/weather_grid")?{spacing:24,retry:1800,frames:[
+        {time:hour,cells:Array.from({length:25},(_,i)=>[0,20,12,170,
+          {temp:21,code:1,day:1,z850:1500,speed850:20,dir850:170,elevation:i===12?1600:100}])}
+      ]}:{watches:[]};
+      card.setConfig({entity:"sensor.cpt_airborne",zoom:8,modelWind:true});
+      card.hass=h;
+    }""",
+        state,
+    )
+    page.locator(".outlook-button").click()
+    page.locator(".wx-compare").wait_for()
+    assert "Rain reported locally" in page.locator(".wx-compare").inner_text()
+    assert (
+        "Head " in page.locator(".alignment").inner_text()
+        and "Cross" in page.locator(".alignment").inner_text()
+    )
+    page.evaluate("card.weather.wind='VRB';card.render()")
+    assert not page.locator(".alignment").count()
+    page.get_by_label("Radar layers and colour key").click()
+    page.locator("[data-wind-level]").select_option("850")
+    page.get_by_label("Radar layers and colour key").click()
+    assert "unavailable in view" in page.locator(".wind-altitude").inner_text()
+    page.locator("[data-action=surface-wind]").click()
+    assert "Surface wind" in page.locator(".wind-altitude").inner_text()
+    assert not errors
+    page.close()

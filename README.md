@@ -20,7 +20,25 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.23.0
+## What’s new in 0.24.0
+
+**Find a busy hour.** Open **Activity → Hourly heatmap** and select an aircraft count to set the replay date and time. See daily coverage, ranked airlines and aircraft, and average airborne readings. The time controls fold away to keep the charts visible.
+
+![Seven-day Cape Town activity heatmap, radar coverage and replay controls](docs/activity24.png)
+
+*Illustrative data.* [Follow](docs/follow24.png) · [Aircraft details](docs/profile24.png) · [Weather comparison](docs/weather24.png) · [Spotting logbook](docs/logbook24.png)
+
+**Identify a returning aircraft.** The expanded profile pairs a type silhouette with the model, airline and flag when known. Tap **Sightings here** for retained tracks with that registration.
+
+**Keep Follow in view.** Tap **Mini panel** for a floating display of time, distance, ground track and vertical speed. Follow uses a simpler layout on the ground and calls out lost and restored contact.
+
+**Compare airport weather.** See current observations beside the hourly forecast, differences between the two, and the runway end with the greatest estimated headwind. Actual runway use is unknown. Missing winds in the visible area offer a surface fallback.
+
+**Build a personal spotting logbook.** **★ Aircraft** now records new visits by your favourites at configured airports. Browse first and last sightings, airport counts and frequently seen aircraft. Export a CSV whenever you like. Each favourite keeps up to 100 visits in private Home Assistant storage, independently of flight history and phone alerts.
+
+The existing dashboard theme and free polling schedule are unchanged. [Read the illustrated guide](docs/guide.md#spotting-logbook).
+
+### Earlier improvements in 0.23.0
 
 **Explore an airport replay.** Select a plane to highlight its trail and see what changed since its previous report. Tap **Inspect** for the individual recording, then **Back to airport replay** to return to the same moment.
 

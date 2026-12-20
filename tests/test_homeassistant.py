@@ -181,7 +181,13 @@ async def test_companion_watch_websocket(hass, hass_ws_client, hass_admin_user):
         assert not (await client.receive_json())["success"]
         await client.send_json({**command, "id": 5, "action": "list"})
         assert (await client.receive_json())["result"]["favourites"][0]["value"] == "SAA327"
-        await client.send_json({**fav, "id": 6, "action": "remove_favourite"})
+        # A coordinator update records a visit even without a favourite phone.
+        await hass.data[f"{DOMAIN}.watches"].process(entry)
+        await client.send_json({**command, "id": 6, "action": "favourites"})
+        visit = (await client.receive_json())["result"]["favourites"][0]["visits"][0]
+        assert visit["icao"] == "FACT" and visit["callsign"] == "SAA327"
+        assert len(messages) == 1
+        await client.send_json({**fav, "id": 7, "action": "remove_favourite"})
         assert (await client.receive_json())["result"]["favourites"] == []
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -709,7 +715,10 @@ async def test_saved_history_reload_and_activity(hass, hass_ws_client):
             .isoformat()
         )
         await client.send_json({**command, "id": 2, "day": day})
-        assert (await client.receive_json())["result"]["activity"]["aircraft"] == 1
+        stats = (await client.receive_json())["result"]
+        assert stats["activity"]["aircraft"] == 1
+        assert 1 in stats["trend"][-1]["hourly"]
+        assert stats["trend"][-1]["coverage"] is not None
         await client.send_json(
             {**command, "id": 3, "day": day, "from_minute": 0, "until_minute": 1440}
         )

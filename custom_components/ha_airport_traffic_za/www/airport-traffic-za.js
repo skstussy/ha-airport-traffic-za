@@ -3,7 +3,7 @@ import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets } from "./scope.js";
 import { fullscreen, navigation, resetView, scrollPositions } from "./navigation.js";
 import {
-  animateReplay, airportTrails, switchReplay, compactFollow, followPanel, followTrail, pathOverview, predictionNote, projectionSeconds, replayAction, seekChart,
+  animateReplay, airportTrails, switchReplay, compactFollow, miniPanel, followPanel, followTrail, pathOverview, predictionNote, projectionSeconds, replayAction, seekChart,
   replayFrame, sampleLabel, setZoom, startFollow, stopFollow, tickFollow, tickReplay, timeline, updateFollow,
 } from "./follow.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
@@ -229,6 +229,11 @@ class AirportTrafficZA extends HTMLElement {
       if (!el) return;
       if (el.dataset.action) {
         const action = el.dataset.action==="summary-replay"?"play-follow":el.dataset.action;
+        if (action==="registration-history") {
+          const registration=el.dataset.registration;
+          openLibrary(this,"flight-history",{registration,label:registration+" · "+this.icao});
+          return;
+        }
         if (action==="star-flight" || action==="favourites") {
           const p=el.dataset.plane && [...this.planes,...this.history].find(p=>p.id===el.dataset.plane);
           openFavourites(this,p,openLibrary);
@@ -277,6 +282,10 @@ class AirportTrafficZA extends HTMLElement {
         if ((action==="model-toggle" || action==="weather-preset") && this.modelOpen)
           this.reveal=".model-hours";
         if (action==="model-cell" && this.modelCell!=null) this.reveal=".model-detail";
+        if (action==="surface-wind") {
+          this.windLevel="surface";
+          saveWeather(this);
+        }
         if (action==="use-model") {
           this.options.rain=this.rainLoop=false;
           this.options.modelRain=true;
@@ -325,7 +334,7 @@ class AirportTrafficZA extends HTMLElement {
           this.category = "all";
           resetView(this);
         } else if (
-          ["expanded", "labels", "detail", "metar", "quota"].includes(action)
+          ["expanded", "labels", "detail", "metar", "quota", "mini"].includes(action)
         ) {
           this[action] = !this[action];
         }
@@ -744,6 +753,8 @@ class AirportTrafficZA extends HTMLElement {
     const scroll = root.querySelector(".list")?.scrollTop || 0;
     const previousStrip=root.querySelector(".outlook-strip");
     const outlookScroll=previousStrip?.scrollLeft || 0;
+    const previousWidth=previousStrip?.clientWidth;
+    const wasInMap=!!previousStrip?.closest(".wx-hud");
     const oldOffset=previousStrip?.querySelector('[aria-pressed=true]')?.dataset.offset;
     const instrumentScroll=root.querySelector(".instrument-body")?.scrollTop || 0;
     const riskScroll=root.querySelector(".risk-strip")?.scrollLeft || 0;
@@ -877,7 +888,7 @@ class AirportTrafficZA extends HTMLElement {
        ${station(this)}
        ${pathOverview(this,scale)}
        ${markers}</g></svg>
-       ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : ""}
+       ${wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : miniPanel(this)}
        ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
@@ -907,7 +918,7 @@ class AirportTrafficZA extends HTMLElement {
        ${frame ? "" :
          this.lost ? '<button class="clear" data-action="stop-follow">Stop following</button>' :
          current && !current.historical ? `<button class="clear" data-action="follow" data-plane="${esc(current.id)}" aria-pressed="${!!this.follow}" title="${this.follow ? "Stop following" : "Follow"} ${esc(displayName(current))}">${icon("radar", 15)} ${this.follow ? "Following" : "Follow"}</button>` : ""}
-       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this,fieldFrame)}${wide?outlook:""}</div>`
+       </div><div class="wx-hud">${stationBadge(this)}${rainControls(this)}${modelLegend(this,fieldFrame,scale)}${wide?outlook:""}</div>`
       : empty(radarMessage, radarDetail, "warning") +
         (wide ? '<button class="clear" data-action="fullscreen">Exit fullscreen</button>' : "");
     const boardRows = (live ? this.movements : b)?.[this.tab]?.filter(find);
@@ -1049,7 +1060,7 @@ class AirportTrafficZA extends HTMLElement {
     if (strip) {
       strip.scrollLeft=outlookScroll;
       const selected=strip.querySelector('[aria-pressed=true]');
-      if (selected && (oldOffset!==selected.dataset.offset || this.reveal)) {
+      if (selected && (oldOffset!==selected.dataset.offset || this.reveal || wasInMap!==wide || previousWidth!==strip.clientWidth)) {
         const box=selected.getBoundingClientRect(), viewport=strip.getBoundingClientRect();
         if (box.left<viewport.left || box.right>viewport.right)
           strip.scrollLeft+=box.left-viewport.left+(box.width-viewport.width)/2;

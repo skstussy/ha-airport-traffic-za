@@ -21,6 +21,35 @@ def matches(item, plane):
     return any(normal(plane.get(k)) == normal(item["value"]) for k in fields)
 
 
+MAX_VISITS = 100
+
+
+def record_visit(item, code, plane, stamp):
+    """Merge reliable reports for one aircraft at one airport until 30 minutes of silence."""
+    ident = normal(plane.get("id") or plane.get("registration") or plane.get("callsign"))
+    if not ident:
+        return False
+    visits = item.setdefault("visits", [])
+    previous = next((v for v in visits if v["icao"] == code and v["id"] == ident), None)
+    ms = round(stamp * 1000)
+    if previous and ms <= previous["last"]:
+        return False
+    if previous and ms - previous["last"] < 1800000:
+        visits.remove(previous)
+        visit = previous
+    else:
+        visit = {"first": ms, "icao": code, "id": ident, "reports": 0}
+    visit["last"] = ms
+    visit["reports"] += 1
+    for key in ("registration", "callsign", "aircraft_type", "booking_code"):
+        if plane.get(key):
+            visit[key] = plane[key]
+    visits.append(visit)
+    visits.sort(key=lambda v: v["last"], reverse=True)
+    del visits[MAX_VISITS:]
+    return True
+
+
 class Favourites:
     """Share favourites across a user's airports, never between users."""
 
@@ -62,6 +91,7 @@ class Favourites:
                     "kind": kind,
                     "value": value,
                     "phone": phone,
+                    "visits": old.get("visits", []),
                     "seen": old.get("seen", {}) if phone == old.get("phone") else {},
                 }
             if entries:
@@ -70,6 +100,14 @@ class Favourites:
                 self.users.pop(user.id, None)
             self.save()
         result = self.list(user)
+        # Never include the private log in the routine per-card badge refresh.
+        permitted = {
+            code
+            for code in archives
+            if self.watches.readable(self.watches.hass, user, code, "airborne")
+        }
+        for item, saved in zip(result, entries.values(), strict=True):
+            item["visits"] = [v.copy() for v in saved.get("visits", []) if v["icao"] in permitted]
         lookup = {(item["kind"], normal(item["value"])): item for item in result}
         now = datetime.now(UTC)
         for code, archive in archives.items():
@@ -97,14 +135,14 @@ class Favourites:
         return result
 
     def enabled(self):
-        return any(item["phone"] for entries in self.users.values() for item in entries.values())
+        return any(self.users.values())
 
     async def process(self, entry):
         """Run under the existing airport lock. Re-arm after 30 minutes without a sighting."""
         code = entry.data["airport"]
         watches = self.watches
         for uid, entries in list(self.users.items()):
-            if not any(item["phone"] for item in entries.values()):
+            if not entries:
                 continue
             user = await watches.hass.auth.async_get_user(uid)
             if (
@@ -115,18 +153,37 @@ class Favourites:
                 continue
             radar, _ = feeds(entry)
             planes = radar.get("traffic", {}).get("aircraft", [])
-            devices = watches.phones(watches.hass, uid)
+            devices = (
+                watches.phones(watches.hass, uid)
+                if any(i["phone"] for i in entries.values())
+                else {}
+            )
             for key, item in list(entries.items()):
-                if self.users.get(uid, {}).get(key) is not item or item["phone"] not in devices:
+                if self.users.get(uid, {}).get(key) is not item:
                     continue
-                plane = next(
-                    (p for p in planes if not p.get("uncertain") and matches(item, p)), None
-                )
-                if not plane or not plane.get("observed"):
+                latest = None
+                for plane in planes:
+                    if (
+                        plane.get("uncertain")
+                        or not matches(item, plane)
+                        or not plane.get("observed")
+                    ):
+                        continue
+                    try:
+                        stamp = datetime.fromisoformat(plane["observed"]).timestamp()
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if not -10 <= datetime.now(UTC).timestamp() - stamp <= 180:
+                        continue
+                    if record_visit(item, code, plane, stamp):
+                        self.save()
+                    if latest is None or stamp > latest[0]:
+                        latest = (stamp, plane)
+                if latest is None or item["phone"] not in devices:
                     continue
-                stamp = datetime.fromisoformat(plane["observed"]).timestamp()
+                stamp, plane = latest
                 last = item["seen"].get(code, 0)
-                if stamp <= last or not -10 <= datetime.now(UTC).timestamp() - stamp <= 180:
+                if stamp <= last:
                     continue
                 if stamp - last >= 1800:
                     message = {

@@ -1,5 +1,12 @@
 // Common ICAO designators. Where several variants share a code, show the family.
 const models = {
+  A306: "Airbus A300-600", A310: "Airbus A310", A338: "Airbus A330-800",
+  B77F: "Boeing 777 Freighter", B74F: "Boeing 747 Freighter", B76F: "Boeing 767 Freighter",
+  C408: "Cessna SkyCourier",
+  GLF4: "Gulfstream IV", CL60: "Bombardier Challenger 600 family",
+  PA46: "Piper PA-46", C25A: "Cessna Citation CJ2", C25B: "Cessna Citation CJ3",
+  C25C: "Cessna Citation CJ4", C25M: "Cessna Citation M2",
+  B206: "Bell 206", H125: "Airbus H125", H145: "Airbus H145",
   A19N: "Airbus A319neo", A20N: "Airbus A320neo", A21N: "Airbus A321neo",
   B712: "Boeing 717-200", B732: "Boeing 737-200", B733: "Boeing 737-300",
   B734: "Boeing 737-400", B735: "Boeing 737-500", B736: "Boeing 737-600",

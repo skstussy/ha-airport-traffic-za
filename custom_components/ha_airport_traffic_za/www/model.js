@@ -92,7 +92,7 @@ function cellDetails(card,frame) {
     ${modelDetails(frame?.cells[i],card.options.modelWind && card.activeLevel)}</div>`;
 }
 
-export function modelLegend(card,field) {
+export function modelLegend(card,field,scale) {
   if (!modelEnabled(card)) return "";
   const frame=current(card);
   const offset=card.modelHour;
@@ -102,7 +102,13 @@ export function modelLegend(card,field) {
   const control=!card.replay && available;
   const shown=timelineHours(card);
   const altitude=card.activeLevel==="surface"?"Surface wind":card.activeLevel+" hPa wind";
-  const missing=frame && !field?.cells.some(r=>Number.isFinite(r?.[2]));
+  const [cx,cy]=card.base.airport;
+  const step=scale*card.model?.spacing;
+  const missing=frame && !field?.cells.some((r,i)=>{
+    if (!Number.isFinite(r?.[2]) || (r[2]!==0 && !Number.isFinite(r[3]))) return false;
+    const x=cx+(i%5-2)*step,y=cy-(Math.floor(i/5)-2)*step;
+    return x+step/2>=0 && x-step/2<=600 && y+step/2>=0 && y-step/2<=500;
+  });
   const days=ms=>Math.floor((ms+2*HOUR)/(24*HOUR));
   const day=frame && days(frame.time*1000)-days(Date.now());
   return `<div class="rain-bar model-legend">
@@ -119,7 +125,7 @@ export function modelLegend(card,field) {
     ${cloudTransition(card,frame)?`<span>${transitionLabels(card,frame,current(card,card.modelHour+1)).join(" · ")} · interpolated</span>`:""}
     ${card.options.blend && (card.options.modelCloud || card.options.modelRain)?"<span>Blended · 24 km grid</span>":""}
     ${card.options.modelRisk?"<span>Model risks · Tap cells for details</span>":""}
-    ${card.options.modelWind?`<span class="wind-altitude">${card.windLevel==="auto"?"Auto · ":""}${altitude}${missing?" unavailable":""}</span>`:""}
+    ${card.options.modelWind?`<span class="wind-altitude ${missing?"amber":""}">${card.windLevel==="auto"?"Auto · ":""}${altitude}${missing?" unavailable in view":""}${missing && card.activeLevel!=="surface"?` <button data-action="surface-wind">Use surface</button>`:""}</span>`:""}
     ${cellDetails(card,frame)}
   </div>`;
 }
@@ -213,7 +219,9 @@ export function avoidWeatherPanel(root) {
     hud.style.transform="";
     const map=root.querySelector(".map").getBoundingClientRect();
     const key=hud.getBoundingClientRect();
-    const boxes=[...root.querySelectorAll(".target,.compact-follow,.forecast,.maptools,.zoom")].map(el=>
+    // Keep the open controls stable when ordinary traffic moves on either side.
+    const targets=hud.querySelector(".outlook-body")?".target.locked":".target";
+    const boxes=[...root.querySelectorAll(targets+",.compact-follow,.mini-follow,.forecast,.maptools,.zoom")].map(el=>
       [el.getBoundingClientRect(),el.matches(".target.locked")?1000:el.matches(".target")?1:2000]);
     if (key.height && boxes.some(([box])=>intersects(key,box))) {
       let best=Infinity;
@@ -230,7 +238,7 @@ export function avoidWeatherPanel(root) {
       }
     }
   }
-  const obstacles = [...root.querySelectorAll(".wx-hud,.compact-follow,.forecast,.rings text")]
+  const obstacles = [...root.querySelectorAll(".wx-hud,.compact-follow,.mini-follow,.forecast,.rings text")]
     .map(el=>el.getBoundingClientRect()).filter(b=>b.width && b.height);
   for (const label of root.querySelectorAll(".model-labels > *")) {
     const box=label.getBoundingClientRect();

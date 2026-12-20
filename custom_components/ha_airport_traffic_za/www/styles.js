@@ -596,9 +596,53 @@ main.expanded{display:block}
 .compact-follow:not(:has(.series,.progress,.follow-weather)) .instrument-body{flex-basis:auto}
 
 .library-body{padding:14px 16px}
-.activity .library-body{padding-bottom:0}
-.play-dock{position:sticky;bottom:0;background:#0c1a2b;border-top:1px solid #294a60;padding:0 0 10px;z-index:1;box-shadow:0 -7px 9px #0c1a2b}
-.activity{scroll-padding:82px 0 164px}
+.activity[open]{width:min(94vw,752px);display:flex;flex-direction:column;overflow:hidden}
+.activity .library-body{overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
+.activity .alert-top,.play-dock{flex:none}
+.play-dock{background:#10263a;border-top:1px solid #294a60;padding:0 16px 12px}
+.play-dock .range-label{border-top:0}
+.play-dock [role=status]:empty{display:none}
+.activity .rank em{display:inline-block;min-width:22px;font-style:normal;color:var(--sub)}
+.coverage-label{color:var(--sky)}
+.means,.logbook,.alignment,.wx-compare>div{border:1px solid #28475b;border-radius:10px;padding:9px;background:#10283b}
+.means{margin:5px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.means b,.logbook b,.wx-compare b,.alignment b{color:var(--mint);font-size:13px}
+.heat-scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#407789 #091626;padding:2px 0 6px}
+.heat-grid{display:grid;grid-template-columns:38px repeat(24,minmax(24px,1fr));gap:3px;align-items:center;font-size:11px;text-align:center}
+.heat-grid button{height:25px;background:rgba(47,174,164,var(--heat));border:1px solid #28475b;border-radius:5px;font-variant-numeric:tabular-nums}
+.heat-grid button:not(:disabled){color:white;text-shadow:0 1px 3px #001d26}
+.heat-grid button:hover:not(:disabled){outline:1px solid var(--mint)}
+.heat-grid>small:nth-child(25n+1){position:sticky;left:0;background:#0c1a2b;font-size:11px;line-height:25px;z-index:1}
+.heat>small{display:block;padding-bottom:8px}
+.logbook{margin:12px 0;overflow-wrap:anywhere}
+.logbook small,.alignment small,.wx-compare span{display:block;margin:4px 0;color:var(--sub)}
+.logbook summary{cursor:pointer;margin-top:8px;color:var(--sky)}
+.log-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:8px 0}
+.log-totals b{display:block;font-size:20px}
+.logbook button,.details .reg-history,.wind-altitude button{background:#15394c;color:var(--mint);border:1px solid #305a6a;padding:7px 10px;border-radius:8px;margin-top:5px;font-size:12px;width:fit-content}
+.star-item [data-confirm]{color:var(--amber)}
+.airframe-icon{float:left;display:grid;place-items:center;color:var(--mint);width:52px;height:52px;margin:0 12px 5px 0;border:1px solid #305f6f;border-radius:14px;background:radial-gradient(circle,#164152,#0c2236)}
+.profile .identity-note{display:block;margin:6px 0 0}
+.profile .reg-history{clear:both;overflow-wrap:anywhere}
+.flight-strip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 11px;padding:6px 8px;background:#123042;border-radius:9px;color:#ddecfa;font-size:12px;font-variant-numeric:tabular-nums}
+.flight-strip span{white-space:nowrap}
+.compact-follow:has([data-timeline]) .flight-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:42px;gap:3px 5px;font-size:11px;align-content:center}
+.compact-follow:has(.instrument-body [data-chart]):has([data-timeline]){height:calc(100dvh - 145px)}
+.flight-strip i,.track-arrow{color:var(--mint);display:inline-block;font-style:normal;font-weight:800}
+.mini-follow{position:absolute;bottom:55px;right:12px;width:min(290px,calc(100% - 24px));padding:6px 8px;font-size:12px;line-height:1.4;border:1px solid #36566e;border-radius:12px;background:#091926f2;box-shadow:0 4px 14px #0003}
+.mini-follow>b{color:var(--mint)}
+.mini-follow button{float:right;padding:0 5px;font-size:16px}
+.mini-follow .flight-strip{clear:both;justify-content:start;gap:2px 8px;padding:3px 5px;font-size:11px}
+@container(max-width:520px){.mini-follow{bottom:42px;right:6px;width:calc(100% - 12px);padding:3px 5px}.mini-follow .flight-strip{font-size:10px;gap:2px 6px}}
+.contact-note{display:block;margin:5px 0}
+.series-grid:has(.series:only-child){grid-template-columns:1fr}
+.wx-compare{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:7px 0;font-size:12px;overflow-wrap:anywhere}
+.wx-compare b,.alignment b{font-size:12px}
+.wx-compare>small{grid-column:1/-1;line-height:1.4}
+.wx-compare>div,.alignment{padding:6px 8px}
+.alignment{margin:5px 0;font-size:12px}
+.wx-compare span,.alignment small{margin:2px 0;line-height:1.35}
+.wind-altitude button{padding:3px 6px;margin:0 0 0 3px}
 .activity .range-fields input{padding:5px;margin-bottom:6px}
 .activity .rank{width:100%;text-align:left;padding:8px 4px}
 .activity .stat:hover:not(:disabled),.activity .rank:hover,.week button:hover:not(:disabled){background:#173b50}
@@ -623,7 +667,7 @@ main.expanded{display:block}
 .star-item summary{cursor:pointer;color:var(--sky)}
 .timeline [data-action=back-replay]{grid-column:1/-1}
 .play-options:has([data-action=back-replay]){flex-wrap:wrap}
-@media(max-height:480px){.play-dock{position:static}.activity{scroll-padding-bottom:0}}
+@media(max-height:440px){.activity[open]{display:block;overflow:auto}.activity .library-body{overflow:visible}}
 @container(max-width:400px){.library button{padding:6px 8px;font-size:11px}.library button:last-child{margin-left:0}}
 
 .library-body input{width:100%;border:1px solid #3b566c;background:#081728;color:inherit;padding:10px;border-radius:10px;font-size:16px;margin-bottom:8px}
@@ -647,9 +691,9 @@ main.expanded{display:block}
 .play-options button:disabled{opacity:.5}
 .instrument-toggle{margin-top:5px;padding:5px 9px}
 .instrument-body{text-align:left;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#407789 #091626}
-.compact-follow:has(.instrument-body){display:flex;flex-direction:column;height:calc(100dvh - 145px)}
+.compact-follow:has(.instrument-body){display:flex;flex-direction:column;height:auto}
 .compact-follow:has(.instrument-body)>:not(.instrument-body){flex:none}
-.compact-follow .instrument-body{flex:1 0 96px}
+.compact-follow .instrument-body{flex:0 1 auto;min-height:96px}
 .compact-follow:has(.instrument-body) .timeline{position:sticky;top:0;z-index:1;background:#091626;border-radius:8px;padding:3px 0}
 .compact-follow .play-options{gap:4px}
 .compact-follow .play-options button{min-width:26px;padding:5px}
