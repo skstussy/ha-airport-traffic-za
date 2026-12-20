@@ -2,6 +2,7 @@
 import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
 import { openFavourites } from "./favourites.js";
+import { operationsBoard } from "./weather.js";
 import { showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
@@ -25,6 +26,8 @@ export function toolbar(card) {
     <button data-action="find-airport" title="Search and pin airports">☆ Airports</button>
     ${pins}
     <button data-action="activity">Activity</button>
+    <button data-action="operations">Runways</button>
+    ${card.preview?"":'<button data-action="spotting">Spotting</button>'}
     <button data-action="favourites">★ Aircraft${card.stars?.length?" · "+card.stars.length:""}</button>
     <button data-action="flight-history">${icon("clock",15)} Flight history</button>
   </div>`;
@@ -37,7 +40,7 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
-  if (action==="activity") return openActivity(card);
+  if (action==="activity" || action==="operations") return openActivity(card,action==="operations");
   const search = action === "find-airport";
   const title = search ? "Search airports" : "Flight history · " + card.icao;
   const dialog = document.createElement("dialog");
@@ -362,11 +365,12 @@ function activitySummary(a,trend,hours,week,report) {
     <small>Unique aircraft from retained reports. Arrivals require ground confirmation. Departures include inferred climbs. Coverage may be incomplete.</small>`;
 }
 
-function openActivity(card) {
+function openActivity(card,operations=false) {
+  const heading=operations?"Runway operations":"Airport activity";
   const dialog=document.createElement("dialog");
   dialog.className="alerts library-dialog activity";
-  dialog.setAttribute("aria-label","Airport activity");
-  dialog.innerHTML=`<div class="alert-top"><strong>${esc(card.icao)} · Airport activity</strong>
+  dialog.setAttribute("aria-label",heading);
+  dialog.innerHTML=`<div class="alert-top"><strong>${esc(card.icao)} · ${heading}</strong>
     <button class="dismiss" aria-label="Close">×</button></div>
     <div class="library-body">
       <select aria-label="Activity date in SAST">${dateChoices(card.preview?2:168)}</select>
@@ -395,7 +399,7 @@ function openActivity(card) {
       card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     } else {
       card.render();
-      card.shadowRoot.querySelector('[data-action="activity"]')?.focus({preventScroll:true});
+      card.shadowRoot.querySelector(operations?'[data-action="operations"]':'[data-action="activity"]')?.focus({preventScroll:true});
     }
   });
   async function refresh() {
@@ -411,7 +415,7 @@ function openActivity(card) {
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
       const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.querySelector("summary").textContent));
       const scroll=dialog.querySelector(".library-body").scrollTop;
-      body.innerHTML=activitySummary(activity,trend,hours,result.week,result);
+      body.innerHTML=operations?operationsBoard(card,activity,date.value===sastDate(Date.now())):activitySummary(activity,trend,hours,result.week,result);
       markHour();
       body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.querySelector("summary").textContent));
       dialog.querySelector(".library-body").scrollTop=scroll;

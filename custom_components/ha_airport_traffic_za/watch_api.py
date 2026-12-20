@@ -65,7 +65,7 @@ def readable(hass, user, icao, sensor):
             )
         ),
         vol.Optional("key"): str,
-        vol.Optional("discovery_mode"): vol.In(("on", "pause", "clear")),
+        vol.Optional("discovery_mode"): vol.In(("on", "pause", "clear", "rare")),
         vol.Optional("kind"): vol.In(("flight", "registration")),
         vol.Optional("manual"): bool,
         vol.Optional("sighting"): vol.All(str, vol.Length(min=1, max=64)),
@@ -124,7 +124,7 @@ def handle(hass, connection, msg):
                             types.setdefault(p["type"], set()).add(track["id"])
                             break
             result = {
-                "discovery": watches.favourites.discovery(connection.user, msg),
+                "discovery": watches.favourites.discovery(connection.user, msg, devices),
                 "local_types": {k: len(v) for k, v in types.items()},
                 "type_phone": watches.favourites.alerts.get(connection.user.id, {})
                 .get(icao, {})
@@ -269,6 +269,7 @@ async def start_history(hass, entry, centre):
             "batches": list(archive.batches),
             "weather": list(archive.weather),
             "forecasts": list(archive.forecasts),
+            "scores": list(archive.scores.values()),
         }
 
     @callback
@@ -292,6 +293,7 @@ async def start_history(hass, entry, centre):
                     batches=saved.get("batches"),
                     weather=saved.get("weather"),
                     forecasts=saved.get("forecasts"),
+                    scores=saved.get("scores"),
                 )
             if archive.snapshot() != saved.get("tracks") or archive.batches != saved.get("batches"):
                 changed()
@@ -347,6 +349,7 @@ async def setup(hass):
         await alerts.async_load(),
         discovery,
         await discovery.async_load(),
+        lambda code: hass.data[HISTORY].get(code),
     )
     watches.clean(datetime.now(UTC))
     websocket_api.async_register_command(hass, handle)

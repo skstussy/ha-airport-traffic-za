@@ -43,6 +43,7 @@ def activity(samples):
     runway_counts = defaultdict(Counter)
     approaches = {}
     runway_signals = []
+    operations = []
     last_phase = {}
     repeats = set()
     possible = set()
@@ -72,13 +73,15 @@ def activity(samples):
         event = p.get("event")
         if end and event in ("arrival", "departure"):
             runway_counts[end][event] += 1
+            operations.append((p["time"], end, event, key, track["name"]))
             groups["totals"][f"RWY {end}"].append(key)
         if end and p.get("approach"):
             if key in approaches and last_phase.get(key) == "climb":
                 repeats.add(key)
             if approaches.get(key) != end or last_phase.get(key) == "climb":
                 runway_counts[end]["approach"] += 1
-                runway_signals.append((p["batch"], end, key))
+                runway_signals.append((p["batch"], end, ident))
+                operations.append((p["time"], end, "approach", key, track["name"]))
             approaches[key] = end
             last_phase[key] = "approach"
             groups["totals"][f"RWY {end}"].append(key)
@@ -130,6 +133,8 @@ def activity(samples):
             continue
         if track_key in possible or track_key in hints.get("Probable landing", ()):
             runway_counts[end]["estimated"] += 1
+            level = "possible" if track_key in possible else "probable"
+            runway_counts[end][level] += 1
     for label, keys in hints.items():
         groups["totals"][label] = sorted(keys - confirmed if label == "Probable landing" else keys)
     groups["totals"]["Possible landings"] = sorted(possible - confirmed)
@@ -140,6 +145,10 @@ def activity(samples):
         types[kind or "Unknown"] += 1
     return {
         "runways": dict(runway_counts),
+        "operations": [
+            {"time": t, "end": end, "event": event, "key": key, "name": name}
+            for t, end, event, key, name in sorted(operations, reverse=True)[:30]
+        ],
         "directions": directions[-10:],
         "aircraft": len(aircraft),
         "arrivals": events["arrival"],
@@ -168,6 +177,10 @@ class FlightHistory:
         self.batches = []
         self.weather = []
         self.forecasts = []
+        # Seven days of hourly absolute errors only. Raw observations still expire
+        # with flight history. Memory-only airports keep the short session limit.
+        self.scores = {}
+        self.score_window = 7 * DAY if days else WINDOW
         self.poll = 0
         self.flush = None
         self.interval = 210
@@ -181,11 +194,30 @@ class FlightHistory:
         # Detach containers before HA serialises them on the executor.
         return [{**track, "points": list(track["points"])} for track in self.tracks.values()]
 
-    def restore(self, tracks, now=None, *, batches=None, weather=None, forecasts=None):
+    def restore(self, tracks, now=None, *, batches=None, weather=None, forecasts=None, scores=None):
         """A restart breaks continuity, even after a brief outage."""
         now = now or datetime.now(UTC)
         if not isinstance(tracks, list):
             return
+        if isinstance(scores, list):
+            stamp = int(now.timestamp() * 1000)
+            for row in scores[-168:]:
+                if not isinstance(row, dict):
+                    continue
+                t = row.get("time")
+                if (
+                    not isinstance(t, int)
+                    or t % 3600000
+                    or not stamp - self.score_window < t <= stamp
+                ):
+                    continue
+                clean = {
+                    k: v
+                    for k in ("speed_kt", "temperature_c")
+                    if isinstance(v := row.get(k), (int, float)) and isfinite(v) and v >= 0
+                }
+                if clean:
+                    self.scores[t] = {"time": t, **clean}
         if isinstance(forecasts, list):
             for row in forecasts[-336:]:
                 if isinstance(row, dict):
@@ -194,6 +226,7 @@ class FlightHistory:
             for report in weather[-2048:]:
                 if isinstance(report, dict):
                     self.record_weather(report, now, restoring=True)
+        self._score(int(now.timestamp() * 1000))
         for t in tracks[-self.max_tracks :]:
             if not isinstance(t, dict) or not all(
                 isinstance(t.get(k), str) and t[k] for k in ("key", "name", "id")
@@ -270,8 +303,10 @@ class FlightHistory:
         else:
             self.weather.insert(i, row)
         del self.weather[:-2048]
-        if self.changed and not restoring:
-            self.changed()
+        if not restoring:
+            self._score(int(stamp + age))
+            if self.changed:
+                self.changed()
 
     def _add_forecast(self, row, now):
         stamp = row.get("time")
@@ -311,6 +346,14 @@ class FlightHistory:
             }
             if self._add_forecast(row, stamp) and self.changed:
                 self.changed()
+        matches, reports = self._score(stamp)
+        return {
+            "winds": [r for r in reports if "speed_kt" in r][-8:],
+            "matches": matches,
+            "week": list(self.scores.values()),
+        }
+
+    def _score(self, stamp):
         reports = [w for w in self.weather if stamp - self.window < w["time"] <= stamp]
         matches = []
         for forecast in self.forecasts:
@@ -325,10 +368,15 @@ class FlightHistory:
                 if k in obs and k in forecast
             }
             if errors:
+                if stamp - self.score_window < t <= stamp:
+                    self.scores[t] = {"time": t, **errors}
                 matches.append(
                     {"time": t, "lead": round((t - forecast["issued"]) / 60000), **errors}
                 )
-        return {"winds": [r for r in reports if "speed_kt" in r][-8:], "matches": matches}
+        self.scores = {
+            t: r for t, r in self.scores.items() if stamp - self.score_window < t <= stamp
+        }
+        return matches, reports
 
     def weather_at(self, stamp):
         i = bisect_right(self.weather, stamp, key=lambda w: w["time"])
@@ -351,6 +399,10 @@ class FlightHistory:
 
     def prune(self, now):
         cutoff = int(now.timestamp() * 1000) - self.window
+        old_scores = len(self.scores)
+        self.scores = {
+            t: r for t, r in self.scores.items() if t > cutoff + self.window - self.score_window
+        }
         old_forecasts = len(self.forecasts)
         self.forecasts = [f for f in self.forecasts if f["time"] > cutoff]
         old_weather = len(self.weather)
@@ -359,6 +411,7 @@ class FlightHistory:
         self.batches = [b for b in self.batches if b > cutoff]
         removed = (
             len(self.batches) != old
+            or len(self.scores) != old_scores
             or len(self.weather) != old_weather
             or len(self.forecasts) != old_forecasts
         )

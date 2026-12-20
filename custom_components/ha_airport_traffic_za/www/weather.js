@@ -8,7 +8,7 @@ const preferenceKey=card=>"airport-weather-v1:"+(card._hass.user?.id || "local")
 
 export function loadWeather(card,defaults) {
   card.weatherKey=preferenceKey(card);
-  card.limits={wind:20,vis:5,storm:true};
+  card.limits={wind:20,vis:5,storm:true,cross:15};
   card.rememberWeather=card.storageError=false;
   card.forecastOpen=false;
   card.hideTrends=null;
@@ -28,6 +28,7 @@ export function loadWeather(card,defaults) {
     card.rememberWeather=true;
     if ([10,15,20,25,30,40].includes(saved.limits?.wind)) card.limits.wind=saved.limits.wind;
     if ([1,3,5,8,10].includes(saved.limits?.vis)) card.limits.vis=saved.limits.vis;
+    if ([0,5,10,15,20,25,30].includes(saved.limits?.cross)) card.limits.cross=saved.limits.cross;
     if (typeof saved.limits?.storm==="boolean") card.limits.storm=saved.limits.storm;
     if (["surface","850","700","auto"].includes(saved.windLevel)) card.windLevel=saved.windLevel;
     if ([180,450,900].includes(saved.density)) card.density=saved.density;
@@ -88,8 +89,14 @@ const age=w=>`<span data-wx-age="${Date.parse(w.observed)}">${weatherAge(Date.pa
 export const weatherAge=t=>finite(t)?Math.max(0,Math.floor((Date.now()-t)/60000))+" min ago":"—";
 const severity=w=>w.phenomena?.some(k=>["hail","storm"].includes(k)) ? "severe" : "caution";
 const bearingOf=([,x,y,,u,v])=>Math.atan2((u-x)*Math.cos((v+y)*deg/2),v-y);
-const crosswind=(icao,w)=>direction(w) && runways[icao]?.some(row=>Math.abs(w.speed_kt*Math.sin(w.wind*deg-bearingOf(row)))>=15);
-const hazards=(icao,w,limits)=>[warnings(w,limits),crosswind(icao,w) && "Runway crosswind ≥15 kt"].filter(Boolean).join(" · ");
+export function crossAlerts(icao,cell,limit=15) {
+  if (!limit) return [];
+  return crosswinds(icao).flatMap(({label,read})=>{
+    const kt=read(cell);
+    return kt>=limit?[`RWY ${label} crosswind ${kt.toFixed(1)} kt`]:[];
+  });
+}
+const hazards=(icao,w,limits)=>[warnings(w,limits),...(direction(w)?crossAlerts(icao,[0,0,w.speed_kt,w.wind],limits?.cross):[])].filter(Boolean).join(" · ");
 const visibility = w => finite(w.visibility_km) ?
   (w.visibility_minimum ? "≥ " : "")+(w.visibility_km < 1 ? num(w.visibility_km*1000," m") : w.visibility_km+" km") : "—";
 const cloudText = w => (w.clouds || []).map(c =>
@@ -376,6 +383,7 @@ export function weatherLayers(card) {
     ${o.hazards?`<b class="wx-title">Dashboard warnings</b>
       <label>Wind ≥<select data-limit="wind" aria-label="Wind warning threshold">${[10,15,20,25,30,40].map(n=>`<option value="${n}" ${n===card.limits.wind?"selected":""}>${n} kt</option>`).join("")}</select></label>
       <label>Visibility below<select data-limit="vis" aria-label="Visibility warning threshold">${[1,3,5,8,10].map(n=>`<option value="${n}" ${n===card.limits.vis?"selected":""}>${n} km</option>`).join("")}</select></label>
+      <label>Runway crosswind ≥<select data-limit="cross" aria-label="Crosswind warning threshold">${[0,5,10,15,20,25,30].map(n=>`<option value="${n}" ${n===card.limits.cross?"selected":""}>${n?n+" kt":"Off"}</option>`).join("")}</select></label>
       <label><input type="checkbox" data-limit="storm" ${card.limits.storm?"checked":""}>Storm warning</label>
       <small>Station banner and hourly watch list only. METAR details and Home Assistant automations keep their existing thresholds.</small>`:""}
     <label><input type="checkbox" data-remember ${card.rememberWeather?"checked":""}>Remember at ${esc(card.icao)}</label>
@@ -400,4 +408,57 @@ export function weatherLayers(card) {
     ${o.modelRain || o.modelCloud ? `<label class="wx-opacity">Rain & cloud opacity <input aria-label="Rain and cloud opacity" type="range" min="10" max="100" step="5" data-opacity="shade" value="${card.shadeOpacity}"><output>${card.shadeOpacity}%</output></label>` : ""}
     ${o.modelRain || o.modelCloud || o.modelWind ? `<label class="wx-opacity">Model opacity <input aria-label="Model opacity" type="range" min="10" max="100" step="5" data-opacity="model" value="${card.modelOpacity}"><output>${card.modelOpacity}%</output></label>` : ""}
     ${card.weather ? '<button class="mint" data-action="weather-info">Airport weather ↗</button>' : ""}`;
+}
+
+// North-up geometry uses the same threshold coordinates as the radar.
+// Counts are for the selected day. Weather is explicitly current and only shown today.
+export function operationsBoard(card,a,today) {
+  const strips=runways[card.icao] || [], rows=a.runways||{};
+  const w=today && card.options.weather && card.weather;
+  const wind=w && direction(w) && !w.wind_sector?.length && Math.abs(Date.now()-Date.parse(w.observed))<=5400000;
+  const recent=a.operations||[];
+  const now=Date.now();
+  const live=today && card.online && now-Date.parse(card.data?.updated)<600000;
+  const inbound=(card.planes||[]).filter(p=>p.approach && !p.uncertain && !p.ground && p.runway_hint && now-Date.parse(p.observed)<360000);
+  const outbound=(card.movements?.departures||[]).filter(p=>p.runway_hint && p.time_source==="observed" && now-Date.parse(p.time)>=0 && now-Date.parse(p.time)<1200000);
+  const movement=(label,list)=>`<div><b>${label}</b><small>${list.map(p=>esc(p.callsign||p.flight||p.registration||p.id)+" · "+esc(p.runway_hint)).join(" / ")||"No matches"}</small></div>`;
+  const totals=`<div class="ops-totals">${[["Arrivals",a.arrivals],["Probable landing",a.estimates?.["Probable landing"]],["Possible landings",a.possible]].map(([key,n],i)=>
+    `<button data-group="totals" data-label="${key}" ${n?"":"disabled"}><strong>${n||0}</strong>${["Confirmed","Probable","Possible"][i]}</button>`).join("")}</div>`;
+  if (!strips.length) return totals+"<small>No runway geometry for this airport</small>";
+  const cos=Math.cos(strips[0][2]*deg);
+  const ends=strips.flatMap(([a,x,y,b,u,v])=>[[a,x*cos,-y],[b,u*cos,-v]]);
+  const xs=ends.map(e=>e[1]),ys=ends.map(e=>e[2]);
+  const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+  const k=136/Math.max(.00001,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
+  const diagram=ends.map(([id,x,y],i)=>{
+    const [,u,v]=ends[i^1],r=rows[id]||{};
+    const angle=Math.atan2(v-y,u-x)*180/Math.PI;
+    const length=k*Math.hypot(v-y,u-x);
+    const X=160+k*(x-cx),Y=113+k*(y-cy);
+    const arr=r.approach||r.arrival,dep=r.departure;
+    return `<g transform="translate(${X} ${Y}) rotate(${angle})">
+      ${i%2?"":`<path d="M0 0H${length}" stroke="currentColor" opacity=".55" stroke-width="9"/>
+      <path d="M0 0H${length}" stroke="var(--surface)" stroke-dasharray="4 4"/>`}
+      ${arr?'<path stroke="var(--mint)" stroke-width="2.8" fill="none" d="M-34 8H-4l-6 -5m6 5l-6 5"/>':""}
+      ${dep?`<path transform="translate(${length} 0)" stroke="var(--amber)" stroke-width="2.8" fill="none" d="M4 14H34l-6 -5m6 5l-6 5"/>`:""}
+      <g transform="translate(-16 -7) rotate(${-angle})"><text text-anchor="middle" y="4" stroke="var(--surface)" stroke-width="3" paint-order="stroke" fill="currentColor">${esc(id)}</text></g>
+    </g>`;
+  }).join("");
+  return `<section class="ops">${live?`<div class="ops-live">${movement("On approach · RWY",inbound)}${movement("Departures · Last 20 min",outbound)}</div>`:""}${totals}<small>All arrivals · Estimates stay separate from ground confirmations. Runway assignments use track alignment.</small>
+    <svg viewBox="0 0 320 226" role="img" aria-label="North-up runway activity for the selected day">${diagram}<text x="280" y="26" fill="currentColor">N ↑</text></svg>
+    <div class="ops-key"><b class="mint">→ Inbound</b><b class="amber">→ Outbound</b> Selected day</div>
+    <small>${wind?`Current METAR · ${clock(w.observed)} SAST · ${w.wind}° ${w.speed_kt} kt · Wind alone cannot establish runway use`:today?"No recent steady wind available":"Past date · Current wind hidden"}</small>
+    ${ends.map(([id],i)=>{
+      const r=rows[id]||{},bearing=bearingOf(strips[i>>1])+(i%2)*Math.PI;
+      const cross=wind && Math.abs(w.speed_kt*Math.sin(w.wind*deg-bearing));
+      const high=card.options.hazards && card.limits.cross && cross>=card.limits.cross;
+      return `<button class="ops-end" data-group="totals" data-label="RWY ${esc(id)}" ${rows[id]?"":"disabled"}>
+        <b>RWY ${esc(id)} · ${r.approach||0} ${r.approach===1?"approach":"approaches"} · ${r.departure||0} ${r.departure===1?"departure":"departures"}</b>
+        <small>${r.arrival||0} confirmed · ${r.probable||0} probable · ${r.possible||0} possible</small>
+        ${wind?`<small class="${high?"amber":""}">${components(w,bearing).join(" · ")}${high?" · Crosswind warning":""}</small>`:""}</button>`;
+    }).join("")}
+    ${a.directions?.length?`<small>Repeated alignment · ${a.directions.map(d=>clock(d.time)+" RWY "+esc(d.end)).join(" → ")}</small>`:""}
+    <b>Latest matched tracks · SAST</b>
+    ${recent.map(r=>`<button class="rank" data-group="totals" data-label="RWY ${esc(r.end)}" data-key="${esc(r.key)}">${clock(r.time)} · ${esc(r.name)}<b>${esc(r.event)} · ${esc(r.end)} ›</b></button>`).join("")||"<small>No aligned reports for this day. Coverage may be incomplete.</small>"}
+    </section>`;
 }

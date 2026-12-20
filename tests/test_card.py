@@ -3283,15 +3283,34 @@ def test_display_shortcut_and_hourly_verification(browser, width):
     assert "RWY" in page.locator(".verification").inner_text()
     assert page.locator(".error-history svg").count() == 2
     assert page.locator(".wind-comparison").count() >= 1
+    assert page.locator(".accuracy-week>div>div").count() == 7
+    assert "n=1" in page.locator(".accuracy-week").inner_text()
+    page.locator(".change-panel summary").click()
+    bars = page.locator(".wind-comparison").first
+    assert bars.evaluate("e=>e.clientWidth>=e.parentElement.clientWidth-2")
+    page.locator('[data-runway-hour="1"]').first.click()
+    assert page.evaluate("card.modelHour===1 && card.modelOpen")
+    assert page.locator('[data-hour="1"]').get_attribute("aria-pressed") == "true"
+    page.locator("[data-action=precip-play]").click()
+    assert page.evaluate(
+        "card.modelPlaying && card.options.modelRain && card.options.modelCloud && card.options.blend"
+    )
+    # The 1.5 second transition is advanced by the next one-second card tick.
+    page.clock.run_for(2600)
+    assert page.evaluate("card.modelHour===2")
+    page.locator("[data-action=precip-play]").click()
+    assert not page.evaluate("card.modelPlaying")
     layers = page.get_by_label("Radar layers and colour key")
     layers.click()
     page.locator("[data-layer=hazards]").check()
     page.locator("[data-limit=wind]").select_option("10")
     page.locator("[data-limit=vis]").select_option("3")
+    page.locator("[data-limit=cross]").select_option("5")
     page.locator("[data-limit=storm]").uncheck()
     layers.click()
     assert page.evaluate("card.limits.vis===3 && !card.limits.storm")
     assert page.locator(".weather-watch button").count() == 3
+    assert "crosswind" in page.locator(".weather-watch").inner_text()
     page.locator('[data-watch-hour="2"]').click()
     assert page.evaluate("card.modelHour===2")
     assert page.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
@@ -3431,5 +3450,134 @@ def test_discovery_and_custom_layout(browser, width):
     )
     assert page.locator(".display-bar").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     page.locator("[data-action=appearance-reset]").click()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [330, 1150])
+def test_operations_and_spotting_gallery(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        window.commands=[];
+        h.callWS=async m=>{
+          if(m.type.endsWith("/history"))return {hours:24,activity:{
+            arrivals:1,possible:3,estimates:{"Probable landing":2},
+            runways:{"01":{approach:6,arrival:1,possible:3,probable:2,departure:1}},
+            operations:[{time:Date.now(),name:"SA123",end:"01",key:"K",event:"arrival"}],
+            directions:[{end:"01",time:Date.now()}]}};
+          commands.push(m);
+          return {favourites:[],watches:[],local_types:{A320:1},phones:[{id:"a",name:"My phone"}],
+            discovery:{enabled:true,rare_phone:m.phone,aircraft:[
+              {first:Date.now()-4000000000,last:Date.now(),visits:2,aircraft_type:"A320",registration:"ZS-ABC"},
+              {first:Date.now(),last:Date.now(),visits:1,aircraft_type:"B738",registration:"ZS-DEF"}]}};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.get_by_role("button", name="Runways", exact=True).click()
+    panel = page.locator(".ops")
+    assert "SA123" in panel.inner_text() and "METAR" in panel.inner_text()
+    assert panel.locator("svg").count() == 1
+    assert "1 confirmed · 2 probable · 3 possible" in panel.inner_text()
+    assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    page.locator(".activity .dismiss").click()
+    page.locator("[data-action=spotting]").click()
+    gallery = page.locator(".gallery-only")
+    assert gallery.locator(".discovered article").count() == 2
+    assert "This month" in gallery.inner_text() and "This week" in gallery.inner_text()
+    assert gallery.locator(".discovered svg").count() >= 2
+    gallery.get_by_label("Discovery highlights").select_option("return")
+    assert "ZS-ABC" in gallery.locator(".discovered").inner_text()
+    assert "ZS-DEF" not in gallery.locator(".discovered").inner_text()
+    gallery.locator(".rare-settings summary").click()
+    gallery.locator("[data-rare-phone]").select_option("a")
+    gallery.locator("[data-rare-save]").click()
+    assert page.evaluate("commands.at(-1).discovery_mode==='rare' && commands.at(-1).phone==='a'")
+    assert gallery.locator(".library-body").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    assert not errors
+    page.close()
+
+
+def test_follow_distance_events_and_live_estimate(browser):
+    page, errors = open_dashboard(browser, 1180)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.locator("[data-action=follow]").click()
+    page.evaluate("""()=>{
+        const p=card.session.points[0];
+        card.session.points=[{...p,time:p.time-260000,event:"departure"},
+          {...p,x:4,y:-20,approach:true,runway_hint:"01",time:p.time-120000},
+          {...p,approach:true,runway_hint:"01"}];
+        card.render();
+    }""")
+    page.locator("[data-action=estimate-position]").click()
+    assert page.locator(".position-estimate circle").count() == 1
+    assert "projected" in page.locator("[data-estimate-status]").inner_text()
+    page.clock.fast_forward(62000)
+    assert not page.locator(".position-estimate circle").count()
+    page.evaluate("""()=>{
+        const p=card.session.points.at(-1);
+        card.session.points[2]={...p,time:p.time-45000};
+        card.session.points.push({...p,x:.5,y:-1,ground:true,event:"arrival",alt:120});
+        card.render();
+    }""")
+    assert page.locator(".approach-chart circle").count() >= 3
+    page.locator('.approach-chart circle[data-index="1"]').press("Enter")
+    assert page.evaluate("card.replay.index===1")
+    page.locator(".event-picks button").last.click()
+    assert page.evaluate("card.replay.index===3")
+    assert "Landing" in page.locator(".event-picks").inner_text()
+    assert not page.locator(".position-estimate").count()
+    assert not errors
+    page.close()
+
+
+def test_saved_workspaces_and_drag(browser):
+    page, errors = open_dashboard(browser, 1300)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    page.get_by_label("Appearance and layout").click()
+    preset = page.get_by_label("Saved layout")
+    preset.select_option("spotting")
+    assert page.evaluate("card.appearance.width===48")
+    page.get_by_label("Radar width", exact=True).press("ArrowRight")
+    preset.select_option("weather")
+    assert page.evaluate("card.appearance.forecast===80")
+    preset.select_option("spotting")
+    assert page.evaluate("card.appearance.width===49")
+    preset.select_option("follow")
+    assert page.evaluate("card.hasAttribute('focus-follow')")
+    page.get_by_text("Done", exact=True).click()
+    page.locator("[data-action=follow]").click()
+    assert not page.locator("aside").is_visible()
+    page.locator("[data-action=focus-follow]").click()
+    for field in ("width", "board"):
+        bar = page.locator(f"[data-divider={field}]")
+        bar.scroll_into_view_if_needed()
+        rect = bar.bounding_box()
+        x = rect["x"] + rect["width"] / 2
+        y = rect["y"] + rect["height"] / 2
+        before = page.evaluate(f"card.appearance.{field}")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 60, y + 85, steps=6)
+        page.mouse.up()
+        assert page.evaluate(f"card.appearance.{field}") > before
+        assert not page.evaluate("card.resizing")
+    page.locator("[data-action=layers]").click()
+    assert page.locator(".layers .resize-panel input").first.evaluate("el=>el.clientWidth>100")
     assert not errors
     page.close()

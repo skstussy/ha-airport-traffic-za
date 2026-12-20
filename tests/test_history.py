@@ -292,6 +292,13 @@ def test_future_forecast_verified_only_after_matching_report():
     ]
     other.prune(later + timedelta(days=2))
     assert not other.forecasts
+    restored = FlightHistory(1)
+    restored.restore([], later + timedelta(days=2), scores=list(other.scores.values()) + [None, {}])
+    result = restored.verify_forecast({}, later + timedelta(days=2))
+    assert not result["matches"] and len(result["week"]) == 1
+    assert result["week"][0]["temperature_c"] == 1
+    restored.prune(later + timedelta(days=7))
+    assert not restored.scores
 
 
 def test_daily_runway_counts_and_change_evidence():
@@ -317,7 +324,9 @@ def test_daily_runway_counts_and_change_evidence():
     )
     list(h.tracks.values())[0]["outcome"] = "Probable landing"
     a = h.read(day="2026-12-19", now=NOW + timedelta(minutes=10))["activity"]
-    assert a["runways"]["01"] == {"approach": 2, "estimated": 1}
+    assert a["runways"]["01"] == {"approach": 2, "estimated": 1, "probable": 1}
+    assert {row["event"] for row in a["operations"][:2]} == {"arrival", "departure"}
+    assert all(row["key"] in a["groups"]["totals"]["RWY " + row["end"]] for row in a["operations"])
     assert a["runways"]["19"] == {"approach": 3, "arrival": 1, "departure": 1}
     assert a["arrivals"] == 1 and a["estimates"]["Repeated approach"] == 1
     assert [d["end"] for d in a["directions"]] == ["01", "19"]

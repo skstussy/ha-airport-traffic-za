@@ -43,7 +43,13 @@ const appearances={ha:"Follow Home Assistant",midnight:"Midnight",light:"Light",
 const maps={auto:"Automatic",day:"Day",night:"Night",sun:"HA sunrise / sunset"};
 const densities={compact:"Compact",standard:"Standard",detailed:"Detailed"};
 const splits={even:"Balanced",default:"Standard",radar:"Larger radar",custom:"Custom width"};
-const layoutDefaults={density:"standard",split:"default",width:62,board:36,instruments:68,forecast:58,workspace:"board",totals:"show"};
+const layouts={
+  radar:{width:62,board:36,instruments:68,forecast:58,workspace:"board",totals:"show",split:"default",density:"standard"},
+  follow:{width:55,board:35,instruments:88,forecast:48,workspace:"focus",totals:"hide",split:"custom",density:"detailed"},
+  weather:{width:68,board:36,instruments:62,forecast:80,workspace:"board",totals:"hide",split:"custom",density:"standard"},
+  spotting:{width:48,board:64,instruments:60,forecast:42,workspace:"board",totals:"show",split:"custom",density:"compact"}
+};
+const layoutDefaults={preset:"radar",density:"standard",split:"default",width:62,board:36,instruments:68,forecast:58,workspace:"board",totals:"show"};
 const rangeLimits={width:[42,75],board:[30,85],instruments:[40,95],forecast:[40,95]};
 const choices=(items,current)=>Object.entries(items).map(([key,label])=>
   `<option value="${key}" ${key===current?"selected":""}>${label}</option>`).join("");
@@ -51,7 +57,7 @@ const choices=(items,current)=>Object.entries(items).map(([key,label])=>
 export function appearanceFields(options,local=false) {
   const field=(key,label,items)=>`<label>${label}<select ${local?"data-appearance":"name"}="${key}">${choices(items,options[key])}</select></label>`;
   return field("appearance","Appearance",appearances)+field("radar_theme","Radar map",maps)+
-    (local?field("density","Density",densities)+field("split","Desktop layout",splits)+
+    (local?field("preset","Saved layout",{radar:"Radar",follow:"Follow",weather:"Weather",spotting:"Spotting"})+field("density","Density",densities)+field("split","Desktop layout",splits)+
       field("workspace","While following",{board:"Show flight board",focus:"Focus on Follow"})+
       Object.entries({width:"Radar width",board:"Board height",instruments:"Follow height",forecast:"Forecast height"}).map(([k,label])=>{
         const [lo,hi]=rangeLimits[k],value=options[k]??layoutDefaults[k];
@@ -72,8 +78,19 @@ export function applyAppearance(card,field,value) {
   card.appearanceDark=dark;
   let saved;
   try { saved=JSON.parse(localStorage.getItem(key)); } catch { /* Storage may be disabled. */ }
+  const profiles={};
+  for (const name of Object.keys(layouts)) {
+    const entry=saved?.profiles?.[name];
+    if (entry) profiles[name]=entry;
+  }
+  const previous=Object.hasOwn(layouts,saved?.preset)?saved.preset:"radar";
+  const preset=field==="preset" && Object.hasOwn(layouts,value)?value:previous;
+  if (preset!==previous) {
+    profiles[previous]=Object.fromEntries(Object.keys(layouts.radar).filter(k=>saved?.[k]!=null).map(k=>[k,saved[k]]));
+    saved={...saved,...layouts[preset],...profiles[preset],appearance:saved?.appearance,radar_theme:saved?.radar_theme};
+  }
   const options=card.appearance={
-    ...layoutDefaults,
+    ...layoutDefaults,preset,
     workspace:saved?.workspace==="focus"?"focus":"board",
     totals:saved?.totals==="hide"?"hide":"show",
     density:Object.hasOwn(densities,saved?.density)?saved.density:"standard",
@@ -97,10 +114,11 @@ export function applyAppearance(card,field,value) {
     }
     try {
       if (field==="reset") localStorage.removeItem(key);
-      else localStorage.setItem(key,JSON.stringify(options));
+      else localStorage.setItem(key,JSON.stringify({...options,profiles}));
     } catch { /* Keep the selection for this view. */ }
   }
   const light=options.appearance==="ha"?!dark:options.appearance==="light";
+  card.setAttribute("layout",options.preset);
   card.setAttribute("appearance",options.appearance);
   card.setAttribute("scheme",light?"light":"dark");
   card.setAttribute("density",options.density);
@@ -338,3 +356,58 @@ const styles = `
 
 if (!customElements.get("airport-traffic-za-editor"))
   customElements.define("airport-traffic-za-editor", AirportTrafficEditor);
+
+export function divider(card,field) {
+  const width=field==="width", [min,max]=rangeLimits[field];
+  const label=width?"Resize radar and board":"Resize flight board and Follow";
+  return `<div class="panel-divider" data-divider="${field}" tabindex="0" role="separator" aria-label="${label}" title="${label} · Drag or use arrow keys"
+    aria-orientation="${width?"vertical":"horizontal"}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${card.appearance?.[field]??layoutDefaults[field]}"></div>`;
+}
+
+export function bindDividers(card) {
+  const root=card.shadowRoot;
+  let drag;
+  function resize(el,value,commit) {
+    const field=el.dataset.divider,[lo,hi]=rangeLimits[field];
+    const v=Math.round(Math.max(lo,Math.min(hi,value)));
+    if (commit) applyAppearance(card,field,v);
+    else card.style.setProperty(field==="width"?"--radar-split":"--board-height",field==="width"?v/(100-v)+"fr":v+"vh");
+    el.setAttribute("aria-valuenow",v);
+    const range=root.querySelector(`[data-appearance="${field}"]`);
+    if (range) {
+      range.value=v;
+      range.nextElementSibling.textContent=v+(field==="width"?"%":"vh");
+      if (field==="width") root.querySelector("[data-appearance=split]").value="custom";
+    }
+  }
+  root.addEventListener("pointerdown",e=>{
+    const el=e.target.closest("[data-divider]");
+    if (!el || !e.isPrimary || e.button!==0) return;
+    const rect=el.closest("main").getBoundingClientRect();
+    drag={el,rect,id:e.pointerId,old:card.appearance[el.dataset.divider]};
+    card.resizing=true;
+    el.setPointerCapture(e.pointerId);
+  });
+  root.addEventListener("pointermove",e=>{
+    if (drag?.id!==e.pointerId) return;
+    const {el,rect}=drag;
+    const width=el.dataset.divider==="width";
+    resize(el,width?Math.min(rect.width-334,e.clientX-rect.left)*100/rect.width:(e.clientY-rect.top)*100/innerHeight,false);
+  });
+  function finish(e) {
+    if (drag?.id!==e.pointerId) return;
+    const {el,old}=drag;
+    drag=null;
+    card.resizing=false;
+    resize(el,e.type==="pointerup"?Number(el.getAttribute("aria-valuenow")):old,true);
+  }
+  for (const name of ["pointerup","pointercancel","lostpointercapture"]) root.addEventListener(name,finish);
+  root.addEventListener("keydown",e=>{
+    const el=e.target.closest("[data-divider]");
+    if (!el) return;
+    const amount={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1}[e.key];
+    if (!amount) return;
+    e.preventDefault();
+    resize(el,card.appearance[el.dataset.divider]+amount,true);
+  });
+}

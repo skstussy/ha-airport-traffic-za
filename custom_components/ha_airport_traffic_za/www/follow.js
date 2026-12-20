@@ -31,6 +31,7 @@ export function stopFollow(card) {
     card.session = null;
     if (!archived) save(card);
   }
+  card.estimatePosition=false;
   card.follow = null;
   card.lost = false;
 }
@@ -594,6 +595,7 @@ export function tickFollow(card) {
     }
   }
   if (card.replay) return;
+  updateEstimate(card);
   for (const label of card.shadowRoot.querySelectorAll("[data-touchdown]")) {
     const t=Number(label.dataset.touchdown);
     label.textContent=t>Date.now()?"in "+elapsedTime(Date.now(),t):"awaiting another report";
@@ -871,15 +873,49 @@ function changeMarker(points,i,key) {
   return "";
 }
 
+function thresholdVector(card,p,end) {
+  const row=runways[card.icao]?.find(r=>r[0]===end || r[3]===end);
+  if (!row) return;
+  const i=row[0]===end?1:4;
+  const [lat,lon]=card.data.centre;
+  return [(row[i]-lon)*111.195*Math.cos((row[i+1]+lat)*Math.PI/360)-p.x,(row[i+1]-lat)*111.195-p.y];
+}
+
+function estimateControl(card) {
+  if (card.replay || card.lost) return "";
+  return `<button class="instrument-toggle" data-action="estimate-position" aria-pressed="${!!card.estimatePosition}">Estimated position · ${card.estimatePosition?"On":"Off"}</button>
+    ${card.estimatePosition?'<small data-estimate-status>Waiting for a fresh usable report</small>':""}`;
+}
+
+// Leave the observed aircraft and all recorded coordinates untouched.
+export function updateEstimate(card) {
+  const host=card.shadowRoot.querySelector(".position-estimate");
+  if (!host) return;
+  const p=card.session?.points.at(-1);
+  const age=p?(Date.now()-p.time)/1000:Infinity;
+  const end=p && projectionSeconds(card.session.points);
+  const speed=p?.speed*1.852/3600;
+  const bound=p?.approach && p.runway_hint && thresholdVector(card,p,p.runway_hint);
+  const distance=speed*age;
+  const show=card.online && !card.lost && end && !p.gap && age>=0 && age<=Math.min(end,interval(card)/1000) &&
+    (!bound || distance<Math.hypot(...bound));
+  for (const el of card.shadowRoot.querySelectorAll("[data-estimate-status]"))
+    el.textContent=show?`Hollow marker · ${distance.toFixed(1)} km projected at constant speed and track · ${Math.floor(age)}s after report`:
+      "Estimate hidden · Needs a fresh, reliable airborne track (up to 60 seconds)";
+  if (!show) {host.replaceChildren();return;}
+  const scale=Number(host.dataset.scale),a=p.track*Math.PI/180;
+  const x=300+(p.x-card.view[0])*scale, y=250-(p.y-card.view[1])*scale;
+  const u=x+Math.sin(a)*distance*scale,v=y-Math.cos(a)*distance*scale;
+  host.innerHTML=`<path d="M${x} ${y}L${u} ${v}" stroke-dasharray="3 4"/><circle cx="${u}" cy="${v}" r="8"/>
+    <text x="${u}" y="${v<48?v+32:v-24}" text-anchor="middle" font-size="12" stroke="#081522" stroke-width="3" fill="#ffd28a" paint-order="stroke">Est. +${Math.floor(age)}s</text>`;
+}
+
 function threshold(card,p) {
   if (!p.runway_hint || !p.approach || p.uncertain || p.ground || (!card.replay && card.lost) ||
       !trackKnown(p.track) || !(p.speed>=35 && p.speed<=380)) return "";
-  const row=runways[card.icao]?.find(r=>r[0]===p.runway_hint || r[3]===p.runway_hint);
-  if (!row) return "";
-  const i=row[0]===p.runway_hint?1:4;
-  const [lat,lon]=card.data.centre;
-  const dx=(row[i]-lon)*111.195*Math.cos((row[i+1]+lat)*Math.PI/360)-p.x;
-  const dy=(row[i+1]-lat)*111.195-p.y;
+  const vector=thresholdVector(card,p,p.runway_hint);
+  if (!vector) return "";
+  const [dx,dy]=vector;
   const km=Math.hypot(dx,dy),r=p.track*Math.PI/180;
   const closing=(dx*Math.sin(r)+dy*Math.cos(r))/km;
   if (!(km>.1 && km<=16.2 && closing>.9)) return "";
@@ -929,20 +965,51 @@ function profileChart(points,index) {
   const advance=index+1<points.length?(x(index+1)-x(index))/2:0;
   return `<div class="flight-profile"><div>${legend}</div>
     <svg viewBox="0 0 200 62" data-profile-chart role="slider" tabindex="0" aria-label="Combined flight profile" aria-valuemin="1" aria-valuemax="${points.length}" aria-valuenow="${index+1}" aria-valuetext="${esc(sampleLabel(fix))}">
-      ${lines}<line class="profile-cursor" data-advance="${advance}" x1="${x(index)}" x2="${x(index)}" y1="0" y2="62" stroke="white" stroke-dasharray="2 2"/></svg>
+      ${lines}${points.map((p,i)=>!p.uncertain && ["arrival","departure"].includes(p.event)?`<path class="profile-event" fill="#ffcb72" d="M${x(i)-4} 0h8l-4 6z"><title>${clock(p.time,true)} · ${p.event}</title></path>`:"").join("")}<line class="profile-cursor" data-advance="${advance}" x1="${x(index)}" x2="${x(index)}" y1="0" y2="62" stroke="white" stroke-dasharray="2 2"/></svg>
     <small>Independent scales · Estimated phases</small><div class="phase-list">${phases.map((name,i)=>i && name===phases[i-1] && !points[i].gap?"":`<button data-action="fix-pick" data-index="${i}" aria-pressed="${i<=index && !phases.slice(i+1,index+1).some((n,j)=>n!==name || points[i+1+j].gap)}">${clock(points[i].time)} ${name}</button>`).join("")}</div></div>`;
+}
+
+function approachGraph(card,points,index) {
+  const end=points[index]?.runway_hint || points.findLast(p=>p.approach && !p.uncertain && p.runway_hint)?.runway_hint;
+  if (!end || !points.some(p=>p.approach && p.runway_hint===end && !p.uncertain)) return "";
+  const samples=points.flatMap((p,i)=>{
+    if (p.uncertain || (p.runway_hint && p.runway_hint!==end) || !Number.isFinite(p.alt) || p.event==="departure") return [];
+    const delta=thresholdVector(card,p,end);
+    if (!delta || !(Math.hypot(...delta)<=40)) return [];
+    return [{i,alt:p.alt,d:Math.hypot(...delta)}];
+  });
+  if (samples.length<2) return "";
+  const range=Math.max(1,...samples.map(s=>s.d)),hi=Math.max(100,...samples.map(s=>s.alt)),lo=Math.min(0,...samples.map(s=>s.alt));
+  let path="";
+  const dots=samples.map(({i,alt,d},j)=>{
+    const x=286-268*d/range,y=82-72*(alt-lo)/(hi-lo);
+    path+=(j && samples[j-1].i===i-1 && !points[i].gap?"L":"M")+x+" "+y;
+    return `<circle tabindex="0" role="button" data-action="fix-pick" data-index="${i}" aria-label="${clock(points[i].time,true)} · ${d.toFixed(1)} km · ${alt} ft" cx="${x}" cy="${y}" r="${i===index?6:4}" fill="${i===index?"#fff":"#60e4be"}" stroke="#071322"><title>${d.toFixed(1)} km · ${alt} ft</title></circle>`;
+  }).join("");
+  const s=samples.find(p=>p.i===index);
+  return `<div class="approach-chart"><b>RWY ${esc(end)} · Approach profile</b>
+    <small>${s?`${num(s.alt," ft")} · ${s.d.toFixed(1)} km to threshold`:"Select a recorded point"} · Reported altitude</small>
+    <svg viewBox="0 0 300 103" aria-label="Altitude versus straight-line distance to runway threshold">
+      <path d="M18 82H286V8" fill="none" stroke="#66859c" stroke-dasharray="3 3"/>
+      <path d="${path}" fill="none" stroke="#84c8ff" stroke-width="2"/>${dots}
+      <g fill="#cee6f8" font-size="10"><text x="14" y="97">${range.toFixed(1)} km</text><text x="286" y="97" text-anchor="end">Threshold · 0 km</text></g>
+    </svg></div>`;
 }
 
 function graphs(card) {
   const points = card.replay?.points || card.session.points;
   const index = card.replay?.index ?? points.length-1;
+  const eventsOnTrack=points.map((p,i)=>!p.uncertain && ["departure","arrival"].includes(p.event)?
+    `<button data-action="fix-pick" data-index="${i}" aria-pressed="${index===i}">${clock(p.time,true)} ${p.event==="arrival"?"↘ Landing":"↗ Departure"}${p.runway_hint?" · "+esc(p.runway_hint):""}</button>`:"").join("");
+  const markers=eventsOnTrack?`<div class="phase-list event-picks">${eventsOnTrack}</div>`:"";
+  if (points.length<2 && markers) return markers;
   if (points.length<2) return card.replay || card.lost || points[0].ground ? "" :
     '<small class="series-pending">One reading · Charts start with a second report</small>';
-  if (points.every(p=>p.ground) && !points.some(p=>Number.isFinite(p.speed))) return "";
+  if (points.every(p=>p.ground) && !points.some(p=>Number.isFinite(p.speed))) return markers;
   const onlySpeed=points.every(p=>p.ground);
   const events=["alt","speed"].map(key=>changeMarker(points,index,key)).filter(Boolean);
   const marked=points.some((_,i)=>changeMarker(points,i,"alt") || changeMarker(points,i,"speed"));
-  return `${onlySpeed?"":section(card,"profile","Flight profile",profileChart(points,index))}<div class="series-grid">${onlySpeed?"":chart(points,index,"alt","Altitude"," ft")}${points.some(p=>Number.isFinite(p.speed))?chart(points,index,"speed","Ground speed"," kt"):""}</div>
+  return `${onlySpeed?"":section(card,"profile","Flight profile",profileChart(points,index))}${markers}${approachGraph(card,points,index)}<div class="series-grid">${onlySpeed?"":chart(points,index,"alt","Altitude"," ft")}${points.some(p=>Number.isFinite(p.speed))?chart(points,index,"speed","Ground speed"," kt"):""}</div>
     ${points.length>1?"<small>Tap a graph or use arrow keys to replay a report</small>":""}
     ${points.some((p,i)=>i && (p.gap || p.uncertain))?"<small>Shading marks gaps or uncertain readings.</small>":""}
     ${marked?`<small class="amber">◆ ${events.join(" · ") || "Climb / descent on altitude · Turn on speed"}</small>`:""}`;
@@ -1085,7 +1152,7 @@ export function compactFollow(card, p) {
     ${timeline(card,true)}${saveRecorded(card)}
     <button class="instrument-toggle" data-action="instruments" aria-expanded="${!!card.instruments}">${card.instruments ? "Hide instruments" : "Show instruments"}</button>
     ${card.instruments ? `<div class="instrument-body"><small>${esc([modelName(fix.type) || fix.type,card.session.registration].filter(Boolean).join(" · "))}</small>${airportProgress(card,fix)}${threshold(card,fix)}
-      ${trackTools(card)}${observation(points)}${autoReplay(card)}${summary(card,points)}${section(card,"charts","Charts",graphs(card))}${weatherInstruments(card,fix,points)}${section(card,"progress","Track statistics",progress(points))}</div>` : ""}
+      ${trackTools(card)}${observation(points)}${autoReplay(card)}${section(card,"charts","Charts",graphs(card))}${summary(card,points)}${estimateControl(card)}${weatherInstruments(card,fix,points)}${section(card,"progress","Track statistics",progress(points))}</div>` : ""}
   </div>`;
 }
 
@@ -1120,6 +1187,7 @@ export function followPanel(card, p, home) {
     return header + `<small>Last known · <span data-age="${last.time}">${ageLabel(last.time)}</span> · ${esc(signal(card)[2])}</small></section>`;
   }
   return header + `
+    <div class="tracking-tools"><button class="instrument-toggle" data-action="focus-follow" aria-pressed="${card.hasAttribute("focus-follow")}">${card.hasAttribute("focus-follow")?"Show flight board":"Focus on Follow"}</button>${estimateControl(card)}</div>
     ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
       <small>${r?"Recorded span":"Session"} ${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
@@ -1138,11 +1206,10 @@ export function followPanel(card, p, home) {
       ${r ? `<small>${card.online ? "List shows live data" : "Radar offline"}</small>` : `<small data-refresh>${signal(card)[2].replace("Next in","Radar in")}</small>`}
     </div>
     ${last.warning ? `<small class="amber">${esc(last.warning)}</small>` : ""}
-    ${summary(card,points)}
     ${section(card,"charts","Charts",graphs(card))}
+    ${summary(card,points)}
     ${note && (!last.ground || card.lost || last.gap || last.uncertain)?`<small>${note}</small>`:""}
     ${section(card,"progress","Track statistics",progress(points)+observation(points))}
-    <button class="instrument-toggle" data-action="focus-follow" aria-pressed="${card.hasAttribute("focus-follow")}">${card.hasAttribute("focus-follow")?"Show flight board":"Focus on Follow"}</button>
     ${projectionLabel(card,points)}${autoReplay(card)}${trackTools(card)}
 
   </section>`;

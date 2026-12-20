@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.29.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.30.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,6 +81,46 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.30.0
+
+### Runway operations
+
+Open **Runways** from the toolbar or select the live runway estimate below the map. The date picker uses South African time. For today, the top strip lists aircraft on aligned approaches and matched departures in the last 20 minutes. The north-up diagram shows the selected day’s inbound and outbound directions. Current weather appears only for today when a recent steady wind is available.
+
+Select a landing total, runway end or recent movement to open its supporting flights. The landing totals cover the airport, including flights without a reliable runway match. The individual runway rows cover only matched tracks. Only ground-confirmed arrivals count as confirmed. A wind component describes conditions on that heading and cannot establish runway use. The latest 30 matched events are available below the diagram.
+
+<img src="runway-operations.png" alt="Sample Cape Town runway usage with a current approach, separate landing totals and observed wind components" width="540">
+
+### Follow and approach replay
+
+Choose an aircraft and select **Follow → Focus on Follow** for a larger instrument view. **Show flight board** brings the list back. **Estimated position** is off by default. Turning it on adds a hollow marker and elapsed time while keeping the last observed aircraft visible. The estimate assumes constant ground speed and track and expires within 60 seconds, or 30 seconds after a substantial heading change. Missing, uncertain, ground and stale reports can suppress it. Estimates stay out of recorded history, statistics and GPX.
+
+In **Charts**, select a point on the approach profile to replay the recorded altitude and straight-line distance to the estimated threshold. The chart uses nearby reliable reports within 40 km and appears when there is enough data. Altitude is as reported. Missing legs break the line. Select a landing or departure marker to jump to the recorded event. Sparse radar reports can miss a turn, an approach or a touchdown.
+
+![Illustrative Focus view with observed aircraft and separate projected marker](follow-estimate.png)
+
+### Weather playback and verification
+
+Open **Airport forecast → Play rain & clouds** to animate hourly model estimates from the selected forecast hour. Pause using the same control or the weather timeline. Select a time in **Crosswind trend** to update the comparison, forecast selection and map together. The bars use a common scale for headwind and crosswind. Negative headwind is a tailwind. The observed station block keeps its own timestamp.
+
+Under **Radar layers and colour key → Airport hazards**, choose a runway crosswind warning threshold or Off. It defaults to 15 kt and applies to the dashboard only. Warnings identify the affected runway pair because reciprocal ends have the same crosswind magnitude.
+
+**Runway wind history & forecast accuracy** shows daily mean absolute wind speed and temperature errors. Each column uses SAST and shows how many forecast hours matched observations. The two measures have independent scales. A dash means no match for that measurement. With saved history enabled, the integration retains up to seven days of hourly error values separately from raw reports, even with one-day flight history. Memory-only mode stays limited to the short session. Only forecasts loaded before their target hour qualify.
+
+### Spotting gallery and alerts
+
+Select **Spotting** at a configured airport to open your private gallery. Collection starts off. Choose **Start collecting** to use future radar scans. Totals cover today, the week from Monday and the current month in SAST. New means first seen in the retained collection. Returning aircraft have at least two visits and were seen in that period. An aircraft can appear in both counts.
+
+With collection running, open **Rare aircraft alerts**, select your own Home Assistant Companion device and choose **Apply rare alerts**. The first reliable scan sets a baseline without sending a notification. Subsequent scans group newly collected aircraft with one airframe of their type in retained local history into one alert per scan. This is a local count and can reflect limited coverage. Select Off and apply to stop alerts. Pausing collection also turns them off. Existing favourites, type alerts and manual sightings remain independent.
+
+<img src="spotting-gallery.png" alt="Illustrative private gallery with period totals, airline and type filters, and returning aircraft" width="385">
+
+### Saved layouts
+
+Use **Appearance and layout → Saved layout** to choose Radar, Follow, Weather or Spotting. Each remembers its own panel sizes, density, totals and Follow preference in this browser. Theme and radar colours are shared across the four layouts. The presets adjust the layout without enabling notifications, collection or weather feeds. **Use card settings** resets the saved arrangements.
+
+On a desktop, drag the divider beside the radar or the horizontal divider below the flight board while following. You can also focus a divider and use the arrow keys. Minimum sizes keep the controls accessible. Narrow screens retain the stacked layout.
+
 ## New controls in 0.29.0
 
 ### Read the runway estimate
@@ -107,7 +147,7 @@ Open **Airport forecast** to compare runway headwind and crosswind. Negative hea
 
 ### Build a private spotting collection
 
-Go to **Aircraft → Automatic spotting → Start collecting** at the selected airport. Collection is off by default. Once enabled, Home Assistant records reliable new radar sightings even when the card is closed. It uses the existing scan schedule, saves no coordinates in the collection and sends no alerts. Each user keeps up to 1,000 recently seen aircraft per airport. A gap of at least 30 minutes starts another visit.
+Go to **Aircraft → Automatic spotting → Start collecting** at the selected airport. Collection is off by default. Once enabled, Home Assistant records reliable new radar sightings even when the card is closed. It uses the existing scan schedule, saves no coordinates in the collection and leaves alerts off unless you opt in. Each user keeps up to 1,000 recently seen aircraft per airport. A gap of at least 30 minutes starts another visit.
 
 Filter by manufacturer, airline, type or highlights. New visitors and best days use first sightings in the retained collection and South African dates. Rare means one aircraft of that type in retained local radar history. **Pause collection** keeps discoveries. **Manage collection** lets you clear this airport’s discoveries and stop collection. Favourites and manual sightings stay separate.
 
@@ -129,7 +169,7 @@ On the dedicated airport dashboard, a visible, idle card can offer a timed recon
 
 **Weather.** The animated dashes show airflow across the runway diagram. The arrow remains available with reduced motion. Hourly changes are graded by size and newly detected risks. A trace below 0.5 mm alone is minor. Precipitation amount covers the preceding hour and probability is shown separately. With a model layer enabled, individual replay offers up to eight selectable surface weather estimates along the recorded track where the grid covers the time and location.
 
-Open **Airport forecast → Runway wind history & forecast accuracy** for the most recent eight local wind reports with one reference end per runway. For a configured airport with weather access, the first available next-hour forecast loaded during the preceding hour is saved. Wind speed and temperature are compared separately with the first available METAR from the target time through 30 minutes later. The mean absolute error averages the size of the differences. Counts can differ if fields are missing. Results follow flight history retention. No older forecasts are backfilled, and no extra polling is needed.
+Open **Airport forecast → Runway wind history & forecast accuracy** for the most recent eight local wind reports with one reference end per runway. For a configured airport with weather access, the first available next-hour forecast loaded during the preceding hour is saved. Wind speed and temperature are compared separately with the first available METAR from the target time through 30 minutes later. The mean absolute error averages the size of the differences. Counts can differ if fields are missing. Raw reports follow flight history retention. The weekly chart keeps up to seven days of error measurements when persistence is enabled. No older forecasts are backfilled, and no extra polling is needed.
 
 **Spotting.** Open **★ Aircraft → My collection** after logging a sighting. Rankings count merged visits. A type is new for 24 hours after the first logged visit. A rarity highlight means a single aircraft of that type in the configured airport’s retained radar history. Model examples and searches open Wikimedia Commons on request. Photographs are illustrative and the source page gives the author and reuse terms. Registration and private notes are excluded from the search.
 

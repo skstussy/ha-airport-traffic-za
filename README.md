@@ -20,6 +20,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.30.0
+
+- **Runways** shows current approaches, recent departures, runway diagrams, wind components and the recorded tracks behind each estimate. Confirmed, probable and possible landings have separate totals.
+- **Follow** adds larger instruments in Focus, a selectable approach profile, replay event markers and an optional hollow marker for short position estimates.
+- **Weather** synchronises the runway charts and map, plays rain and clouds together, and adds runway crosswind warnings and a seven-day forecast error chart.
+- **Spotting** opens a private illustrated gallery with new and returning aircraft, daily, weekly and monthly statistics, and optional Companion App alerts for locally rare types.
+- **Layouts** remembers separate Radar, Follow, Weather and Spotting arrangements. Drag the desktop dividers or use the keyboard to resize panels.
+
+[Explore the new controls](docs/guide.md#new-controls-in-0300). Home Assistant themes and Midnight remain available. These features use the same free feeds and polling schedule.
+
 ## What’s new in 0.29.0
 
 - **Runway activity** highlights the likely runway end with the number of supporting aircraft. Open Activity for approaches, departures, confirmed arrivals and separate landing estimates.

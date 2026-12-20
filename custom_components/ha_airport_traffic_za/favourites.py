@@ -109,7 +109,9 @@ class Favourites:
         alerts=None,
         discovery_store=None,
         discoveries=None,
+        archive_for=None,
     ):
+        self.archive_for = archive_for
         self.discovery_store = discovery_store
         self.discoveries = discoveries or {}
         self.type_store = type_store
@@ -327,7 +329,7 @@ class Favourites:
             item["ready"] = True
             self.type_store.async_delay_save(lambda: deepcopy(self.alerts), 1)
 
-    def discovery(self, user, msg):
+    def discovery(self, user, msg, devices=None):
         """Private opt-in per configured airport. Only sent to its owner's dialog."""
         code = msg["icao"]
         mode = msg.get("discovery_mode") if msg["action"] == "discovery" else None
@@ -339,26 +341,38 @@ class Favourites:
             return None
         ports = self.discoveries.get(user.id, {})
         if mode:
-            if mode not in ("on", "pause", "clear"):
+            if mode not in ("on", "pause", "clear", "rare"):
                 raise ValueError("Unknown discovery setting.")
-            if mode == "clear":
+            if mode == "rare":
+                phone = msg.get("phone")
+                state = ports.get(code)
+                if not state or not state["enabled"]:
+                    raise ValueError("Start collecting before enabling alerts.")
+                if phone and phone not in (devices or {}):
+                    raise ValueError("Choose your own connected Companion App device.")
+                state["rare_phone"] = phone or None
+                state["baseline"] = True
+            elif mode == "clear":
                 ports.pop(code, None)
                 if not ports:
                     self.discoveries.pop(user.id, None)
             else:
                 ports.setdefault(code, {"aircraft": {}})["enabled"] = mode == "on"
+                if mode == "pause":
+                    ports[code].pop("rare_phone", None)
                 self.discoveries[user.id] = ports
             self.discovery_store.async_delay_save(lambda: deepcopy(self.discoveries), 1)
         state = ports.get(code, {})
         return {
             "enabled": state.get("enabled", False),
+            "rare_phone": state.get("rare_phone"),
             "aircraft": sorted(
                 state.get("aircraft", {}).values(), key=lambda v: v["last"], reverse=True
             ),
         }
 
     async def discover(self, entry):
-        """Keep only the last 1,000 distinct airframes, no location or alerts."""
+        """Keep only the last 1,000 distinct airframes. Never store positions."""
         code = entry.data["airport"]
         watchers = self.watches
         radar, _ = feeds(entry)
@@ -383,6 +397,7 @@ class Favourites:
         if not fresh:
             return
         dirty = False
+        rare = None
         for uid, ports in list(self.discoveries.items()):
             state = ports.get(code)
             if not state or not state.get("enabled"):
@@ -397,6 +412,24 @@ class Favourites:
             ):
                 continue
             rows = state["aircraft"]
+            device = None
+            notify = []
+            if state.get("rare_phone") and self.archive_for:
+                device = watchers.phones(watchers.hass, uid).get(state["rare_phone"])
+                if device and rare is None:
+                    rare = set()
+                    if archive := self.archive_for(code):
+                        # Use the same one-airframe rule as the discovery gallery.
+                        archive.prune(datetime.now(UTC))
+                        types = {}
+                        for track in archive.tracks.values():
+                            for point in reversed(track["points"]):
+                                if point.get("type") and not point.get("uncertain"):
+                                    types.setdefault(point["type"], set()).add(normal(track["id"]))
+                                    break
+                        rare = {
+                            (kind, next(iter(ids))) for kind, ids in types.items() if len(ids) == 1
+                        }
             for ident, p, ms in fresh:
                 row = rows.get(ident)
                 if row and row["last"] >= ms:
@@ -406,6 +439,15 @@ class Favourites:
                     and row.get("registration")
                     and normal(p["registration"]) != normal(row["registration"])
                 ):
+                    kind = p.get("aircraft_type") or ""
+                    if (
+                        device
+                        and not state.get("baseline")
+                        and (kind, ident) in rare
+                        and kind not in ("ZZZZ", "XXXX")
+                        and re.fullmatch("[A-Z0-9]{2,4}", kind)
+                    ):
+                        notify.append(f"{kind} · {p.get('registration') or ident}")
                     row = rows[ident] = {
                         "id": ident,
                         "icao": code,
@@ -420,9 +462,21 @@ class Favourites:
                     if p.get(k):
                         row[k] = p[k][:64]
                 dirty = True
+            if state.pop("baseline", False):
+                dirty = True
             if len(rows) > 1000:
                 for key in sorted(rows, key=lambda k: rows[k]["last"])[:-1000]:
                     del rows[key]
+            if notify:
+                await watchers.deliver(
+                    watchers.hass,
+                    device[1],
+                    {
+                        "title": f"Locally rare aircraft · {AIRPORTS[code].iata}",
+                        "message": ", ".join(notify[:6])
+                        + (f" +{len(notify) - 6}" if len(notify) > 6 else ""),
+                    },
+                )
         if dirty:
             self.discovery_store.async_delay_save(lambda: deepcopy(self.discoveries), 10)
 

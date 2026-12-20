@@ -443,3 +443,42 @@ async def test_discovery_is_opt_in_private_and_separate(environment):
     assert len(fav.discovery(user, msg)["aircraft"]) == 1
     assert not set_mode("clear")["aircraft"]
     book.deliver.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_rare_discovery_baseline_permission_and_dedup(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+
+    book, entry, user, _, _ = environment
+    archive = Mock(tracks={})
+    fav = book.favourites = Favourites(
+        Mock(), {}, book, discovery_store=Mock(), archive_for=lambda code: archive
+    )
+    msg = {"icao": "FACT", "action": "discovery"}
+    fav.discovery(user, dict(msg, discovery_mode="on"))
+    devices = phones(book.hass, user.id)
+    with pytest.raises(ValueError):
+        fav.discovery(user, dict(msg, discovery_mode="rare", phone="b"), devices)
+    state = fav.discovery(user, dict(msg, discovery_mode="rare", phone="a"), devices)
+    assert state["rare_phone"] == "a"
+    planes = []
+    entry.runtime_data["radar"] = SimpleNamespace(
+        last_update_success=True, data={"traffic": {"aircraft": planes}}
+    )
+
+    def add(ident, kind):
+        planes.append(dict(id=ident, aircraft_type=kind, observed=datetime.now(UTC).isoformat()))
+        archive.tracks[ident] = dict(id=ident, points=[{"type": kind}])
+
+    add("abc111", "R44")
+    await book.process(entry)
+    book.deliver.assert_not_called()
+    add("abc222", "B738")
+    add("abc333", "A320")
+    add("abc444", "A320")
+    await book.process(entry)
+    await book.process(entry)
+    book.deliver.assert_awaited_once()
+    message = book.deliver.await_args.args[2]["message"]
+    assert "B738" in message and "A320" not in message
+    assert not fav.discovery(user, dict(msg, discovery_mode="pause"))["rare_phone"]
