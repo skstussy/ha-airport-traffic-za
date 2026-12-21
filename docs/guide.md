@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.48.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.49.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,13 +81,27 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
-## New controls in 0.48.0
+## New controls in 0.49.0
 
 ### Aircraft catalogue
 
 Use **Aircraft catalogue** in the toolbar, or **View in catalogue** on an identified aircraft. Search by type code, model or engine description and narrow the list by category. Select an entry to see its family, available engine details and reliable matches on the current radar. **Full size** enlarges the image. Tap again to return. **Show diagram** switches to a scalable illustration.
 
-The 193 codes use 48 AI-generated examples with transparent backgrounds. **Shared example** names the pictured model when a related variant or a similar aircraft in the same class stands in. The pictures illustrate general appearance. Details can differ from the selected type, including engines, landing gear, proportions and paint. They cannot establish a registration or operator. The catalogue is a local reference, independent of a national register. The 17 transparent WebP files total about 3.6 MB, ship with the card and load on selection. A missing file leaves the diagram available.
+All 193 codes have a dedicated transparent AI illustration. The images represent models, including families with several variants. They cannot establish the identity, equipment or paint scheme of a particular registration. [Specifications and sources](aircraft-reference.md) describe example configurations. A missing image leaves the diagram available.
+
+### My Collection
+
+Choose **Aircraft catalogue → My Collection** to see types spotted at this airport. A tick marks each collected type in the full list. The counter compares distinct saved types with all 193 supported codes. It uses your existing Home Assistant records. Opening the catalogue does not enable automatic collection or write new sightings.
+
+Select a type for first and last sightings in SAST, saved registrations and visit totals. Personal logbook visits and automatic visits can overlap. They stay separate, and multiple favourites for the same visit count once. Today's takeoff and landing counts represent playable scenes and include estimates. **Browse highlights** starts a search for this type. Change the date to explore retained recordings.
+
+### Aircraft artwork and the camera
+
+Use **Appearance → Cinema aircraft**. **Automatic** uses local type artwork for reliable matches and respects reduced motion by selecting Classic. **Photorealistic** also uses the detailed images in static previews. **Classic** keeps the original schematic view. Unknown, conflicting or unavailable models fall back to the schematic. The setting is local to this browser and independent of the HA theme.
+
+The side cameras in Airport TV, runway replay, Follow journeys and helicopter demos use the same model artwork. The runway-end and approach cameras retain their own perspective drawings. Sizes are compressed for readability. Gear, rotors, control surfaces, strobes, shadows and touchdown effects illustrate a phase of flight. They do not indicate measured equipment states.
+
+In TV choose **Clean view** during a scene to hide the radar, ticker and transport controls. **Show controls** restores the layout. **Exit TV** is always available. The report time belongs to a specific aircraft observation, the scan time to an archived group of observations and the simulated clock to the illustrated movement between them. The weather clock remains live.
 
 ### Pause or slow a recorded TV scene
 

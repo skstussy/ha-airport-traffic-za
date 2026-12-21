@@ -65,7 +65,7 @@ export function tickTransport(card) {
   const span=c.spanMs||((c.leg?.model?.seconds||8)*1000);
   const stamp=c.p.time+(u-(c.p.ground || c.airborne || c.rotor || c.takeoff?1:0))*span;
   const time=clock(stamp,true)+" SAST";
-  const label="Est. "+time+" · "+Math.round(100*u)+"%";
+  const label="Simulated · "+time+" · "+Math.round(100*u)+"%";
   if (!card.scrubbing) rail.value=u*1000;
   rail.setAttribute("aria-valuetext",label);
   root.querySelector("[data-tv-elapsed]").textContent=label;
@@ -278,12 +278,13 @@ export function directorBadge(card) {
   const rotor=(d.departureFix!==fix || Date.now()<d.departureStart+9600) && heli;
   const stage=d.tv && (c || rotor || (onFinal?{...run.leg,kind:"Estimated landing"}:
     takeoff?{p:fix,end:fix.runway_hint,takeoff:true,kind:"Illustrated takeoff"}:null));
-  const title=c?"Recorded highlight · "+new Date(c.p.time+7200000).toISOString().slice(5,10)+" · "+clock(c.p.time,true)+" SAST":rotor?"Helicopter illustration":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
-  return `<div class="director-box" data-broadcast="${d.layout}">
+  const title=c?"Recorded highlight · Report "+new Date(c.p.time+7200000).toISOString().slice(5,10)+" · "+clock(c.p.time,true)+" SAST":rotor?"Helicopter illustration":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
+  return `<div class="director-box" data-broadcast="${d.layout}" data-clean="${!!(d.clean && d.tv && stage)}">
     <button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${esc(reason)}</button>
     ${d.library?'<button data-action="scene-return">Back to results</button>':'<button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>'}
     <button data-action="airport-tv" aria-pressed="${!!d.tv}" aria-label="Airport TV">${d.tv?"Exit TV":"TV"}</button>
-    ${d.tv?`<button data-action="tv-layout" title="Cycle TV layout">${d.layout} ↻</button>`:""}
+    ${d.tv?`<button data-action="tv-layout" title="Cycle TV layout">${d.layout} ↻</button>
+      ${stage?`<button data-action="tv-clean" aria-pressed="${!!d.clean}">${d.clean?"Show controls":"Clean view"}</button>`:""}`:""}
     ${previews(d)}
     ${d.tv && !d.inspect && (c || d.break || card.session)?`<div class="tv-transport">
       <button data-action="tv-previous" ${!canStep?"disabled":""}>‹ Previous</button>
@@ -323,19 +324,20 @@ export function tvTrack(card,scale) {
   const xy=p=>[300+(p.x-card.view[0])*scale,250-(p.y-card.view[1])*scale];
   const [x,y]=xy(steps[0][1]);
   const angle=steps[0][3]??c.leg?.angle??c.p.track??0;
-  const label=String(c.p.name||c.p.id).slice(0,16),width=Math.max(80,label.length*12+18);
+  const label=String(c.p.name||c.p.id).slice(0,16),mini=card.director.layout==="Cinema";
+  const width=Math.max(mini?126:80,label.length*(mini?18:12)+18);
   return `<defs><clipPath id="scope"><circle cx="300" cy="250" r="224"/></clipPath></defs>
     <g pointer-events="none" class="tv-track">
       <polyline points="${steps.map(([,p])=>xy(p)).join(" ")}" fill="none" stroke="#ffe4a7" stroke-dasharray="4 5" stroke-width="2"/>
       <g class="tv-marker" transform="translate(${x} ${y})" fill="#ffd28a" stroke="#071628" stroke-width="1.3">
-        <path d="${aircraftIcon(identityCheck(c.p).type)[2]}" transform="rotate(${angle})"/>
+        <path d="${aircraftIcon(identityCheck(c.p).type)[2]}" transform="rotate(${angle}) scale(${mini?1.45:1})"/>
         <g class="tv-registration" stroke="none" transform="translate(0 ${y<95?76:0})">
-          <rect x="${-width/2}" y="-52" width="${width}" height="28" rx="6" fill="#10243b"/>
-          <text y="-32" fill="#fff" font-size="19" text-anchor="middle">${esc(label)}</text>
+          <rect x="${-width/2}" y="${mini?-59:-52}" width="${width}" height="${mini?36:28}" rx="6" fill="#10243b"/>
+          <text y="-32" fill="#fff" font-size="${mini?29:19}" text-anchor="middle">${esc(label)}</text>
         </g>
       </g>
-      <rect x="124" y="2" width="352" height="28" rx="8" fill="#10243b"/>
-      <text data-tv-stamp x="300" y="22" text-anchor="middle" fill="#ffd28a" font-size="18">Illustrated track · ${clock(c.p.time,true)} SAST</text>
+      <rect x="${mini?52:124}" y="2" width="${mini?496:352}" height="${mini?36:28}" rx="8" fill="#10243b"/>
+      <text data-tv-stamp x="300" y="${mini?28:22}" text-anchor="middle" fill="#ffd28a" font-size="${mini?25:18}">Illustrated track · ${clock(c.p.time,true)} SAST</text>
     </g>`;
 }
 

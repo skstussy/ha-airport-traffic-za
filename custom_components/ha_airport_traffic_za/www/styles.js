@@ -787,9 +787,11 @@ main.expanded{display:block}
 .enlarged :is(.guide-search,.guide-list){display:none}
 .enlarged .guide-body{display:block;overflow:auto}
 .enlarged .guide-body article,.enlarged .guide-art{max-height:76dvh}
-.scene-tools{display:flex;align-items:center;gap:5px;margin:7px 0}
-.scene-tools select{min-width:0;flex:1;padding:6px}
-.scene-tools button{white-space:nowrap;font-size:12px;padding:7px}
+.scene-tools{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px;margin:7px 0}
+.scene-tools select{min-width:0;padding:6px}
+@container (max-width:480px){.scene-tools{grid-template-columns:1fr 1fr}.scene-tools select{grid-column:1/-1}}
+@media(max-width:600px){.scene-tools{grid-template-columns:1fr 1fr}.scene-tools select{grid-column:1/-1}}
+.scene-tools button.watch{width:auto;white-space:nowrap;font-size:12px;padding:7px}
 [data-sast]{font-variant-numeric:tabular-nums}
 [data-sast][aria-invalid=true]{outline:1px solid var(--amber)}
 .scene-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12px}
@@ -1523,4 +1525,49 @@ main.expanded{display:block}
   .runway-inset{top:74px;width:min(66%,290px)}
 }
 @media(max-width:450px){.range{max-width:calc(100% - 190px)}.director-box{top:48px;font-size:10px}}
+
+/* Aircraft catalogue and shared TV graphics */
+.guide-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px 0}
+.guide-tabs button,.guide-log button{border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:7px;font-size:13px}
+.guide-tabs button[aria-pressed=true],.guide-list .spotted-type{color:var(--mint);background:var(--tint)}
+.guide-list .spotted-type::after{content:" ✓";color:var(--mint)}
+.guide-tabs span{font-size:12px;color:var(--sub);margin-left:auto}
+.guide-log{margin:10px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.guide-log:not(:empty){border-top:1px solid var(--line);padding-top:9px}
+.enlarged .guide-tabs{display:none}
+.guide-body .enlarge,.guide-body .enlarge:hover{background:radial-gradient(ellipse at 50% 55%,#9cb2bc,#597380)}
+.guide-window:not([hidden]){width:min(95%,82dvh);margin:8px auto 23px}
+.guide-body .guide-cutout{filter:drop-shadow(0 4px 4px #06152266)}
+.guide-facts{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--sub);font-size:13px;margin:8px 0}
+.model-thumb{width:78px;height:32px;vertical-align:middle;flex:none;overflow:hidden;border-radius:5px;background:#688290}
+.guide-list .model-thumb{display:block;width:100%;height:55px;margin:0 0 5px}
+.film-model:not(.decoded),.film-classic:has(+.film-model.decoded){opacity:0}
+.film-cutout{pointer-events:none}
+.tv-stage .roll-strip{background:#203343}
+.roll-strip:has(.night-lights) .film-model .film-cutout{filter:brightness(.79) saturate(.8)}
+.roll-strip:has(.night-lights) .model-strobe{filter:drop-shadow(0 0 1.1px white)}
+.roll-strip:has(.night-lights) .model-light{fill:#fff6c6}
+.director-box[data-clean=true] .roll-strip>svg{background:linear-gradient(#c9d9e7 55%,#274940 55%)}
+.director-box[data-clean=true] .roll-strip:has(.night-lights)>svg{background:linear-gradient(#081426 55%,#274940 55%)}
+:host([airport-tv]) .plot .director-box button{min-height:28px;padding:4px 7px;font-size:clamp(12px,.9vw,16px);line-height:1.25}
+:host([airport-tv]) .plot .tv-transport{gap:5px}
+:host([airport-tv]) .director-box[data-clean=true] > :not(.tv-stage,[data-action=tv-clean],[data-action=airport-tv]){display:none}
+:host([airport-tv]) .plot:has([data-clean=true]) .map.map{visibility:hidden}
+:host([airport-tv]) .plot .director-box[data-clean=true]{max-height:none;height:auto;width:auto;max-width:95vw}
+:host([airport-tv]) .plot .director-box[data-clean=true] .tv-stage{inset:54px 1vw 6px;width:98vw;height:calc(100dvh - 60px)}
+:host([airport-tv]):has([data-clean=true]) .tv-crawl{display:none}
+@media(min-width:761px) and (min-height:561px){
+  :host([airport-tv]) .plot:has([data-broadcast=Cinema] .tv-stage){--board-width:calc(100vw - min(33vw,31dvh) - 28px);--show-height:calc(72dvh - 38px)}
+  [data-broadcast=Cinema] .tv-registration{font-size:23px}
+  [data-broadcast=Cinema] .tv-info{font-size:13px}
+  [data-broadcast=Cinema] .tv-queue{display:none}
+}
+@media(max-width:620px),(max-height:560px){
+  .tv-caption .model-thumb{width:52px;height:23px}
+  :host([airport-tv]) .plot .director-box button{min-height:25px;font-size:12px;padding:3px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .tv-stage .tv-caption{animation:caption-entry .32s ease-out both}
+  @keyframes caption-entry{from{opacity:.78;transform:translateY(3px)}}
+}
 `;

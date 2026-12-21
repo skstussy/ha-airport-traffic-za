@@ -5,7 +5,7 @@ import { dailyOperations, movementLibrary } from "./operations.js";
 // Airport preferences stay in this browser. History queries use the local HA archive.
 import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
-import { openFavourites } from "./favourites.js";
+import { openFavourites, logRows } from "./favourites.js";
 import { operationsBoard } from "./weather.js";
 import { archiveIdentity, applyArchiveTypes } from "./identification.js";
 import { identityCheck } from "./tracking.js";
@@ -164,7 +164,8 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
-  if (action==="catalogue") return catalogue(card,filter);
+  if (action==="catalogue") return catalogue(card,filter,()=>guideRecords(card),code=>
+    browseScenes(card,null,code));
   if (action==="scenes") return browseScenes(card,filter);
   if (action==="movement-library") return openActivity(card,false,false,true);
   if (action==="daily") return openActivity(card,false,true);
@@ -766,7 +767,60 @@ function openActivity(card,operations=false,daily=false,library=false) {
 }
 
 // Read one retained SAST day. Filtering and paging never request a fresh scan.
-function browseScenes(card,restore) {
+// One query per archive, regardless of how many models the visitor opens.
+// The personal log and automatic sightings may overlap. Keep the counts separate.
+async function guideRecords(card) {
+  const airport=card.icao;
+  const types=new Map(),today=new Map();
+  const add=(raw,auto)=>{
+    const item=archiveIdentity(card,raw),code=item.aircraft_type;
+    if (item.icao!==airport || !code || !Number.isFinite(item.first) || !Number.isFinite(item.last)) return;
+    const row=types.get(code)||{first:item.first,last:item.last,regs:new Set(),visits:0,discoveries:0,automatic:0};
+    if (auto) {row.discoveries++;row.automatic+=item.visits||1;}
+    else row.visits++;
+    if (item.registration) row.regs.add(item.registration);
+    row.first=Math.min(row.first,item.first);
+    row.last=Math.max(row.last,item.last);
+    types.set(code,row);
+  };
+  const day=sastDate(Date.now());
+  const read=async()=>{
+    if (card.preview) return false;
+    const reply=await card._hass.callWS({type:"ha_airport_traffic_za/watches",icao:airport,view:airport,action:"favourites"});
+    if (!Array.isArray(reply.favourites)) return false;
+    for (const row of logRows(reply.favourites)) add(row,false);
+    for (const row of reply.discovery?.aircraft||[]) add(row,true);
+    return true;
+  };
+  const archive=async()=>{
+    const data=await card._hass.callWS({...historyCommand(card),day,from_minute:0,until_minute:1440});
+    if (card.icao!==airport || !Array.isArray(data.frames)) return false;
+    for (const scene of sceneIndex(card,data.frames).rows) {
+      const id=identityCheck(scene.p);
+      if (!id.type || id.warning || scene.p.uncertain) continue;
+      const row=today.get(id.type)||{total:0,out:0,land:0};
+      row.total++;
+      if (scene.rotor==="out" || !scene.airborne && !scene.rotor && scene.takeoff) row.out++;
+      if (scene.rotor==="in" || !scene.airborne && !scene.rotor && !scene.takeoff) row.land++;
+      today.set(id.type,row);
+    }
+    return true;
+  };
+  const [saved,history]=await Promise.all([read().catch(()=>false),archive().catch(()=>false)]);
+  return {saved,history,types,today};
+}
+
+function sceneIndex(card,frames) {
+  for (const frame of frames) for (const p of frame.planes) applyArchiveTypes(card,[p]);
+  const tracks=indexFlights(frames);
+  const archive={icao:card.icao,data:card.data,session:{tracks}};
+  archive.session.matches=recordingMatches(archive,frames);
+  const rows=runwayClips(archive,frames).filter(supported).concat(airborneScenes(archive,tracks))
+    .sort((a,b)=>b.p.time-a.p.time);
+  return {tracks,rows};
+}
+
+function browseScenes(card,restore,code="") {
   const dialog=document.createElement("dialog");
   dialog.className="alerts library-dialog scene-library";
   dialog.setAttribute("aria-label","Highlights library");
@@ -811,6 +865,7 @@ function browseScenes(card,restore) {
     day.value=restore.day;
     apply(restore);
   }
+  if (code) search.value=code;
   const matchPreset=()=>presets.findIndex(f=>Object.keys(fields()).every(k=>fields()[k]===f[k]));
   function menu() {
     saved.replaceChildren(new Option("Saved filters",""));
@@ -900,12 +955,7 @@ function browseScenes(card,restore) {
       const result=await card._hass.callWS({...command,day:day.value,from_minute:0,until_minute:1440});
       if (seq!==token || !dialog.open || !dialog.isConnected) return;
       frames=result.frames||[];
-      for (const frame of frames) for (const p of frame.planes) applyArchiveTypes(card,[p]);
-      tracks=indexFlights(frames);
-      const archive={icao:card.icao,data:card.data,session:{tracks}};
-      archive.session.matches=recordingMatches(archive,frames);
-      rows=runwayClips(archive,frames).filter(supported).concat(airborneScenes(archive,tracks))
-        .sort((a,b)=>b.p.time-a.p.time);
+      ({tracks,rows}=sceneIndex(card,frames));
       draw();
     } catch {
       if (seq===token) status.textContent="Could not load local history. Try another date.";

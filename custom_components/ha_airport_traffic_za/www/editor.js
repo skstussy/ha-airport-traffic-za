@@ -40,6 +40,7 @@ const sections = {
 };
 const toggles = { ...radarOptions, ...sections };
 const appearances={ha:"Follow Home Assistant",midnight:"Midnight",light:"Light",dark:"Dark"};
+const artwork={auto:"Automatic",photo:"Photorealistic",classic:"Classic"};
 const maps={auto:"Automatic",day:"Day",night:"Night",sun:"HA sunrise / sunset"};
 const densities={compact:"Compact",standard:"Standard",detailed:"Detailed"};
 const splits={even:"Balanced",default:"Standard",radar:"Larger radar",custom:"Custom width"};
@@ -57,7 +58,7 @@ const choices=(items,current)=>Object.entries(items).map(([key,label])=>
 export function appearanceFields(options,local=false) {
   const field=(key,label,items)=>`<label>${label}<select ${local?"data-appearance":"name"}="${key}">${choices(items,options[key])}</select></label>`;
   return field("appearance","Appearance",appearances)+field("radar_theme","Radar map",maps)+
-    (local?field("preset","Saved layout",{radar:"Radar",follow:"Follow",weather:"Weather",spotting:"Spotting"})+field("density","Density",densities)+field("split","Desktop layout",splits)+
+    (local?field("artwork","Cinema aircraft",artwork)+field("preset","Saved layout",{radar:"Radar",follow:"Follow",weather:"Weather",spotting:"Spotting"})+field("density","Density",densities)+field("split","Desktop layout",splits)+
       field("workspace","While following",{board:"Show flight board",focus:"Focus on Follow"})+
       Object.entries({width:"Radar width",board:"Board height",instruments:"Follow height",forecast:"Forecast height"}).map(([k,label])=>{
         const [lo,hi]=rangeLimits[k],value=options[k]??layoutDefaults[k];
@@ -91,6 +92,7 @@ export function applyAppearance(card,field,value) {
   }
   const options=card.appearance={
     ...layoutDefaults,preset,
+    artwork:Object.hasOwn(artwork,saved?.artwork)?saved.artwork:"auto",
     workspace:saved?.workspace==="focus"?"focus":"board",
     totals:saved?.totals==="hide"?"hide":"show",
     density:Object.hasOwn(densities,saved?.density)?saved.density:"standard",
@@ -103,7 +105,7 @@ export function applyAppearance(card,field,value) {
   }
   if (saved?.width==null) options.width=({even:50,radar:70})[options.split]??62;
   if (field) {
-    if (field==="reset") Object.assign(options,{...layoutDefaults,appearance:defaults.appearance,radar_theme:defaults.radar_theme});
+    if (field==="reset") Object.assign(options,{...layoutDefaults,artwork:"auto",appearance:defaults.appearance,radar_theme:defaults.radar_theme});
     else if (Object.hasOwn(rangeLimits,field)) {
       const [lo,hi]=rangeLimits[field];
       options[field]=Math.max(lo,Math.min(hi,Number(value)));

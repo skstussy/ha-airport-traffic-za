@@ -116,6 +116,9 @@ class AirportTrafficZA extends HTMLElement {
       if (resume && this.data && (this.options.particles || this.options.streamlines)) this.render();
       refreshPreview(this);
     });
+    this.shadowRoot.addEventListener("load",({target})=>{
+      if (target.matches?.(".film-cutout")) target.closest(".film-model")?.classList.add("decoded");
+    },true);
     this.shadowRoot.addEventListener("error", ({ target }) => {
       if (target.matches("header img")) {
         this.missingIcon = true;
@@ -346,6 +349,10 @@ class AirportTrafficZA extends HTMLElement {
         if (["tv-pause","tv-speed","tv-rewind"].includes(action)) return tvControl(this,action);
         if (this.director?.tv && action==="tv-map") {
           this.director.liveMap=!this.director.liveMap;
+          return this.render();
+        }
+        if (this.director?.tv && action==="tv-clean") {
+          this.director.clean=!this.director.clean;
           return this.render();
         }
         if (this.director?.tv && action==="tv-layout") return cycleLayout(this);
@@ -1244,7 +1251,7 @@ class AirportTrafficZA extends HTMLElement {
        ${pathOverview(this,scale)}${exitMarker(this,scale)}
        ${markers}${(this.estimatePosition || this.director?.tv) && this.follow && !frame?`<g class="position-estimate" data-scale="${scale}" pointer-events="none" stroke="#ffd28a" stroke-width="2" fill="none"></g>`:""}</g></svg>
        ${tv ? "" : wide ? this.session ? compactFollow(this,selected) : scopeInfo(selected) : miniPanel(this)}
-       ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay · Scan" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
+       ${frame ? `<span class="forecast replay-mark">${frame.traffic ? "Airport replay · Scan time" : this.replay.points.length===1 ? "Recorded position" : "Replay"} · ${clock(frame.observed,true)} SAST</span>` :
          markers.includes("data-follow-vector") ? `<span class="forecast" data-estimate>○ Est. · ${projection === 30 ? "15 / 30s" : "15 / 30 / 60s"}</span>` :
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${this.away?esc(d.iata)+" · ":""}${+range.toFixed(1)} km</div>

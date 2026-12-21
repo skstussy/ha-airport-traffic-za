@@ -30,7 +30,7 @@ const stamp = time => new Date(time + 7200000).toISOString().slice(0,19).replace
 const visitLabel = v => v.registration || v.callsign || v.id;
 
 // Two saved identifiers can match the same tracked aircraft. Count a single visit.
-function logRows(items) {
+export function logRows(items) {
   const rows=[], last=new Map();
   const visits=items.flatMap(item=>(item.visits || []).map(v=>({...v,matched:item.value})));
   for (const v of visits.sort((a,b)=>a.first-b.first)) {

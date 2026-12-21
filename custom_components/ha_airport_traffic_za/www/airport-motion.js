@@ -1,3 +1,4 @@
+import { filmModel, animateModel } from "./artwork.js";
 // Purely visual transitions. Never append synthetic points to a recording.
 import { helicopterProfile, animateRotor, rotorSetting, helicopter, rotorLeg, rotorAt } from "./rotor.js";
 import { animateScenery, runwayEnd, runwayScene, engineVoice, scenery, livery } from "./cinema.js";
@@ -135,7 +136,17 @@ export function airportMotion(card) {
 }
 
 // A side elevation, independent of the map scale and of the measured fixes.
-function profile(type,airline) {
+function profile(card,p) {
+  const type=identityCheck(p).type;
+  const classic=schematic(type,p.airline);
+  const art=filmModel(card,p,aircraftIcon(type)[0]);
+  if (!art) return classic;
+  // Keep the original mechanics on the same timeline even during image decode.
+  const start=classic.indexOf(">")+1;
+  return classic.slice(0,start)+'<g class="film-classic">'+classic.slice(start,-4)+'</g>'+art+'</g>';
+}
+
+function schematic(type,airline) {
   const [base,accent]=livery(airline);
   const family=aircraftIcon(type)[0];
   const wide=family==="Wide-body" || family==="Freighter";
@@ -240,7 +251,7 @@ function rotorStrip(m,card) {
         <path d="M-30 -3H31M-30 3H31" stroke="#88ffd4" stroke-dasharray="1 59" stroke-width="2"/>
       </g>`:""}
       <ellipse class="roll-shadow" rx="16" ry="2" fill="#061323"/>
-      ${profile(identityCheck(m.p).type)}</g></svg></svg>
+      ${profile(card,m.p)}</g></svg></svg>
     <small class="runway-reason">${esc(m.reason)}</small></div>`;
 }
 
@@ -253,7 +264,7 @@ export function rollStrip(plans,card) {
         <svg viewBox="0 0 320 64" role="img" aria-label="Illustrated ${esc(m.kind)}">
           ${sky}${scenery(sky.includes("night-lights"),card.icao,"Countryside")}
           <path fill="#274940" d="M0 44H320V64H0Z"/>
-          ${profile(identityCheck(m.p).type,m.p.airline)}
+          ${profile(card,m.p)}
         </svg></div>`;
     }
     if (m.rotor) return rotorStrip(m,card);
@@ -272,7 +283,7 @@ export function rollStrip(plans,card) {
     const track=cinema || card?.replay?.queue && (card.replay.cinema || card.replay.sideTrack || card.replay.cameraMode==="Director");
     return `<div class="roll-strip${cuts?" auto-cut":""}" data-entry="${m.entry||m.leg?.entry||0}" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
     <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name||m.p.callsign||card?.session?.name||m.p.registration||m.p.id)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.climb||m.leg?.climb?" · Recorded climb":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
-    <svg viewBox="${cinema?"80 0 160 64":"0 0 320 64"}" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · schematic">
+    <svg viewBox="${cinema?"80 0 160 64":"0 0 320 64"}" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · side view">
       <svg width="320" height="64" overflow="hidden">${sky}${scenery(night,card?.icao)}
       ${scene.sock}
       <g class="${track?"side-track":"side-fixed"}">
@@ -304,7 +315,7 @@ export function rollStrip(plans,card) {
       ${scene.wet && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<g class="wheel-spray" opacity="0" fill="#eaf6ff"><path d="M0 0Q-13 -7 -29 -4L-6 1M-6 -2l-17 -6 12 6"/><circle cx="-20" cy="-7" r=".7"/><circle cx="-34" cy="-5" r=".8"/></g>':""}
       <ellipse class="roll-shadow" rx="19" ry="2.1" fill="#041022" opacity=".65"/>
       ${!m.takeoff && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<ellipse class="tyre-mist" rx="6" ry="2.5" fill="#fff" opacity="0"/><g class="tyre-smoke" fill="#dce8f4" opacity="0"><ellipse rx="8" ry="2"/><ellipse cx="-5" cy="-2" rx="4" ry="3"/></g>':""}
-      ${profile(identityCheck(m.p).type,m.p.airline)}</g>${scene.mist}${scene.rain}</svg></svg>
+      ${profile(card,m.p)}</g>${scene.mist}${scene.rain}</svg></svg>
     ${angle?runwayEnd(m,sky,scene,angle===2,card?.icao,night):""}
     ${cuts?runwayEnd(m,sky,scene,angle!==2,card?.icao,night):""}
     ${m.confidence?`<small class="runway-reason">${esc(m.confidence)} · ${esc(m.reason)}</small>`:""}</div>`;}).join("");
@@ -579,6 +590,7 @@ export function animateStrips(root,base) {
           ({offset,opacity:active===view?1:0,easing:"steps(1,end)"})),opts);
     }
     const plane=el.querySelector(".roll-plane");
+    animateModel(el,opts);
     if (el.classList.contains("flyby")) {
       plane.animate(JSON.parse(el.dataset.poses).map(([offset,x,y,pitch,bank])=>({
         offset,transform:`translate(${x}px,${y}px) rotate(${pitch}deg) scaleY(${Math.cos(bank*Math.PI/180)})`
@@ -648,6 +660,16 @@ export function animateStrips(root,base) {
       opacity:out?(offset<=.56?offset:0):offset<.51?0:(1-offset)*1.25
     })),opts);
     animateScenery(el,steps,opts);
+    // Zoom the whole tracked side shot around the contact patch, never the
+    // aircraft alone. Camera transforms use the same clock as seek and pause.
+    const shot=el.querySelector(".side-track");
+    if (shot && !rotor) {
+      shot.style.transformOrigin="160px 43px";
+      shot.animate(steps.map(([offset])=>{
+        const k=Math.max(0,1-Math.abs(offset-(out?.58:.51))/.37);
+        return {offset,scale:String(1+.32*k*k*(3-2*k))};
+      }),opts);
+    }
     const perspective=el.querySelector(".perspective-runway");
     plane.animate(steps.map(([offset,x,y,a])=>{
       const size=(1.08+(perspective?x/1750:0))*(exit && offset>.87?1-(offset-.87)*2:1);

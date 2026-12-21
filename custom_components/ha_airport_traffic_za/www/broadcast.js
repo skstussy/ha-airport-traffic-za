@@ -1,3 +1,4 @@
+import { thumbnail } from "./artwork.js";
 import { identityCheck } from "./tracking.js";
 import { livery } from "./cinema.js";
 import { modelName } from "./aircraft.js";
@@ -52,7 +53,7 @@ export function stationId(p,caption,live=false) {
 
 function captionMarkup(p,base,accent,info,caption) {
   return `<div class="tv-caption" style="--tail:${base};--stripe:${accent}">
-    <b>${esc(p.name||p.callsign||p.id)}</b><span>${esc(info||"Aircraft details unavailable")}</span>
+    ${p.uncertain?"":thumbnail(identityCheck(p).type)}<b>${esc(p.name||p.callsign||p.id)}</b><span>${esc(info||"Aircraft details unavailable")}</span>
     <strong>${esc(caption)}</strong></div>`;
 }
 

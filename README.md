@@ -24,15 +24,15 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
-## What’s new in 0.48.0
+## What’s new in 0.49.0
 
-- **Aircraft catalogue** searches 193 type codes by model, family and engine details. Enlarge any of 48 transparent AI illustrations, see the example aircraft named alongside the selected type, or switch to a scalable diagram.
-- **Airport TV** adds pause, seek, rewind and slow motion to recorded highlights. The film and radar share an estimated clock. Automatic TV remembers the interrupted scene while it covers live traffic.
-- **Highlights library** saves searches per airport, plays all matching scenes and returns to the results at your previous position.
-- **Follow** separates reported readings from illustrated movement and lets you hide the reference marker.
-- **Helicopters** gain EC120, EC130, AS350 and UH-1 profiles, changing rotor blur, banking and more detailed scenery.
+- **Type-matched Cinema** brings transparent side views into Airport TV, runway replays, helicopter demos and Follow journeys. Choose Automatic, Photorealistic or Classic in Appearance.
+- **Aircraft catalogue** has dedicated offline illustrations for all 193 codes. [Selected profiles](docs/aircraft-reference.md) include dimensions, seating and cruise information.
+- **Runway cameras** zoom into lift-off and touchdown. Gear, rotor, light and propeller effects follow the scene clock.
+- **Airport TV** adds aircraft thumbnails, Clean view, larger controls and clearer time labels.
+- **My Collection** connects spotted types to registrations, visit counts and playable highlights. The saved-filter menu has more room on narrow displays.
 
-Artwork ships with the integration. Native Home Assistant themes and Midnight remain available. No new API key, paid data or radar requests are needed. [Controls and limitations](docs/guide.md#new-controls-in-0480)
+Artwork ships with the integration. Native Home Assistant themes and Midnight remain available. No new API key, paid data or radar requests are needed. [Controls and limitations](docs/guide.md#new-controls-in-0490)
 
 ## What’s new in 0.47.0
 

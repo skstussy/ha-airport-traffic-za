@@ -190,6 +190,9 @@ def open_dashboard(browser, width, *, requests=None):
             "airports.js",
             "library.js",
             "catalogue.js",
+            "artwork.js",
+            "portraits.js",
+            "reference.js",
             "favourites.js",
             "weather.js",
             "rain.js",
@@ -5479,6 +5482,32 @@ def test_highlights_library_and_workspace(browser, width):
     }""",
         snapshot(),
     )
+    page.evaluate("""()=>{
+      const previous=card._hass.callWS;
+      card._hass.callWS=async m=>{
+        if(m.action!=="favourites")return previous(m);
+        const visit={icao:card.icao,aircraft_type:"R44",registration:"ZS-ABC",
+          first:Date.now()-120000,last:Date.now(),id:"r"};
+        return {favourites:[{value:"ZS-ABC",visits:[visit]},{value:"ZSABC",visits:[visit]}],
+          discovery:{aircraft:[{...visit,visits:3}]}};
+      };
+    }""")
+    loc = page.locator
+    loc("[data-action=catalogue]").click()
+    loc(".guide-tabs button").last.click()
+    assert "1 / 193 spotted" in loc(".guide-tabs").inner_text()
+    assert loc(".guide-list button").count() == 1
+    assert loc(".guide-list .model-thumb").is_visible()
+    info = loc(".guide-log").inner_text()
+    assert "ZS-ABC" in info and "1 logbook" in info and "3 automatic" in info
+    assert "3 highlights" in info
+    loc(".guide-log button").click()
+    loc(".scene-play").first.wait_for()
+    assert loc(".scene-play").count() == 3
+    assert page.get_by_label("Find aircraft", exact=True).input_value() == "R44"
+    assert page.get_by_label("Saved highlight searches").bounding_box()["width"] > 90
+    loc(".scene-library .dismiss").click()
+    page.evaluate("reads=0")
     loc = page.locator
     loc("[data-action=scenes]").click()
     results = loc(".scene-play")
@@ -5606,6 +5635,17 @@ def test_airframe_art_and_rotation(browser):
       return d.reel.length===6 && d.reel.every((c,i)=>!i || c.p.id!==d.reel[i-1].p.id);
     }""")
     assert "1/6" in loc(".director-status").inner_text()
+    loc(".tv-stage .film-model.decoded").wait_for()
+    assert loc(".tv-stage .model-thumb").is_visible()
+    assert loc(".tv-stage .film-model").get_attribute("data-model") == page.evaluate(
+        "card.director.show.p.type"
+    )
+    assert loc(".tv-stage .film-classic").evaluate("e=>getComputedStyle(e).opacity==='0'")
+    loc("[data-action=tv-clean]").click()
+    assert not loc(".tv-transport").is_visible()
+    assert loc(".tv-stage").is_visible()
+    loc("[data-action=tv-clean]").click()
+    assert loc(".tv-transport").is_visible()
     loc("[data-action=tv-pause]").click()
     rail = page.get_by_label("Airport TV progress")
     rail.fill("650")
@@ -5664,7 +5704,7 @@ def test_local_catalogue(browser, width):
     )
     loc = page.locator
     loc(".library [data-action=catalogue]").click()
-    assert loc(".guide-list button").count() >= 193
+    assert loc(".guide-list button").count() == 193
     assert loc(".catalogue").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
     assert loc(".guide-list").evaluate("""async list=>{
         const body=list.parentElement, seen=new Set();
@@ -5672,6 +5712,7 @@ def test_local_catalogue(browser, width):
           b.click();
           const img=body.querySelector(".guide-cutout");
           if(!img || !body.querySelector(".guide-example").textContent.includes(" · "))return false;
+          if(!body.querySelector(".guide-example").textContent.includes("("+b.value+")"))return false;
           if(seen.has(img.src))continue;
           await img.decode();
           seen.add(img.src);
@@ -5687,7 +5728,7 @@ def test_local_catalogue(browser, width):
             if(!middle.some((x,i)=>i%4===3 && x>127))return false;
           }
         }
-        return seen.size===17;
+        return seen.size===162;
     }""")
     for code in ("A320", "B738", "C172", "R44"):
         loc(f'.guide-list button[value="{code}"]').click()
@@ -5724,7 +5765,7 @@ def test_local_catalogue(browser, width):
     page.get_by_label("Shrink illustration").click()
     search.fill("EC120")
     assert "Colibri" in loc(".catalogue article").inner_text()
-    assert "Shared example" in loc(".guide-example").inner_text()
+    assert "Illustrated model" in loc(".guide-example").inner_text()
     loc(".view-art").click()
     assert loc(".guide-art .roll-plane").evaluate("""el=>{
       const r=el.getBoundingClientRect(),v=el.closest("svg").getBoundingClientRect();
@@ -5741,4 +5782,45 @@ def test_local_catalogue(browser, width):
     loc(".guide-art").wait_for()
     loc(".catalogue .dismiss").click()
     assert not errors
+    page.close()
+
+
+def test_cinema_models_and_fallback(browser):
+    page, errors = open_dashboard(browser, 1200)
+    page.evaluate(
+        """async ([h,path])=>{
+          window.card=document.querySelector("airport-traffic-za");
+          card.setConfig({entity:"sensor.cpt_airborne"});
+          card.hass=h;
+          const {rollStrip,animateStrips}=await import(path+"/airport-motion.js");
+          const {applyAppearance}=await import(path+"/editor.js");
+          const host=document.createElement("div");
+          host.className="fixture";
+          card.shadowRoot.append(host);
+          window.shot=(type,mode="auto",uncertain=false)=>{
+            applyAppearance(card,"artwork",mode);
+            const p={type,name:"T49",time:Date.now(),uncertain};
+            host.innerHTML=rollStrip([{p,end:"19",takeoff:true,kind:"Takeoff"}],card);
+            animateStrips(host,{duration:10000,fill:"both"});
+          };
+        }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    page.evaluate("shot('E295')")
+    loc(".fixture .film-model.decoded").wait_for()
+    assert loc(".fixture .model-gear").evaluate("e=>e.getAnimations().length===1")
+    assert loc(".fixture .film-cutout").get_attribute("href").endswith("E295.webp")
+    page.evaluate("shot('E295','classic')")
+    assert not loc(".fixture .film-model").count()
+    assert loc(".fixture .roll-plane").is_visible()
+    page.evaluate("shot('E295','photo',true)")
+    assert not loc(".fixture .film-model").count()
+    page.evaluate("shot('ZZZZ','photo')")
+    assert not loc(".fixture .film-model").count()
+    page.route("**/airframes/A35K.webp", lambda r: r.fulfill(status=404, body=""))
+    with page.expect_response("**/airframes/A35K.webp"):
+        page.evaluate("shot('A35K','photo')")
+    assert loc(".fixture .film-classic").evaluate("e=>getComputedStyle(e).opacity==='1'")
+    assert not errors, errors
     page.close()
