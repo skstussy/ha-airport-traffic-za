@@ -35,7 +35,7 @@ sheet("business",["C25B C25A C25C C25M C510 C56X C680 C700 E50P E55P HDJT LJ45 P
 sheet("military",["C130 C30J","A400","C17"]);
 
 function cutout({file,example,i,n}) {
-  const src=new URL("airframes/"+file+".png",import.meta.url).href;
+  const src=new URL("airframes/"+file+".webp",import.meta.url).href;
   return `<span class="guide-window" style="--row:${i/n};--rows:${n}">
     <img class="guide-cutout" alt="AI illustration · ${esc(modelName(example))}" src="${esc(src)}">
   </span>`;

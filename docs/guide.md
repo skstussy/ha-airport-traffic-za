@@ -87,7 +87,7 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 
 Use **Aircraft catalogue** in the toolbar, or **View in catalogue** on an identified aircraft. Search by type code, model or engine description and narrow the list by category. Select an entry to see its family, available engine details and reliable matches on the current radar. **Full size** enlarges the image. Tap again to return. **Show diagram** switches to a scalable illustration.
 
-The 193 codes use 48 AI-generated examples with transparent backgrounds. **Shared example** names the pictured model when a related variant or a similar aircraft in the same class stands in. The pictures illustrate general appearance. Details can differ from the selected type, including engines, landing gear, proportions and paint. They cannot establish a registration or operator. The catalogue is a local reference, independent of a national register. The artwork is bundled with the card and loads on selection. A missing file leaves the diagram available.
+The 193 codes use 48 AI-generated examples with transparent backgrounds. **Shared example** names the pictured model when a related variant or a similar aircraft in the same class stands in. The pictures illustrate general appearance. Details can differ from the selected type, including engines, landing gear, proportions and paint. They cannot establish a registration or operator. The catalogue is a local reference, independent of a national register. The 17 transparent WebP files total about 3.6 MB, ship with the card and load on selection. A missing file leaves the diagram available.
 
 ### Pause or slow a recorded TV scene
 

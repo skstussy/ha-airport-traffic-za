@@ -210,7 +210,7 @@ def open_dashboard(browser, width, *, requests=None):
         }:
             route.fulfill(path=WWW / name, content_type="text/javascript")
         elif "/airframes/" in route.request.url:
-            route.fulfill(path=WWW / "airframes" / name, content_type="image/png")
+            route.fulfill(path=WWW / "airframes" / name, content_type="image/webp")
         elif "/routes/" in route.request.url:
             route.fulfill(
                 path=WWW / "routes" / name,
@@ -5736,7 +5736,7 @@ def test_local_catalogue(browser, width):
     search.fill("")
     page.get_by_label("Aircraft category").select_option("Helicopter")
     assert loc(".guide-list button").count() > 10
-    page.route("**/airframes/R44.png", lambda route: route.fulfill(status=404, body=""))
+    page.route("**/airframes/R44.webp", lambda route: route.fulfill(status=404, body=""))
     loc('.guide-list button[value="R44"]').click()
     loc(".guide-art").wait_for()
     loc(".catalogue .dismiss").click()
