@@ -1,3 +1,6 @@
+import { catalogue } from "./catalogue.js";
+import { playLibrary } from "./live-director.js";
+import { fullscreen } from "./navigation.js";
 import { dailyOperations, movementLibrary } from "./operations.js";
 // Airport preferences stay in this browser. History queries use the local HA archive.
 import { airports, chooseAirport, provinces } from "./airports.js";
@@ -39,6 +42,7 @@ export function toolbar(card) {
     <button data-action="scenes">Highlights library</button>
     <button data-action="operations">Runways</button>
     ${card.preview?"":'<button data-action="spotting">Spotting</button>'}
+    <button data-action="catalogue">Aircraft catalogue</button>
     <button data-action="favourites">★ Aircraft${card.stars?.length?" · "+card.stars.length:""}</button>
     <button data-action="flight-history">${icon("clock",15)} Flight history</button>
   </div>`;
@@ -48,7 +52,7 @@ const normal = v => v.toLowerCase().replace(/[^a-z0-9]/g,"");
 // The demo runs only inside the dialog. It cannot become a saved track,
 // affect live Follow, or enter a favourite, export or movement count.
 function demo(card,box,out,type="B06") {
-  const models={B06:"Bell 206",R44:"Robinson R44",A139:"AW139 twin"};
+  const models={B06:"Bell 206",R44:"Robinson R44",A139:"AW139 twin",EC20:"EC120",EC30:"EC130",AS50:"AS350",UH1:"UH-1"};
   box.stopDemo?.();
   const dialog=box.closest("dialog");
   const stamp=Date.now(),base=card.data?.airport_elevation_ft??0;
@@ -160,7 +164,8 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
-  if (action==="scenes") return browseScenes(card);
+  if (action==="catalogue") return catalogue(card,filter);
+  if (action==="scenes") return browseScenes(card,filter);
   if (action==="movement-library") return openActivity(card,false,false,true);
   if (action==="daily") return openActivity(card,false,true);
   if (action==="activity" || action==="operations") return openActivity(card,action==="operations");
@@ -446,6 +451,13 @@ export function openLibrary(card, action, filter=null) {
 const sastDate=ms=>Number.isFinite(ms)?new Date(ms+7200000).toISOString().slice(0,10):"";
 const historyCommand=card=>({type:"ha_airport_traffic_za/history",icao:card.icao,
   source:card.preview?.source || card.icao});
+// Native time inputs can force AM/PM even with an explicit language.
+function minute(field) {
+  const match=/^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(field.value);
+  field.setAttribute("aria-invalid",String(!match));
+  return match?Number(match[1])*60+Number(match[2]):NaN;
+}
+const hhmm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 function dateChoices(hours) {
   const now=Date.now(), cutoff=sastDate(now-hours*3600000);
   const choices=[];
@@ -604,12 +616,12 @@ function openActivity(card,operations=false,daily=false,library=false) {
       <div class="activity-data"></div>
     </div>
     <div class="play-dock"><details><summary class="range-label">All day · Edit times (SAST)</summary>
-      <div class="range-fields"><label>From<input type="time" value="00:00"></label>
-        <label>Through<input type="time" value="23:59"></label></div></details>
+      <div class="range-fields"><label>From<input type="text" data-sast placeholder="HH:MM" maxlength="5" autocomplete="off" value="00:00"></label>
+        <label>Through<input type="text" data-sast placeholder="HH:MM" maxlength="5" autocomplete="off" value="23:59"></label></div></details>
       <button class="play-airport">Replay airport</button><small role="status"></small></div>
     </div>`;
   const date=dialog.querySelector("select"), body=dialog.querySelector(".activity-data");
-  const [from,to]=dialog.querySelectorAll("input[type=time]");
+  const [from,to]=dialog.querySelectorAll("input[data-sast]");
   const timeLabel=dialog.querySelector(".range-label");
   const play=dialog.querySelector(".play-airport"), status=dialog.querySelector("[role=status]");
   const command=historyCommand(card);
@@ -663,7 +675,7 @@ function openActivity(card,operations=false,daily=false,library=false) {
   }
   date.onchange=()=>{activity=null;body.textContent="Loading…";status.textContent="";refresh();};
   function markHour() {
-    const start=from.valueAsNumber/60000,end=to.valueAsNumber/60000;
+    const start=minute(from),end=minute(to);
     const index=start%60===0 && end-start===59 ? start/60 : -1;
     timeLabel.textContent=(start===0 && end===1439?"All day":(from.value||"—")+"–"+(to.value||"—"))+" · Edit times (SAST)";
     for (const el of body.querySelectorAll("[data-hour-index]"))
@@ -679,8 +691,8 @@ function openActivity(card,operations=false,daily=false,library=false) {
     if (data?.replayAt) {
       const batch=Number(data.replayAt),minute=Math.floor((batch+7200000)%86400000/60000);
       operation={batch,key:data.track,time:Number(data.time)};
-      from.valueAsNumber=Math.max(0,minute-10)*60000;
-      to.valueAsNumber=Math.min(1439,minute+10)*60000;
+      from.value=hhmm(Math.max(0,minute-10));
+      to.value=hhmm(Math.min(1439,minute+10));
       markHour();
       play.click();
       operation=null;
@@ -726,7 +738,7 @@ function openActivity(card,operations=false,daily=false,library=false) {
   };
   play.onclick=async()=>{
     const auto=daily,target=operation;
-    const start=from.valueAsNumber/60000, end=to.valueAsNumber/60000+1;
+    const start=minute(from), end=minute(to)+1;
     if (!Number.isInteger(start) || !Number.isInteger(end) || !(end>start)) {status.textContent="Choose increasing times on one date.";return;}
     play.disabled=date.disabled=from.disabled=to.disabled=true;
     status.textContent="Loading recorded traffic…";
@@ -754,7 +766,7 @@ function openActivity(card,operations=false,daily=false,library=false) {
 }
 
 // Read one retained SAST day. Filtering and paging never request a fresh scan.
-function browseScenes(card) {
+function browseScenes(card,restore) {
   const dialog=document.createElement("dialog");
   dialog.className="alerts library-dialog scene-library";
   dialog.setAttribute("aria-label","Highlights library");
@@ -766,8 +778,13 @@ function browseScenes(card) {
       <div class="scene-fields">
         <select aria-label="Highlight date">${dateChoices(card.preview?2:168)}</select>
         <select aria-label="Highlight movement">${categories.map(k=>`<option>${k}</option>`).join("")}</select>
-        <label>From · SAST<input type="time" value="00:00"></label>
-        <label>Through · SAST<input type="time" value="23:59"></label>
+        <label>From · SAST<input type="text" data-sast placeholder="HH:MM" maxlength="5" autocomplete="off" value="00:00"></label>
+        <label>Through · SAST<input type="text" data-sast placeholder="HH:MM" maxlength="5" autocomplete="off" value="23:59"></label>
+      </div>
+      <div class="scene-tools">
+        <select aria-label="Saved highlight searches"></select>
+        <button class="watch save-scene">Save filter</button>
+        <button class="watch all-scenes" disabled>Play all</button>
       </div>
       <small role="status"></small><div class="library-results"></div>
     </div>`;
@@ -776,7 +793,41 @@ function browseScenes(card) {
   const [search,from,to]=dialog.querySelectorAll("input");
   const status=dialog.querySelector("[role=status]"),list=dialog.querySelector(".library-results");
   const command=historyCommand(card);
-  let seq=0,rows=[],tracks,frames,selection;
+  let seq=0,rows=[],tracks,frames,selection,playlist,filtered=[];
+  const owner=JSON.stringify(["airport-scene-searches",card._hass.user?.id,card.icao]);
+  const saved=dialog.querySelector(".scene-tools select"),save=dialog.querySelector(".save-scene");
+  const play=dialog.querySelector(".all-scenes");
+  let presets=[];
+  try {
+    const data=JSON.parse(localStorage.getItem(owner));
+    if (Array.isArray(data)) presets=data.filter(f=>categories.includes(f?.kind) &&
+      [f.search,f.from,f.to].every(v=>typeof v==="string" && v.length<=80)).slice(0,25);
+  } catch {}
+  const fields=()=>({kind:kind.value,search:search.value.trim(),from:from.value,to:to.value});
+  function apply(f) {
+    search.value=f.search;kind.value=f.kind;from.value=f.from;to.value=f.to;
+  }
+  if (restore && [...day.options].some(o=>o.value===restore.day)) {
+    day.value=restore.day;
+    apply(restore);
+  }
+  const matchPreset=()=>presets.findIndex(f=>Object.keys(fields()).every(k=>fields()[k]===f[k]));
+  function menu() {
+    saved.replaceChildren(new Option("Saved filters",""));
+    presets.forEach((f,i)=>saved.add(new Option([f.search,f.kind,f.from+"–"+f.to].filter(Boolean).join(" · "),i)));
+  }
+  menu();
+  saved.onchange=()=>{if (saved.value!=="") {apply(presets[+saved.value]);draw();}};
+  save.onclick=()=>{
+    const i=matchPreset();
+    if (i>=0) presets.splice(i,1);
+    else if (presets.length>=25) {status.textContent="Remove a saved filter first (25 maximum).";return;}
+    else presets.unshift(fields());
+    menu();draw();
+    try {localStorage.setItem(owner,JSON.stringify(presets));}
+    catch {status.textContent="Browser storage unavailable · Changes last until closed.";}
+  };
+  play.onclick=()=>{if (filtered.length) {playlist=filtered;dialog.close();}};
   const matches=c=>{
     switch (kind.value) {
       case "Takeoffs": return c.rotor==="out" || !c.airborne && !c.rotor && c.takeoff;
@@ -791,14 +842,20 @@ function browseScenes(card) {
     }
   };
   function draw() {
-    const q=normal(search.value),start=from.valueAsNumber,end=to.valueAsNumber+60000;
+    const q=normal(search.value),start=minute(from)*60000,end=(minute(to)+1)*60000;
+    const idx=matchPreset();
+    saved.value=idx<0?"":String(idx);
+    save.textContent=idx<0?"Save filter":"Remove filter";
+    save.disabled=!(end>start);
+    play.disabled=true;filtered=[];
     list.replaceChildren();
-    if (!(end>start)) {status.textContent="Choose increasing times on one day.";return;}
+    if (!(end>start)) {status.textContent="Use HH:MM (00:00–23:59 SAST) in increasing order.";return;}
     const items=rows.filter(c=>{
       const p=c.p,time=(p.time+7200000)%86400000;
       return time>=start && time<end && matches(c) &&
         normal([p.name,p.registration,p.type,p.airline,p.id,c.end].join(" ")).includes(q);
     });
+    filtered=items;play.disabled=!items.length;
     status.textContent=items.length?`${items.length} playable · Report times in SAST · Motion illustrated`:"No supported scenes in this interval.";
     function page(start) {
       for (const c of items.slice(start,start+40)) {
@@ -827,11 +884,17 @@ function browseScenes(card) {
       }
     }
     page(0);
-    list.scrollTop=0;
+    if (restore) {
+      while (list.querySelector(".watch") && list.children.length<restore.count)
+        list.querySelector(".watch").click();
+      list.scrollTop=restore.scroll;
+      dialog.querySelector(".library-body").scrollTop=restore.body;
+      restore=null;
+    } else list.scrollTop=0;
   }
   async function load() {
     const token=++seq;
-    rows=[];list.replaceChildren();
+    rows=[];filtered=[];play.disabled=true;list.replaceChildren();
     status.textContent="Checking local reports…";
     try {
       const result=await card._hass.callWS({...command,day:day.value,from_minute:0,until_minute:1440});
@@ -851,12 +914,26 @@ function browseScenes(card) {
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
   dialog.onclose=()=>{
     if (!dialog.isConnected) return;
+    const state={...fields(),day:day.value,scroll:position,body:outer,count:list.children.length};
     dialog.remove();
-    if (selection && card.icao===command.icao) {
-      showHistory(card,selection);
+    if (playlist && card.icao===command.icao) {
+      playLibrary(card,playlist,state);
+      if (!card.matches(":fullscreen,[wide-map]")) {
+        card.director.tvEntered=true;
+        fullscreen(card);
+      } else card.render();
+    } else if (selection && card.icao===command.icao) {
+      showHistory(card,{...selection,sceneFilters:state});
       card.shadowRoot.querySelector(".scope")?.scrollIntoView({block:"start"});
     } else card.shadowRoot.querySelector('[data-action="scenes"]')?.focus({preventScroll:true});
   };
+  let position=0,outer=0;
+  dialog.addEventListener("click",e=>{
+    if (e.target.closest(".scene-play,.all-scenes")) {
+      position=list.scrollTop;
+      outer=dialog.querySelector(".library-body").scrollTop;
+    }
+  },true);
   day.onchange=load;
   search.oninput=kind.onchange=from.oninput=to.oninput=draw;
   dialog.showModal();

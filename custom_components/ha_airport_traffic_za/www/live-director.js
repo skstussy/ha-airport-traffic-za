@@ -15,7 +15,76 @@ export function clipLength(d,clip) {
   return 1000*((d.clipSeconds||8)+extra+(leg?.taxi?3:leg?.exit?2:0));
 }
 
+// Wall time drives both views. Keep a brief hold at the final pose.
+const duration=d=>(clipLength(d,d.show)-400)/(d.speed||1);
+function progress(d,now=Date.now()) {
+  return d.pausedAt??Math.max(0,Math.min(1,1-(d.until-400-now)/duration(d)));
+}
+function playAt(d,u,paused) {
+  d.pausedAt=paused?u:null;
+  d.until=paused?Infinity:Date.now()+400+(1-u)*duration(d);
+}
+export function stepTV(card,step) {
+  const d=card.director;
+  if (d.quiet && d.reel?.length) {
+    if (step) d.viewAngle=((d.viewAngle||0)+step+3)%3;
+    d.index=(d.index+step+d.reel.length)%d.reel.length;
+    d.show=d.reel[d.index];
+    d.break=false;
+    d.played=1;
+    playAt(d,0,false);
+  } else d.step=step;
+  card.render();
+}
+
+export function tvControl(card,action,value) {
+  const d=card.director;
+  if (!d?.tv || !d.show) return;
+  let u=progress(d),paused=d.pausedAt!=null;
+  if (action==="tv-pause") {
+    paused=!paused;
+    if (!paused && u===1) u=0;
+  } else if (action==="tv-rewind") u=Math.max(0,u-2000/(clipLength(d,d.show)-400));
+  else if (action==="tv-speed") d.speed=({1:.5,.5:.25,.25:1})[d.speed||1];
+  else if (action==="tv-seek") {u=value;paused=true;}
+  playAt(d,u,paused);
+  if (action!=="tv-seek") return card.render();
+  // Keep the input attached during pointer capture and preserve camera offsets.
+  for (const a of d.animations||[]) {
+    a.pause();
+    a.currentTime=(u-d.startFraction)*duration(d);
+  }
+  tickTransport(card);
+}
+
+export function tickTransport(card) {
+  const d=card.director,c=d?.show;
+  if (!d?.tv || !c) return;
+  const u=progress(d),root=card.shadowRoot,rail=root.querySelector("[data-tv-seek]");
+  if (!rail) return;
+  const span=c.spanMs||((c.leg?.model?.seconds||8)*1000);
+  const stamp=c.p.time+(u-(c.p.ground || c.airborne || c.rotor || c.takeoff?1:0))*span;
+  const time=clock(stamp,true)+" SAST";
+  const label="Est. "+time+" · "+Math.round(100*u)+"%";
+  if (!card.scrubbing) rail.value=u*1000;
+  rail.setAttribute("aria-valuetext",label);
+  root.querySelector("[data-tv-elapsed]").textContent=label;
+  const caption=root.querySelector("[data-tv-stamp]");
+  if (caption) caption.textContent="Illustrated track · "+time;
+}
+
+function transport(d) {
+  return `<div class="tv-player">
+    <button data-action="tv-pause">${d.pausedAt==null?"Pause":"Resume"}</button>
+    <button data-action="tv-rewind" title="Rewind two seconds">−2s</button>
+    <button data-action="tv-speed" title="Cycle playback speed">${d.speed||1}×</button>
+    <output data-tv-elapsed></output>
+    <input type="range" aria-label="Airport TV progress" data-tv-seek min="0" max="1000" value="${Math.round(1000*progress(d))}">
+  </div>`;
+}
+
 function refreshReel(card,d) {
+  if (d.library) return;
   d.reelMode=d.tv?d.program:"Director";
   const cutoff=Date.now()-86400000;
   const pool=d.clips.filter(c=>c.p.time>=cutoff && eligible(d,c.takeoff) && (!rotorOnly(d) || c.rotor) && !identityCheck(c.p).warning);
@@ -101,6 +170,8 @@ export function directorSettings(card) {
     e.preventDefault();
     const data=new FormData(e.target);
     const prefs={clipSeconds:Number(data.get("clipSeconds")),camera:data.get("camera"),program:data.get("program"),layout:data.get("layout"),overlay:data.get("overlay"),priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
+    d.resume=null;
+    d.pausedAt=null;
     Object.assign(d,prefs,{break:false,until:0,reselect:true,holdScans:false});
     if (d.clips) refreshReel(card,d);
     if ((!d.early || recorded(d)) && card.boost?.automatic) card.boost=null;
@@ -137,20 +208,21 @@ async function loadReel(card,d) {
     const archive={icao,data:card.data,session:{tracks:indexFlights(snapshots)}};
     archive.session.matches=recordingMatches(archive,snapshots);
     const clips=runwayClips(archive,snapshots);
-    const current=d.show || (d.break && d.reel?.[d.index]);
+    const current=d.show || d.resume?.clip || (d.break && d.reel?.[d.index]);
     d.clips=clips;
     d.flights=airborneScenes(archive,archive.session.tracks);
     const played=d.played;
     refreshReel(card,d);
     const index=current?d.reel.findIndex(c=>c.p.id===current.p.id && c.p.time===current.p.time && c.kind===current.kind):-1;
     if (index>=0) {d.index=index;d.played=played;}
-    else {d.until=0;d.break=false;}
+    else if (d.quiet) {d.until=0;d.break=false;}
     const count=(n,unit)=>n+" "+unit+(n===1?"":"s");
     const probable=clips.filter(c=>c.kind==="Probable landing").length;
     const possible=clips.filter(c=>c.kind==="Possible landing").length;
     d.stats=`Last 24h · ${count(snapshots.length,"scan")} · ${count(clips.filter(c=>c.takeoff && (!c.rotor || c.rotor==="out")).length,"departure")} · ${count(clips.filter(c=>c.kind==="Landing" || c.rotor==="in").length,"observed arrival")} · ${probable} probable · ${possible} possible${parts.some(p=>p.status==="rejected")?" · Partial history":""}`;
   } catch {
     if (card.director!==d || d.loaded!==stamp) return;
+    if (d.reel?.length) return;
     d.clips=[];d.flights=[];d.reel=[];d.stats="";d.note="Local replay unavailable";
   }
   if (card.isConnected && card.director===d && !card.session && highlights(d)) {
@@ -209,7 +281,7 @@ export function directorBadge(card) {
   const title=c?"Recorded highlight · "+new Date(c.p.time+7200000).toISOString().slice(5,10)+" · "+clock(c.p.time,true)+" SAST":rotor?"Helicopter illustration":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
   return `<div class="director-box" data-broadcast="${d.layout}">
     <button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${esc(reason)}</button>
-    <button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>
+    ${d.library?'<button data-action="scene-return">Back to results</button>':'<button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>'}
     <button data-action="airport-tv" aria-pressed="${!!d.tv}" aria-label="Airport TV">${d.tv?"Exit TV":"TV"}</button>
     ${d.tv?`<button data-action="tv-layout" title="Cycle TV layout">${d.layout} ↻</button>`:""}
     ${previews(d)}
@@ -217,14 +289,16 @@ export function directorBadge(card) {
       <button data-action="tv-previous" ${!canStep?"disabled":""}>‹ Previous</button>
       <button data-action="tv-restart" ${!d.quiet?"disabled":""}>Replay clip</button>
       <button data-action="tv-next" ${!canStep?"disabled":""}>Next ›</button>
+      ${c?`<button data-action="tv-map" aria-pressed="${!d.liveMap}" title="Switch between recorded track and live traffic">${d.liveMap?"Live radar":"Replay map"} ↻</button>`:""}
       <span>${d.program}</span></div>`:""}
+    ${d.tv && c?transport(d):""}
+    ${d.resume?`<small>After live · ${esc(d.resume.clip.p.name||d.resume.clip.p.id)} · ${Math.round(d.resume.u*100)}%${d.resume.paused?" · Paused":""}</small>`:""}
     ${d.inspect?'<button data-action="resume-director">Resume</button>':""}
     ${d.tv && card.session?`<small>${card.lost?"Signal lost":"Observed"} · ${clock(fix.time,true)} SAST · <span data-fix-age="${fix.time}"></span></small>`:""}
     ${d.flight && (!d.tv || !fix)?`<small class="director-flight">${esc(d.flight)}</small>`:""}
     <small>${ended?"":esc(d.line)}${!d.tv && d.eta && !elapsed && !ended?` · Est. arrival <span data-touchdown="${d.eta}">${clock(d.eta,true)}</span>`:""}</small>
     ${d.tv?landingStatus(card):""}
     ${d.tv && fix && !stage?stationId({...fix,route_match:d.route},ended || card.lost?"Last radar fix · "+clock(fix.time,true):"Live radar · "+reason,true):""}
-    ${d.tv && c?`<button data-action="tv-map" aria-pressed="${!d.liveMap}" title="Switch between recorded track and live traffic">${d.liveMap?"Live radar":"Replay map"} ↻</button>`:""}
     ${d.tv?broadcast(card):""}
     ${d.early && card.boost?.automatic?'<small data-boost-state>Early scans · Checking quota</small>':""}
     ${stage?`<div class="tv-stage ${c?"quiet-reel":takeoff || rotor?"tv-departure":"tv-final"}">
@@ -261,7 +335,7 @@ export function tvTrack(card,scale) {
         </g>
       </g>
       <rect x="124" y="2" width="352" height="28" rx="8" fill="#10243b"/>
-      <text x="300" y="22" text-anchor="middle" fill="#ffd28a" font-size="18">Illustrated track · ${clock(c.p.time,true)} SAST</text>
+      <text data-tv-stamp x="300" y="22" text-anchor="middle" fill="#ffd28a" font-size="18">Illustrated track · ${clock(c.p.time,true)} SAST</text>
     </g>`;
 }
 
@@ -287,7 +361,8 @@ export function animateDirector(card) {
   const d=card.director;
   const box=card.shadowRoot.querySelector(".director-box");
   if (box) box.closest(".plot").parentElement.style.setProperty("--director-bottom",box.offsetTop+box.offsetHeight+8+"px");
-  if (d.tv) tickBroadcast(card);
+  d.animations=null;
+  if (d.tv) {tickBroadcast(card);tickTransport(card);}
   const shot=JSON.stringify([card.follow,d.reason,d.inspect,d.tv,card.landing?.active,d.show?.index,d.show?.p.id]);
   if (shot!==d.shot && !card.motion.matches) {
     card.shadowRoot.querySelector(".map")?.animate([{opacity:.72,scale:d.tv && !box?.querySelector(".tv-stage")?(card.session?".95":"1.06"):"1"},{opacity:1,scale:"1"}],{duration:d.tv?850:380,easing:"ease-out"});
@@ -313,12 +388,25 @@ export function animateDirector(card) {
       delay:run.leg.p.time-Date.now(),fill:"both"});
   }
   const el=card.shadowRoot.querySelector(".quiet-reel");
-  const length=clipLength(d,d.show);
   if (el && d.show) {
-    const opts={duration:length-400,delay:Math.min(0,d.until-Date.now()-length),fill:"both"};
+    d.startFraction=progress(d);
+    const opts={duration:duration(d),delay:-d.startFraction*duration(d),fill:"both"};
     animateStrips(el,opts);
     animateTrack(card,opts);
+    const track=card.shadowRoot.querySelector(".tv-track");
+    d.animations=[...el.getAnimations({subtree:true}),...(track?.getAnimations({subtree:true})||[])];
+    if (d.pausedAt!=null) for (const a of d.animations) {a.pause();a.currentTime=0;}
   }
+}
+
+export function playLibrary(card,items,filters) {
+  stopFollow(card);
+  card.director={...preferences(card),tv:true,library:filters,program:"Highlights only",
+    reel:items,index:-1,played:0,until:0,early:false};
+  card.query="";
+  card.filter=card.category="all";
+  card.mode="live";
+  card.tab="traffic";
 }
 
 export function toggleDirector(card) {
@@ -343,6 +431,8 @@ function rank(card,p,now,counts) {
   // A close final can be over well before a free-tier radar refresh.
   // Only retire this observation. A fresh fix is independently eligible.
   let expires=Date.parse(p.observed)+(card.data.radar_interval_seconds||210)*1000;
+  if (card.director.tv && card.director.program==="Automatic" && p.approach==="possible" &&
+      !p.airport_event && !favourite(card,p)) return;
   if (final && card.director.tv) {
     const axis=strip(card,p.runway_hint),pos={x:p.east_km,y:p.north_km};
     const km=axis && -axis.along(pos)*axis.len;
@@ -351,6 +441,10 @@ function rank(card,p,now,counts) {
       const plan=approachPlan({...p,time:Date.parse(p.observed),speed:p.speed_kt},Math.max(0,km));
       expires=plan.eta+Math.max(16,plan.margin)*1000;
     } else expires=Math.min(expires,Date.parse(p.observed)+90000);
+    const run=card.landing;
+    if (p.id===card.follow && run && run.fix===card.session?.points.at(-1) &&
+        run.fix.time===Date.parse(p.observed) && run.leg.consistent && run.leg.confidence==="Matched")
+      expires=Math.max(expires,run.start+run.duration+1500);
     if (now>=expires) return;
   }
   const outbound=p.airport_event==="departure" || /taking off|initial climb/i.test(phase(p));
@@ -422,13 +516,21 @@ export function directLive(card) {
     .sort((a,b)=>b.score-a.score):[];
   const current=list.find(c=>c.p.id===card.follow);
   let next=list[0];
-  const stay=current && (current.final || !next.final && !d.reselect && now<d.until);
+  const landing=card.landing;
+  const hold=d.tv && !d.reselect && !d.step && current && landing?.fix===fix &&
+    now<landing.start+landing.duration+1500;
+  const stay=current && (hold || current.final || !next.final && !d.reselect && now<d.until);
   d.more=list.length>1;
   if (d.step && current) next=list[(list.indexOf(current)+d.step+list.length)%list.length];
   else if (stay) next=current;
   else if (current && !next.final && !d.reselect) next=list[(list.indexOf(current)+1)%list.length];
   d.step=0;
   d.reselect=false;
+  // A live cutaway borrows the screen, never the playlist cursor.
+  if (next && d.tv && d.show && !d.resume && progress(d,now)<1) {
+    d.resume={clip:d.show,u:progress(d,now),played:d.played,paused:d.pausedAt!=null};
+    d.pausedAt=null;
+  }
   d.show=null;
   d.eta=null;
   d.reason=next?.reason || "Airport overview";
@@ -441,25 +543,42 @@ export function directLive(card) {
     if (recorded(d)) d.line="Recorded highlights · Last 24h";
     if (rotorOnly(d)) d.line="Helicopters only · Waiting for live helicopters";
     if (highlights(d) && (card.online || recorded(d))) {
-      loadReel(card,d);
-      if (d.reel?.some(c=>c.p.time<now-86400000)) {
+      // Refresh the archive between clips. Keep a paused or interrupted
+      // scene in its original reel even when newer highlights arrive.
+      if (!d.library && !d.resume && (!d.reel?.length || now>=d.until)) loadReel(card,d);
+      if (!d.library && d.reel?.some(c=>c.p.time<now-86400000)) {
         d.reel=d.reel.filter(c=>c.p.time>=now-86400000);
         d.index=-1;
         d.until=0;
       }
       if (d.reel?.length) {
+        if (d.resume) {
+          const {clip,u,played,paused}=d.resume;
+          d.resume=null;
+          const index=d.reel.findIndex(c=>c.p.id===clip.p.id && c.p.time===clip.p.time && c.kind===clip.kind);
+          if (index>=0) {
+            d.index=index;d.played=played;d.show=d.reel[index];d.quiet=true;
+            playAt(d,u,paused);
+          }
+        }
         if (!d.quiet || now>=d.until) {
-          d.break=d.tv && d.played>=Math.min(3,d.reel.length);
+          d.pausedAt=null;
+          d.break=d.tv && !d.library && d.played>=Math.min(3,d.reel.length);
           if (d.break) d.played=0;
           else {
             d.index=((d.index??-1)+1)%d.reel.length;
             d.played=(d.played||0)+1;
           }
-          d.until=now+(d.break?(d.reel.length===1?45000:6000):clipLength(d,d.reel[d.index]));
+          if (d.break) d.until=now+(d.reel.length===1?45000:6000);
+          else {d.show=d.reel[d.index];playAt(d,0,false);}
         }
         if (d.break) d.line=rotorOnly(d)?"Helicopters only · Last 24h · "+d.reel.length+(d.reel.length===1?" clip":" clips"):d.stats;
         else {
           d.show=d.reel[(d.index||0)%d.reel.length];
+          if (d.library) {
+            d.line="Library · "+d.library.day+" · "+d.library.kind;
+            if (d.show.materialize) d.show={...d.show,...d.show.materialize()};
+          }
           if (d.tv && !d.liveMap) frameClip(card,d.show);
           if (rotorOnly(d)) d.line="Recorded helicopters · Last 24h · Watching for live traffic";
         }

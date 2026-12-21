@@ -133,14 +133,20 @@ export function basemap(data, scale, options, [east, north], home) {
     terrain &&
     url &&
     size / 2 >= Math.max(Math.abs(x - 300) + 300, Math.abs(y - 250) + 250);
-  const svg = `<g class="basemap"><rect width="600" height="500" fill="#061326"/>
+  // A wide TV panel exposes the area outside the 600 × 500 viewBox.
+  // Feather the edges outside the range rings, including vector overlays.
+  const svg = `<defs><radialGradient id="map-fade" gradientUnits="userSpaceOnUse" cx="300" cy="250" r="250">
+    <stop offset="90%" stop-color="white"/><stop offset="100%" stop-color="white" stop-opacity="0"/>
+    </radialGradient><mask id="map-edge" maskUnits="userSpaceOnUse" x="0" y="0" width="600" height="500">
+    <rect width="600" height="500" fill="url(#map-fade)"/></mask></defs>
+    <g class="basemap"><rect x="-3000" y="-3000" width="6600" height="6500" fill="#061326"/><g mask="url(#map-edge)">
     ${relief ? `<image href="${esc(url)}" x="${x - size / 2}" y="${y - size / 2}" width="${size}" height="${size}"/>` : layer("land", "#172e40", "#457084", 1.2)}
     <g opacity=".62">${layer("roads", "none", "#405c70", 0.95)}
     ${layer("rivers", "none", "#316181", 1.1)}
     ${layer("lakes", "#081f35", "#2a5674", 1)}</g>
     <defs><radialGradient id="vignette"><stop offset="53%" stop-color="#04101e" stop-opacity="0"/><stop offset="100%" stop-color="#04101e" stop-opacity=".5"/></radialGradient>
     <pattern id="lattice" width="40" height="40" patternUnits="userSpaceOnUse" x="20" y="10"><path d="M0 40V0H40" stroke="#83ddff" stroke-opacity=".08" fill="none" vector-effect="non-scaling-stroke"/></pattern></defs>
-    <rect width="600" height="500" fill="url(#lattice)"/><rect width="600" height="500" fill="url(#vignette)"/></g>
+    <rect width="600" height="500" fill="url(#lattice)"/><rect width="600" height="500" fill="url(#vignette)"/></g></g>
     ${strips ? runwayLayer(strips, project, scale, extensions, ends,options.activeEnd) : ""}
     ${home ? `<g class="home" transform="translate(${point(hx,hy)})"><title>Home</title><path d="M-11 0L0-10 11 0H8V9H2V2H-2V9H-8V0Z" fill="#61f2d2" stroke="#071421" stroke-width="2"/></g>` : ""}
     ${strips && scale >= 12 ? "" : `<g class="airport-pin" transform="translate(${point(x, y)})" fill="#c5d8ff">

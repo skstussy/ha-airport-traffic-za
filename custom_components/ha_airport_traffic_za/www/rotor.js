@@ -167,11 +167,26 @@ export function animateRotor(el,opts) {
       return {offset,transform:"rotate("+(spin*360*turns)+"deg)"};
     }),opts);
   }
+  const spinFrames=rows.map(([offset])=>{
+    const t=out?offset:1-offset;
+    const rpm=mode==="in" || out?Math.min(1,t/.18):1;
+    return {offset,rpm};
+  });
+  for (const [selector,base,gain] of [[".rotor-blur",0,.32],[".main-rotor",1,-.48],[".tail-rotor",1,-.35]])
+    el.querySelector(selector).animate(spinFrames.map(({offset,rpm})=>({offset,opacity:base+gain*rpm})),opts);
   const frames=flight?rows:rows.map(([offset,x,h,a])=>[offset,mode==="hover"?160:100+x*120,43-22*h,a]);
   if (flight) {
     el.querySelector(".rotor-disc").animate(rows.map(([offset,,,,bank])=>({
-      offset,transform:`translateY(-10px) scaleY(${.105+Math.abs(Math.sin(bank*Math.PI/180))*.62})`
+      offset,transform:`translateY(-10px) rotate(${bank*.19}deg) scaleY(${.105+Math.abs(Math.sin(bank*Math.PI/180))*.62})`
     })),opts);
+  }
+  // Settle onto the gear at zero pitch and damp the last hover.
+  if (!flight && (out || mode==="in")) {
+    for (const row of frames) {
+      const u=out?row[0]:1-row[0];
+      if (u<=.18) row[3]=0;
+      if (u===.38 || Math.abs(u-.44)<.001) row[3]=u<.4?-.7:.5;
+    }
   }
   // Tighten the shot during hover, keeping the scenery anchored to the pad.
   el.querySelector(".rotor-camera").animate(frames.map(([offset,x,y])=>{
@@ -186,11 +201,36 @@ export function animateRotor(el,opts) {
 export function helicopterProfile(type) {
   const robinson=/^R(22|44|66)$/.test(type),bell=/^B(06|206)$/.test(type);
   const twin=/^(A139|A169|A109|S76|S92|H160)$/.test(type);
-  const design=robinson?"Robinson":bell?"Bell 206":twin?"Twin":"Utility";
+  const duct=type==="EC20" || type==="EC30",huey=/^UH1/.test(type);
+  const star=/^(AS50|H125|AS35|S350)$/.test(type);
+  const design=duct?(type==="EC20"?"EC120":"EC130"):star?"AS350":huey?"UH-1":robinson?"Robinson":bell?"Bell 206":twin?"Twin":"Utility";
   const blades=type==="A139" || type==="H160"?5:twin || /^(B407|B412|B429|EC35|EC45|H145)$/.test(type)?4:
-    /^(AS35|AS50|H125|S350)$/.test(type)?3:2;
+    star || duct?3:2;
   const tail=robinson?-24:twin?-28:-25;
-  const cabin=robinson?`
+  // Three-bladed light singles share skid geometry, with different
+  // cabins, engine fairings and either a shrouded fan or an exposed tail.
+  const small=type==="EC20",nose=small?10:star?12:14;
+  const skids=`<g fill="none" stroke-linecap="round">
+      <path d="M-5 3L-7 6H9L11 5M6 3L7 6" stroke="#55748a" stroke-width=".9"/>
+      <path d="M-4 3L-6 7M6 3L8 7M-10 7H10Q12 7 13 5" stroke="#deedf1" stroke-width=".95"/>
+    </g>`;
+  const cabin=huey?`${skids}
+    <path d="M-25 -5L-26 -11H-24L-21 -6L-10 -4L-8 -7H5L8 -5L12 -1Q14 4 10 4H-7L-11 -1L-24 -4L-25 0Z" fill="#8b9b69"/>
+    <path d="M-11 -5L-8 -8H1L3 -6H-6L-9 -4Z" fill="#c0cbb0"/>
+    <path d="M-12 -6H-7L-6 -7.8H-11Z" fill="#314452"/>
+    <path d="M-8 -5H3V3.6H-8Z" fill="#62725c"/><path d="M-7 -4H-3V0H-7ZM-2 -4H2V0H-2ZM4 -5H7L8 0H4ZM8 -4L12 0H9ZM9 1H12L11 3H9Z" fill="#112f45"/>
+    <path stroke="#ffc65d" stroke-width=".8" d="M-20 -5L-13 -3.6M-8 2H6"/>
+    <path d="M-7 -3.5H-4L-7 -1ZM4.4 -4.4H6L4.6 -1Z" fill="#99c8de" stroke="none"/>`:
+    duct || star?`${skids}
+    <path fill="${star?"#e65636":small?"#18b9b2":"#357ce0"}" d="M-25 -4L-26 -10H-24L-20 -5L-8 -3L-4 -6H4Q${nose} -5 ${nose} 1Q${nose} 4 6 4H-4L-10 0L-24 -3L-25 0Z"/>
+    <path d="M-10 -3L-7 -7.5H1L4 -5.7H-4L-7 -2Z" fill="#dceaf3"/>
+    <path d="M-8 -6H-4M-6 -7H-3" stroke="#2b475f" stroke-width=".85"/>
+    <path d="M-21 -4L-9 -1L-4 2Q4 4 ${nose} 1.7" stroke="#fff0cc" stroke-width="1.1" fill="none"/>
+    <path d="M-4 -4H0L.4 .7H-4ZM1 -5H4L5.2 1H1.5ZM5 -4.8Q${nose-1} -4 ${nose-.4} 1L6 1Z" fill="#103248"/>
+    <path d="M-3 -3.4H-.5L-3 -.3ZM1.4 -4.4H3.6L2 -.6ZM6 -4L${nose-1} -.5L7 -1Z" fill="#8cd5ea" stroke="none"/>
+    ${small?"":'<path d="M-7 -2L-5 -4V0H-6Z" fill="#103248"/>'}
+    ${star?'<path d="M-17 -4H-12L-15 -2H-18Z" fill="#ffcc50"/>':'<circle cx="-25" cy="-4.5" r="4.4" fill="#ddecf1"/><circle cx="-25" cy="-4.5" r="3.6" fill="#172c3b"/>'}`:
+    robinson?`
     <path d="M-24 -4L-25 -9H-23L-21 -4.5L-4 -2L-2 -5Q1 -7 6 -5.5C12 -3 11 3 7 4Q1 5 -4 2L-6 .2L-21 -3L-23 0H-24Z" fill="#f9f5ec"/>
     <path d="M-21 -4L-5 -1.4L-2 1Q5 3 10 .7Q9 4 5 4L-3 3L-6 0Z" fill="#e35942"/>
     <path d="M-2 -3Q-.5 -5 1 -5L1.6 .6L-2 .2ZM2 -5.3C7 -6 11 -2 9.5 .5Q6 2 2.6 .7Z" fill="#123651"/>
@@ -225,6 +265,7 @@ export function helicopterProfile(type) {
     ${cabin}
     <path d="M0 -6V-10M-2 -9.7H2" fill="none" stroke="#b7cad7" stroke-width="1"/>
     <g class="rotor-disc" transform="translate(0 -10) scale(1 .105)">
+      <circle class="rotor-blur" r="21" stroke-width="3.5" fill="none" stroke="#def9ff" opacity=".1"/>
       <circle r="23" opacity=".21" fill="#e6f9ff" stroke="#bad6e0"/>
       <g class="main-rotor">${Array.from({length:blades},(_,i)=>`
         <g transform="rotate(${360*i/blades})"><path d="M0 -.6L23 -1V1.6L0 .6Z" fill="#ebf7fc"/>
@@ -232,7 +273,7 @@ export function helicopterProfile(type) {
     </g>
     <g transform="translate(${tail} -4.5)">
       <circle r="3.8" fill="#e2f4fa" opacity=".24"/>
-      <g class="tail-rotor" stroke-width="1">${[0,...(twin?[90]:[])].map(angle=>`
+      <g class="tail-rotor" stroke-width="1">${(duct?[0,36,72,108,144]:[0,...(twin?[90]:[])]).map(angle=>`
         <g transform="rotate(${angle})"><path d="M-3.7 0H3.7" stroke="#e5f2ff"/>
         <path d="M-3.7 0h1M2.7 0h1" stroke="#fa674f"/></g>`).join("")}</g>
       <circle r=".8" fill="#294457"/>

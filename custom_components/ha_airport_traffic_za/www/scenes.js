@@ -16,7 +16,7 @@ export function airborneScenes(card,tracks) {
     const curve=()=>flightCurve(a,b,points[i-2],points[i+1]);
     const film=flightHighlight(a,b,curve());
     if (!film) continue;
-    scenes.push({p:b,index:b.frame,kind:film.kind,rotor:film.rotor,airborne:true,
+    scenes.push({p:b,spanMs:b.time-a.time,index:b.frame,kind:film.kind,rotor:film.rotor,airborne:true,
       materialize:()=>({...flightHighlight(a,b,curve()),p:b,station:b.station})});
   }
   return scenes;

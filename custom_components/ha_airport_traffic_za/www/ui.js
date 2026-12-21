@@ -143,6 +143,7 @@ function profile(p, home, places) {
     <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${illustration(kind,idCheck.type,name)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
       <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
       <small class="${idCheck.warning?"amber":"identity-note"}">ID confidence · ${idCheck.confidence}${idCheck.warning?" · "+esc(idCheck.warning):""}</small>
+      ${name && idCheck.type?`<button class="model-lookup" data-action="catalogue" data-type="${esc(idCheck.type)}">View in catalogue ›</button>`:""}
       ${hardware?`<small class="spec">${esc(hardware)}</small>`:""}
       ${nation?`<small>Registry · ${esc(nation)}</small>`:""}
       <small class="identity-note">${anonymous?"Unidentified ground contact · Radar ID only. This may be a surface vehicle.":name && p.registration?"Type and registration reported":name?"Type identified · Partial identity":"Limited identification"}</small>

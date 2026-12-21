@@ -189,6 +189,7 @@ def open_dashboard(browser, width, *, requests=None):
             "runway-evidence.js",
             "airports.js",
             "library.js",
+            "catalogue.js",
             "favourites.js",
             "weather.js",
             "rain.js",
@@ -208,6 +209,8 @@ def open_dashboard(browser, width, *, requests=None):
             "editor.js",
         }:
             route.fulfill(path=WWW / name, content_type="text/javascript")
+        elif "/airframes/" in route.request.url:
+            route.fulfill(path=WWW / "airframes" / name, content_type="image/png")
         elif "/routes/" in route.request.url:
             route.fulfill(
                 path=WWW / "routes" / name,
@@ -1286,6 +1289,7 @@ def test_upgrade_uses_versioned_modules(browser):
             "ui",
             "airports",
             "library",
+            "catalogue",
             "favourites",
             "weather",
             "rain",
@@ -2164,8 +2168,14 @@ def test_dashboard_version_recovery(browser):
         card.setConfig({entity:'sensor.cpt_airborne'});
         card.hass=h;
     }"""
-    attrs["integration_version"] = "different"
+    attrs["integration_version"] = VERSION
     page.evaluate(setup, state)
+    page.evaluate("""()=>{
+       const c=document.querySelector('airport-traffic-za');
+       c.last[0].attributes.integration_version="different";
+       c.tick();
+    }""")
+    assert "different" in page.locator(".version-notice").inner_text()
     page.locator("[data-action=follow]").click()
     with page.expect_navigation():
         page.get_by_role("button", name="Reload dashboard").click()
@@ -3176,6 +3186,9 @@ def test_follow_with_retained_track(browser, width):
     profile = page.locator(".profile").inner_text()
     assert "Sling 4 High Wing" in profile and "1 piston engine" in profile
     assert "No airline match" not in profile
+    page.locator(".profile .model-lookup").click()
+    assert "Sling 4 High Wing" in page.locator(".catalogue article").inner_text()
+    page.locator(".catalogue .dismiss").click()
     page.locator("[data-action=follow]").click()
     panel = page.locator(".tracker")
     assert "2 from history · 1 during Follow" in panel.locator(".track-source").inner_text()
@@ -4283,6 +4296,14 @@ def test_quiet_director_preferences_and_return(browser):
     assert loc(".director-box").get_attribute("data-broadcast") == "Runway focus"
     assert page.evaluate("card.director.reel.length===1")
     assert "Recorded highlight" in loc(".tv-caption").inner_text()
+    page.get_by_label("Airport TV progress").fill("420")
+    page.evaluate("report(true)")
+    assert page.evaluate("!!card.follow && !!card.director.resume")
+    page.evaluate("report(false)")
+    loc(".tv-player").wait_for()
+    assert page.get_by_label("Airport TV progress").input_value() == "420"
+    assert page.evaluate("!card.follow && !card.director.resume")
+    loc("[data-action=tv-pause]").click()
     page.evaluate("""()=>{
       const d=card.director,c=d.reel[0];
       d.reel.push({...c,p:{...c.p,id:"b",name:"TEST02"},leg:{...c.leg,climb:true}});
@@ -5477,12 +5498,20 @@ def test_highlights_library_and_workspace(browser, width):
     assert not results.count()
     loc(".scene-fields input").first.fill("00:00")
     assert page.evaluate("reads===1")
+    loc(".save-scene").click()
+    assert loc(".save-scene").inner_text() == "Remove filter"
     assert loc(".scene-library").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     results.first.click()
     loc(".journey-player").wait_for()
     assert page.evaluate("card.replay.journey.slot===2")
     assert "Hover" in loc("[data-journey-phase]").first.inner_text()
     loc("[data-action=play-follow]").first.click()
+    assert "Reported" in loc(".report-info").first.inner_text()
+    loc("[data-action=journey-reference]").first.click()
+    assert loc(".journey-marker").is_visible()
+    assert not loc(".map .target").is_visible()
+    loc("[data-action=journey-reference]").first.click()
+    assert loc(".map .target").is_visible()
     size = loc("[data-action=journey-size]")
     height = loc(".map").bounding_box()["height"]
     size.click()
@@ -5499,8 +5528,25 @@ def test_highlights_library_and_workspace(browser, width):
             (r.bottom<=box.top+1 || r.top>=box.bottom-1 || r.top>=box.top-1 && r.bottom<=box.bottom+1);
         });
     }""")
-    loc("[data-action=live-follow]").first.click()
+    loc("[data-action=scene-return]").first.click()
+    results.first.wait_for()
+    assert results.count() == 2 and picker.input_value() == "Hover phases"
+    assert page.get_by_label("Find aircraft").input_value() == "ZS-ABC"
+    loc(".all-scenes").click()
+    loc(".tv-track").wait_for()
+    assert page.evaluate("reads===2 && card.director.reel.length===2")
+    loc("[data-action=tv-next]").click()
+    assert "2/2" in loc(".director-status").inner_text()
+    loc("[data-action=scene-return]").click()
+    results.first.wait_for()
+    assert results.count() == 2
+    loc(".scene-library .dismiss").click()
     loc("[data-action=scenes]").click()
+    page.get_by_label("Saved highlight searches").select_option("0")
+    assert picker.input_value() == "Hover phases" and results.count() == 2
+    loc(".save-scene").click()
+    assert loc(".save-scene").inner_text() == "Save filter"
+    page.get_by_label("Find aircraft").fill("")
     picker.select_option("Approaches")
     results.first.click()
     loc(".flyby").wait_for()
@@ -5541,6 +5587,10 @@ def test_airframe_art_and_rotation(browser):
         ("R44", "Robinson", 2),
         ("A139", "Twin", 5),
         ("B06", "Bell 206", 2),
+        ("EC20", "EC120", 3),
+        ("EC30", "EC130", 3),
+        ("AS50", "AS350", 3),
+        ("UH1", "UH-1", 2),
     ]:
         loc(".demo-panel select").select_option(code)
         assert loc(".demo-panel").count() == 1
@@ -5556,6 +5606,29 @@ def test_airframe_art_and_rotation(browser):
       return d.reel.length===6 && d.reel.every((c,i)=>!i || c.p.id!==d.reel[i-1].p.id);
     }""")
     assert "1/6" in loc(".director-status").inner_text()
+    loc("[data-action=tv-pause]").click()
+    rail = page.get_by_label("Airport TV progress")
+    rail.fill("650")
+    stamp = loc("[data-tv-stamp]").text_content()
+    page.clock.fast_forward(13000)
+    page.evaluate("card.tick()")
+    assert rail.input_value() == "650" and loc("[data-tv-stamp]").text_content() == stamp
+    assert page.evaluate("""()=>{
+       const s=card.shadowRoot;
+       return [".tv-marker",".motion-trail",".tv-stage .roll-plane"].every(k=>{
+         const a=s.querySelector(k).getAnimations()[0];
+         return a.playState==="paused" && Math.abs(a.effect.getComputedTiming().progress-.65)<.001;
+       })
+    }""")
+    loc("[data-action=tv-rewind]").click()
+    assert int(rail.input_value()) < 450
+    loc("[data-action=tv-speed]").click()
+    assert page.evaluate("card.director.speed===.5")
+    loc("[data-action=tv-pause]").click()
+    page.clock.fast_forward(2000)
+    page.evaluate("card.tick()")
+    assert 490 < int(rail.input_value()) < 620
+    assert loc("[data-tv-stamp]").text_content() != stamp
     assert not loc(".map .target").count()
     assert loc(".plot").evaluate("""e=>{
       const marker=e.querySelector(".tv-marker").getAnimations()[0];
@@ -5573,5 +5646,99 @@ def test_airframe_art_and_rotation(browser):
     loc("[data-action=tv-next]").click()
     assert "2/6" in loc(".director-status").inner_text()
     assert loc(".tv-stage .rotor-strip").get_attribute("data-rotor") == "flight"
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [355, 1280])
+def test_local_catalogue(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.set_viewport_size({"width": width, "height": 780})
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<500?"ha":"midnight"});
+      card.hass=h;
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    loc(".library [data-action=catalogue]").click()
+    assert loc(".guide-list button").count() >= 193
+    assert loc(".catalogue").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    assert loc(".guide-list").evaluate("""async list=>{
+        const body=list.parentElement, seen=new Set();
+        for(const b of list.children){
+          b.click();
+          const img=body.querySelector(".guide-cutout");
+          if(!img || !body.querySelector(".guide-example").textContent.includes(" · "))return false;
+          if(seen.has(img.src))continue;
+          await img.decode();
+          seen.add(img.src);
+          const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+          canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+          ctx.drawImage(img,0,0);
+          const rows=Number(img.parentElement.style.getPropertyValue("--rows"));
+          for(let row=0;row<rows;row++){
+            const h=canvas.height/rows,y=h*row;
+            const alpha=ctx.getImageData(0,y,canvas.width,1).data;
+            if(alpha.some((x,i)=>i%4===3 && x>127))return false;
+            const middle=ctx.getImageData(canvas.width/2,y,1,h).data;
+            if(!middle.some((x,i)=>i%4===3 && x>127))return false;
+          }
+        }
+        return seen.size===17;
+    }""")
+    for code in ("A320", "B738", "C172", "R44"):
+        loc(f'.guide-list button[value="{code}"]').click()
+        assert loc(".guide-cutout").evaluate("""async img=>{
+            await img.decode();
+            const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+            canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+            ctx.drawImage(img,0,0);
+            return canvas.width>=1280 && ctx.getImageData(0,0,1,1).data[3]===0 &&
+              ctx.getImageData(canvas.width/2,canvas.height/2,1,1).data[3]>0;
+        }""")
+    loc(".view-art").click()
+    assert loc(".guide-art").is_visible()
+    search = page.get_by_label("Find aircraft type")
+    for code in [
+        "A388",
+        "B738",
+        "E75L",
+        "B77F",
+        "C172",
+        "AT76",
+        "C130",
+        "PC12",
+        "PC24",
+        "UH1",
+        "EC30",
+    ]:
+        search.fill(code)
+        assert loc(".guide-list [aria-pressed=true]").get_attribute("value") == code
+        assert loc(".guide-art").get_attribute("width") == "1920"
+        assert "undefined" not in loc(".guide-art").inner_html()
+    page.get_by_label("Enlarge illustration").click()
+    assert loc(".catalogue.enlarged .guide-cutout").is_visible()
+    page.get_by_label("Shrink illustration").click()
+    search.fill("EC120")
+    assert "Colibri" in loc(".catalogue article").inner_text()
+    assert "Shared example" in loc(".guide-example").inner_text()
+    loc(".view-art").click()
+    assert loc(".guide-art .roll-plane").evaluate("""el=>{
+      const r=el.getBoundingClientRect(),v=el.closest("svg").getBoundingClientRect();
+      return r.left>=v.left && r.top>=v.top && r.bottom<=v.bottom &&
+        getComputedStyle(el).transform==="none"
+    }""")
+    search.fill("no match")
+    assert not loc(".guide-list button").count()
+    search.fill("")
+    page.get_by_label("Aircraft category").select_option("Helicopter")
+    assert loc(".guide-list button").count() > 10
+    page.route("**/airframes/R44.png", lambda route: route.fulfill(status=404, body=""))
+    loc('.guide-list button[value="R44"]').click()
+    loc(".guide-art").wait_for()
+    loc(".catalogue .dismiss").click()
     assert not errors
     page.close()

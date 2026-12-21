@@ -107,6 +107,7 @@ header img{border-radius:22%;flex:none}
 .amber .meter i{background:var(--amber)}
 .budget{display:grid;gap:6px;padding:6px clamp(12px,3cqw,22px) 13px;background:var(--surface,#0d1a2a);color:var(--sub,#b9cde1);font-size:12px;line-height:1.5}
 .budget b{color:var(--ink,#e5f4ff)}
+.version-notice:not(.stale-session){position:sticky;top:0;z-index:5;border-left:4px solid currentColor}
 .version-notice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;background:var(--raised,#2b2830);color:var(--amber);font-size:13px}
 .version-notice button{border:1px solid var(--line,#ac8558);border-radius:9px;font-weight:600;padding:8px 10px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--line);background:var(--surface,#101f32)}
@@ -713,6 +714,13 @@ main.expanded{display:block}
 .journey-body [data-journey-phase]{color:var(--amber);font-variant-numeric:tabular-nums}
 .journey-body .flight-profile{padding:5px}
 .journey-body .flight-profile svg{max-height:118px;max-width:380px;margin:5px auto}
+.journey-body .report-info{color:var(--mint);font-weight:650}
+.chart:has(>.journey-player[data-size=Film]) .target :is(.jet,.tag){scale:1.55;transform-box:fill-box;transform-origin:center}
+@container(min-width:640px){
+  .chart:has(>.journey-player[data-size=Radar]){--journey-map:min(44dvh,calc(100dvh - 400px))}
+  .chart>.journey-player .journey-data:not(:has(.journey-evidence [aria-expanded=true])){max-height:none;overflow:visible}
+  .chart>.journey-player[data-size=Radar] .journey-data .flight-profile svg{max-height:86px}
+}
 .journey-body .phase-list,.journey-body .runway-reason{display:none}
 @media(max-width:600px),(max-height:500px){
   .compact-follow:not(.cockpit-panel):has(.journey-player){display:flex;flex-direction:column}
@@ -746,6 +754,44 @@ main.expanded{display:block}
 .scene-library .library-body{display:flex;flex-direction:column;min-height:0;overflow:auto}
 .scene-library .library-body>:not(.library-results){flex:none}
 .scene-library .library-results{min-height:105px;scrollbar-width:thin}
+.catalogue[open]{width:min(94vw,1060px);display:flex;flex-direction:column;overflow:hidden}
+.guide-search,.guide-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;padding:12px}
+.guide-search{grid-template-columns:2fr 1fr}
+.guide-search>*{padding:9px;min-width:0;font-size:14px}
+.guide-body{padding-top:0;min-height:0}
+.guide-list,.guide-body article{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;max-height:64dvh}
+.guide-list button{display:block;width:100%;text-align:left;padding:11px 8px;line-height:1.35;border-bottom:1px solid var(--line);font-size:13px}
+.guide-list b,.guide-body article b{color:var(--mint)}
+.guide-list button[aria-pressed=true]{background:var(--active,#203c57);border-left:3px solid var(--mint)}
+.guide-body h3,.guide-body p{margin:7px 0}
+.guide-body small{color:var(--sub)}
+.guide-body .enlarge{display:block;position:relative;width:100%;padding:0;overflow:hidden;border-radius:12px}
+.guide-art{display:block;width:100%;height:auto;max-height:48dvh;background:#0d253b}
+.guide-window:not([hidden]){display:block;overflow:hidden;margin:4% auto 28px;width:min(92%,73dvh);aspect-ratio:2}
+.guide-cutout{display:block;width:100%;transform:translateY(calc(-100% * var(--row)))}
+.guide-window:not([hidden])+.guide-art{display:none}
+.enlarged .guide-window:not([hidden]){width:min(94%,113dvh)}
+.guide-body .guide-example:not([hidden]){display:block;overflow-wrap:anywhere}
+.guide-body .view-art{font-size:12px;color:var(--mint);padding:6px}
+.guide-art .roll-plane{transform:none}
+.alerts .guide-search select,.alerts .scene-tools select,.alerts .scene-fields select{max-width:100%;width:100%}
+.guide-art .landing-beam{display:none}
+.guide-body .enlarge span:last-child{position:absolute;right:5px;bottom:2px;background:#0d253b;color:#9eeae4;border-radius:6px;padding:3px 6px;font-size:12px}
+@media(max-width:680px){
+ .guide-body{display:flex;flex-direction:column;gap:6px;overflow:auto}
+ .guide-list{max-height:21dvh;flex:none}
+ .guide-body article{max-height:none;overflow:visible}
+ .guide-search{grid-template-columns:1.1fr 1fr;gap:4px}
+}
+.catalogue.enlarged{width:94vw}
+.enlarged :is(.guide-search,.guide-list){display:none}
+.enlarged .guide-body{display:block;overflow:auto}
+.enlarged .guide-body article,.enlarged .guide-art{max-height:76dvh}
+.scene-tools{display:flex;align-items:center;gap:5px;margin:7px 0}
+.scene-tools select{min-width:0;flex:1;padding:6px}
+.scene-tools button{white-space:nowrap;font-size:12px;padding:7px}
+[data-sast]{font-variant-numeric:tabular-nums}
+[data-sast][aria-invalid=true]{outline:1px solid var(--amber)}
 .scene-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12px}
 .scene-fields select,.scene-fields input{min-width:0;box-sizing:border-box;width:100%}
 .scene-fields select{padding:8px 4px;font-size:13px}
@@ -776,12 +822,12 @@ main.expanded{display:block}
 .logbook summary{cursor:pointer;margin-top:8px;color:var(--sky)}
 .log-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:8px 0}
 .log-totals b{display:block;font-size:20px}
-.logbook button,.details .reg-history,.wind-altitude button{background:var(--active,#15394c);color:var(--mint);border:1px solid var(--line,#305a6a);padding:7px 10px;border-radius:8px;margin-top:5px;font-size:12px;width:fit-content}
+.logbook button,.details :is(.reg-history,.model-lookup),.wind-altitude button{background:var(--active,#15394c);color:var(--mint);border:1px solid var(--line,#305a6a);padding:7px 10px;border-radius:8px;margin-top:5px;font-size:12px;width:fit-content}
 .star-item [data-confirm]{color:var(--amber)}
 .airframe-icon:has(svg[width="96"]){width:104px}
 .airframe-icon{float:left;display:grid;place-items:center;color:var(--mint);width:52px;height:52px;margin:0 12px 5px 0;border:1px solid var(--line,#305f6f);border-radius:14px;background:radial-gradient(circle,var(--active,#164152),var(--raised,#0c2236))}
 .profile .identity-note{display:block;margin:6px 0 0}
-.profile .reg-history{clear:both;overflow-wrap:anywhere}
+.profile :is(.reg-history,.model-lookup){clear:both;overflow-wrap:anywhere}
 .flight-strip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 11px;padding:6px 8px;background:var(--tint,#123042);border-radius:9px;color:var(--ink,#ddecfa);font-size:12px;font-variant-numeric:tabular-nums}
 .flight-strip span{white-space:nowrap}
 .compact-follow:has([data-timeline]) .flight-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:42px;gap:3px 5px;font-size:11px;align-content:center}
@@ -1279,6 +1325,10 @@ main.expanded{display:block}
   :host([airport-tv]) .plot .director-box{max-width:39%;left:5px;top:5px;max-height:94%}
   .tv-stage .tv-caption{font-size:10px;gap:2px 6px}
 }
+.tv-player{display:flex;align-items:center;flex-wrap:wrap;gap:3px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--amber)}
+.tv-player output{white-space:nowrap}
+.tv-player input{flex:1 0 100%;height:18px;margin:0;accent-color:var(--mint);min-width:0}
+.tv-player button{border:1px solid var(--line);border-radius:5px}
 .tv-transport{display:flex;align-items:center;gap:3px;flex-wrap:wrap;color:var(--sub);font-size:11px}
 .tv-transport button{border:1px solid var(--line);border-radius:5px}
 .tv-transport button:disabled{opacity:.48}
@@ -1342,6 +1392,7 @@ main.expanded{display:block}
   [data-broadcast=Cinema]:has(.tv-stage) :is([data-tv-next],[data-tv-recent]){display:none}
 }
 @media(max-width:620px) and (min-height:561px){
+  :host([airport-tv]) .tv-queue{display:none}
   :host([airport-tv]) .plot:has(.tv-stage){--board-width:calc(100vw - 16px);--board-height:25dvh}
   :host([airport-tv]) .plot:has(.tv-stage) .map.map{
     left:0;width:100%;top:26dvh;height:calc(74dvh - var(--show-height) - 40px)

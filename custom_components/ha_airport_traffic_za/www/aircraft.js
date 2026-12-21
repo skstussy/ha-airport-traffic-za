@@ -15,7 +15,8 @@ const models = {
   GLF4: "Gulfstream IV", CL60: "Bombardier Challenger 600 family",
   PA46: "Piper PA-46", C25A: "Cessna Citation CJ2", C25B: "Cessna Citation CJ3",
   C25C: "Cessna Citation CJ4", C25M: "Cessna Citation M2",
-  B206: "Bell 206", H125: "Airbus H125", H145: "Airbus H145",
+  EC20: "Eurocopter EC120 Colibri", UH1: "Bell UH-1 Iroquois", UH1H: "Bell UH-1H Iroquois",
+  H125: "Airbus H125", H145: "Airbus H145",
   A19N: "Airbus A319neo", A20N: "Airbus A320neo", A21N: "Airbus A321neo",
   B712: "Boeing 717-200", B732: "Boeing 737-200", B733: "Boeing 737-300",
   B734: "Boeing 737-400", B735: "Boeing 737-500", B736: "Boeing 737-600",
@@ -54,6 +55,11 @@ const models = {
   A139: "Leonardo AW139", S76: "Sikorsky S-76", S92: "Sikorsky S-92",
   C130: "Lockheed C-130 Hercules", C30J: "Lockheed Martin C-130J", A400: "Airbus A400M",
 };
+
+// Types with predictable model names are included in the offline index too.
+export const typeCodes=Object.keys(models).concat(
+  "A318 A319 A320 A321 E170 E175 E190 E195 C150 C152 C177 C180 C185 C207 C310 C340 C402 C414 C421 RV3 RV4 RV6 RV7 RV8 RV9 RV10 RV12 RV14 DA20 DA40 DA42 DA62".split(" ")
+).sort();
 
 export function modelName(type) {
   const code = String(type || "").trim().toUpperCase();

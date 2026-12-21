@@ -209,6 +209,10 @@ export function journeyAction(card,action,value) {
     return;
   }
   const n=j.segments.length,t=journeyTime(r);
+  if (action==="journey-reference") {
+    j.hideReport=!j.hideReport;
+    return;
+  }
   if (action==="journey-size") {
     j.size=({Balanced:"Film",Film:"Radar",Radar:"Balanced"})[j.size||"Balanced"];
     return;
@@ -331,10 +335,11 @@ export function journeyControls(card,back,profile) {
     <div class="journey-rail"><input data-journey type="range" min="0" step="any" max="${j.total}" value="${s.start+s.span*t}" aria-label="Journey progress">
     <div class="chapter-bar">${pins}</div></div>
     <button data-action="live-follow">Go live</button>
-    <div class="play-options"><button data-action="journey">Exit journey</button>
+    <div class="play-options">${back}<button data-action="journey">Exit journey</button>
+    ${s.steps.length && !card.motion.matches?`<button data-action="journey-reference" aria-pressed="${!j.hideReport}">${j.hideReport?"Show":"Hide"} reported marker</button>`:""}
     ${landingButton(card)}${j.added?`<button data-action="journey-cue" data-second="${j.total}">Latest report</button>`:""}
     <button data-action="rate">${card.rate}×</button>
-    ${card.matches(":fullscreen,[wide-map]")?"":`<button data-action="journey-size" title="Cycle balanced, larger film and larger radar">${j.size||"Balanced"} ↻</button>`}${card.cockpit?`<button data-action="journey-layout" title="Cycle cockpit, split, cinema and automatic phase views">${j.auto?"Auto · ":""}${j.layout} ↻</button>`:`<button data-action="cockpit">Journey Director</button>`}${back}</div>
+    ${card.matches(":fullscreen,[wide-map]")?"":`<button data-action="journey-size" title="Cycle balanced, larger film and larger radar">${j.size||"Balanced"} ↻</button>`}${card.cockpit?`<button data-action="journey-layout" title="Cycle cockpit, split, cinema and automatic phase views">${j.auto?"Auto · ":""}${j.layout} ↻</button>`:`<button data-action="cockpit">Journey Director</button>`}</div>
     <div class="chapters" aria-label="Journey chapters">${chapters(j)}</div>
     ${contact?`<small role="status" class="journey-contact">${r.automatic?"Automatic replay · ":""}${contact} · ${updates?updates+" · ":""}${r.points.length} reports · ${duration((r.points.at(-1).time-r.points[0].time)/1000)} · ${esc(card.session.outcome||r.points.at(-1).phase||"Last fix")}</small>`:""}
     <div class="journey-body"><div class="journey-shot"><b>${esc(s.label)}</b> · ${j.slot+1}/${j.segments.length}
@@ -343,7 +348,7 @@ export function journeyControls(card,back,profile) {
     ${rotorMissing?"<small>No helicopter scene · Flight needs consecutive reliable airborne reports. Landing needs a compatible ground report. Signal loss alone is insufficient.</small>":""}
     <small data-journey-clock>${clockLabel(s,t)}</small><small data-journey-phase></small>
     ${(s.leg || s.film) && (!card.cockpit || j.layout==="Cockpit")?rollStrip([s.leg||s.film],card):""}
-    </div><div class="journey-data"><small>Report ${r.index+1}/${r.points.length} · ${clock(r.points[r.index].time,true)} SAST · Tap graph dots to seek</small>
+    </div><div class="journey-data"><small class="report-info">Reported · ${r.points[r.index].ground?"Ground":Number.isFinite(r.points[r.index].alt)?Math.round(r.points[r.index].alt)+" ft MSL":"—"} · ${Number.isFinite(r.points[r.index].speed)?Math.round(r.points[r.index].speed)+" kt":"—"}</small><small>Report ${r.index+1}/${r.points.length} · ${clock(r.points[r.index].time,true)} SAST · Tap graph dots to seek</small>
     ${evidence(r,s)}${profile}</div></div></div>`;
 }
 
@@ -449,8 +454,10 @@ export function animateJourney(card,scale,deckMotion) {
     const phase=s.film?s.film.kind:!s.leg?"":s.leg.rotor?rotorPhase(s.leg.rotor,u):s.leg.takeoff?(pose<.54?"Runway roll":pose<.7?"Lift-off":"Climb"):
       pose<.39?"Final":pose<.51?"Flare":pose<.57 && entry<.51?"Touchdown":"Rollout";
     const p=reported?r.points[u===1?s.to:s.index]:s.steps.length?sample(card,s,u):null;
+    const movement=!p || reported?"":Number.isFinite(p.vertical) && Math.abs(p.vertical)>80?(p.vertical>0?"↑ ":"↓ ")+Math.abs(Math.round(p.vertical))+" ft/min":
+      Number.isFinite(p.track)?Math.round((p.track+360)%360)+"°":"";
     const text=[reported?"Reported":p?"Simulated":"Recorded reports",reported && s.leg?.rotor?"":phase,p?.ground?"Ground":Number.isFinite(p?.alt)?Math.round(p.alt)+" ft MSL":"",
-      Number.isFinite(p?.speed)?Math.round(p.speed)+" kt":""].filter(Boolean).join(" · ");
+      Number.isFinite(p?.speed)?Math.round(p.speed)+" kt":"",movement].filter(Boolean).join(" · ");
     if (update) for (const label of root.querySelectorAll("[data-journey-phase]"))
       if (label.textContent!==text) label.textContent=text;
     if (update && p && card.cockpit && !reduced) deckMotion(card,reported?p:r.points[r.index],reported?null:{...p,track:(p.track+360)%360});
@@ -463,9 +470,15 @@ export function animateJourney(card,scale,deckMotion) {
         // At a recorded endpoint show only the reported aircraft.
         const exact=reported && close;
         marker.style.display=exact?"none":"";
-        if (target) target.style.visibility=close && !exact?"hidden":"";
+        if (target) {
+          target.style.visibility=!exact && (close || j.hideReport)?"hidden":"";
+          target.style.opacity=exact?"1":".7";
+        }
+        const leaders=world.querySelector(".leaders");
+        if (leaders) leaders.style.visibility=target?.style.visibility||"";
       }
-      marker.firstElementChild.setAttribute("transform",`rotate(${p.track??0}) scale(${.8*Math.cos((p.bank||0)*Math.PI/180)} .8)`);
+      const size=j.size==="Film"?1.65:1;
+      marker.firstElementChild.setAttribute("transform",`rotate(${p.track??0}) scale(${size*Math.cos((p.bank||0)*Math.PI/180)} ${size})`);
       if (s.index!==s.to && r.index===s.index)
         for (const line of cursors) line.style.transform="translateX("+line.dataset.advance*u+"%)";
 

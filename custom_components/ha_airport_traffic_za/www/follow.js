@@ -649,14 +649,14 @@ export function timeline(card, compact = false) {
   const r = card.replay;
   const points = r?.points || card.session.points;
   const airport=card.session.airport;
-  const back=card.session.parent?'<button data-action="back-replay">Back to airport replay</button>':"";
+  const back=card.session.sceneFilters?'<button data-action="scene-return">Back to results</button>':card.session.parent?'<button data-action="back-replay">Back to airport replay</button>':"";
   if (r?.journey) return journeyControls(card,back,profileChart(points,r.index));
   if (r?.queue) return `<div class="timeline queue-controls">
     <button data-action="play-follow">${r.playing?"Pause":r.finished?"Replay":"Play"}</button>
     <button data-action="rate" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
     <button data-action="live-follow">Go live</button>
     <input data-clip-position type="range" min="0" max="1000" value="${Math.round(clipPosition(r)*1000)}" aria-label="Movement progress">
-    <small class="clip-phase"></small></div>`;
+    <small class="clip-phase"></small>${back}</div>`;
   if (points.length < 2) return r ? `<div class="timeline single"><button data-action="live-follow">Go live</button><small>${airport?"Single radar snapshot":"Single recorded position"}${!airport && aircraftIcon(points[0].type)[0]==="Helicopter"?" · Need two reliable reports for a helicopter scene":""}</small>${back}</div>` : "";
   const index = r?.index ?? points.length - 1;
   const to = r?.playing && index+1<points.length ? index+1 : index;

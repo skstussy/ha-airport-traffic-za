@@ -1,0 +1,192 @@
+// The field guide shares model data with live profiles. Its local images
+// represent examples, independent of the reported operator and registration.
+import { airframe, modelName, typeCodes } from "./aircraft.js";
+import { helicopterProfile } from "./rotor.js";
+import { aircraftIcon, identityCheck } from "./tracking.js";
+import { esc } from "./ui.js";
+
+// A sheet is downloaded only when the user views one of its types.
+// Each row names the depicted example first. Some uncommon types share
+// a comparable aircraft in their class, so always label the example.
+const portraits=new Map();
+function sheet(file,groups) {
+  groups.forEach((group,i)=>{
+    if (!group) return;
+    const codes=group.split(" ");
+    for (const code of codes) portraits.set(code,{file,example:codes[0],i,n:groups.length});
+  });
+}
+sheet("B738",["B738 B732 B733 B734 B735 B736 B737 B739 B37M B38M B39M"]);
+sheet("A320",["A320 A318 A319 A321 A19N A20N A21N"]);
+sheet("C172",["C172 C150 C152 C177 C182 C206 C207 C210"]);
+sheet("R44",["R44 R22 R66"]);
+sheet("wide",["A333 A332 A338 A339 A306 A310","B77W B772 B773 B77L","A359 A35K","B789 B788 B78X"]);
+sheet("classic",["A343 A342 A345 A346","B752 B753","B763 B762 B764","BCS3 BCS1"]);
+sheet("heavy",[null,"B744 B748","A388"]);
+sheet("cargo",["B74F","B76F","B77F"]);
+sheet("regional",["E190 E170 E175 E195 E75L E75S E290 E295","CRJ9 CRJ2 CRJ7 CRJX B712","E145 E135 E140"]);
+sheet("rotors",["B06 B206 B407 B505","AS50 AS55 H125","EC30 EC20","UH1 UH1H B412"]);
+sheet("twins",["A139 A109 A169","EC35 EC45 H145 B429","S76 S92"]);
+sheet("props",["AT76 AT43 AT45 AT46 AT72 AT75","DH8D DH8A DH8B DH8C","B190 JS41 SF34","B350 BE20 BE9L"]);
+sheet("utility",["PC12 P46T TBM9","C208 KODI PC6T","DHC6 C408"]);
+sheet("light",["SR22 SR20 BE33 BE36","P28A P28R PA24 PA28 PA32 PA46","PA18 C180 C185","SLG2 SLG4 RV3 RV4 RV6 RV7 RV8 RV9 RV10 RV12 RV14 DA20 DA40 DV20"]);
+sheet("piston",["BE58 BE55 C310 PA34 PA44","C402 C340 C414 C421","DA42 DA62","JABI JAB2 JAB4 PA22 SLH4 SVNH"]);
+sheet("business",["C25B C25A C25C C25M C510 C56X C680 C700 E50P E55P HDJT LJ45 PC24","GLF6 GLF4 GLF5 GLEX CL35 CL60 F2TH","F7X F8X F900"]);
+sheet("military",["C130 C30J","A400","C17"]);
+
+function cutout({file,example,i,n}) {
+  const src=new URL("airframes/"+file+".png",import.meta.url).href;
+  return `<span class="guide-window" style="--row:${i/n};--rows:${n}">
+    <img class="guide-cutout" alt="AI illustration · ${esc(modelName(example))}" src="${esc(src)}">
+  </span>`;
+}
+const index=typeCodes.map(code=>{
+  const [kind,,symbol]=aircraftIcon(code);
+  return {code,kind,symbol,name:modelName(code),spec:airframe(code,kind)};
+});
+const normal=s=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+
+function nacelle(x,y,size=1) {
+  return `<g transform="translate(${x} ${y}) scale(${size})">
+    <path d="M-93 0l15 -7v14l-15 -3Z" fill="#314959"/>
+    <path d="M-80 -12L-28 -23H12V23L-80 12Z" fill="url(#guide-metal)"/>
+    <path d="M-60 -17Q-50 -26 10 -24V24Q-51 26 -60 17Z" fill="url(#guide-paint)"/>
+    <path d="M-51 -16H6" stroke="#bceefa" stroke-width="2"/>
+    <ellipse cx="11" rx="6" ry="24" fill="#0b1c2e" stroke="#ccdeeb" stroke-width="3"/>
+    <path d="M-11 -21V21" stroke="#185879" fill="none"/>
+  </g>`;
+}
+
+function fixed({code,kind,spec}) {
+  const light=kind==="Light aircraft" || kind==="Turboprop";
+  const prop=light || kind==="Twin turboprop" || spec.includes("turboprop");
+  const twin=spec.includes("2 piston") || kind==="Twin turboprop";
+  const quad=spec.includes("4 "),biz=kind==="Business jet" || /^E1[34]|^CRJ|^B71/.test(code);
+  const cargo=kind==="Freighter" || kind==="Military transport";
+  const wide=kind==="Wide-body" || cargo;
+  const upper=code==="A388" || /^B74/.test(code);
+  const short=/^(A318|A319|B73[5-7]|E170|E135)/.test(code);
+  const long=/^(B77W|A35K|A346|B78X|B748|A321|A21N)/.test(code);
+  const width=light?.67:short?.86:long?1.07:biz?.9:1;
+  const band=`<path d="M-240 -8H278" stroke="#163448" stroke-width="7" stroke-dasharray="2 ${biz?20:12}" stroke-linecap="round"/>`;
+  const blade=`<ellipse rx="4" ry="88" fill="#aacfe0" opacity=".24"/>
+    <path d="M-3 -85L4 -82L2 83L-4 86Z" fill="#1b3140"/><path d="M0 -84v9M0 84v-9" stroke="#ffd477" stroke-width="6"/>
+    <path d="M-8 -9Q30 0 -8 9Z" fill="url(#guide-metal)"/>`;
+  return `<g transform="translate(500 258) scale(${width} ${light?1.25:wide?1.08:biz?.82:1})">
+    <path d="M-336 -19L-404 -163L-364 -161L-224 -28Z" fill="url(#guide-paint)"/>
+    <path d="M-386 -128L-348 -142L-332 -127L-380 -113Z" fill="#ffbb57"/>
+    ${biz || prop?'<path d="M-441 -163L-312 -160L-327 -147H-401Z" fill="url(#guide-metal)"/>':""}
+    ${!prop && !biz?'<path d="M70 -4L-134 -88L-201 -104L-160 -66L-29 9Z" fill="#8faabe"/>':""}
+    <path d="M-400 -25L-250 -32H284Q310 -32 342 -10Q405 9 349 24Q324 34 268 34H-199L-400 -14Z" fill="url(#guide-metal)"/>
+    <path d="M-384 -19L-211 14H303Q351 14 369 6Q352 27 282 27H-189Z" fill="url(#guide-paint)"/>
+    <path d="M-388 -22L-213 10H311" fill="none" stroke="#ea9d3e" stroke-width="4"/>
+    ${upper?`<path d="M${code==="A388"?-275:58} -26l43 -27H257Q297 -53 328 -19L292 -27Z" fill="url(#guide-metal)"/>
+      <path d="M${code==="A388"?-227:114} -40H270" stroke="#25475d" stroke-width="8" stroke-dasharray="6 7"/>`:""}
+    ${cargo?'<rect x="-242" y="-26" width="95" height="49" rx="6" stroke="#637b8b" fill="none"/>':
+      light?'<path d="M-12 -25H70V5H-12ZM79 -25H173L220 4H79Z" fill="#133952"/>':band}
+    <path d="M285 -24H307L333 -8H294ZM266 -24H279L287 -8H266Z" fill="#163448"/>
+    <path d="M291 -22H304L313 -16H298Z" fill="#6c9cab"/>
+    <path d="M-365 -16L-441 -48H-393L-302 -16Z" fill="url(#guide-metal)"/>
+    ${prop?`<path d="M-180 -49H142L179 -31H-62Z" fill="url(#guide-metal)"/>
+      ${twin || quad?`${nacelle(124,-14)}<g transform="translate(144 -12)">${blade}</g>
+        ${quad?nacelle(4,-8,.85)+'<g transform="translate(22 -8) scale(.88)">'+blade+'</g>':""}`:
+        `<path d="M-37 32L96 -35" stroke="#dae5e9" stroke-width="6"/><g transform="translate(383 6)">${blade}</g>`}`:
+      `<path d="M77 6L-177 60L-239 52L-217 70H-97L-12 33L107 21Z" fill="url(#guide-metal)"/>
+        <path d="M-210 55L-240 53L-258 18L-245 21Z" fill="#1a8f9d"/>
+        ${biz?nacelle(-183,-6,1.1):`${quad?nacelle(-51,59,.92):""}${nacelle(118,49,wide?1.32:1)}`}`}
+  </g>`;
+}
+
+function plate(row) {
+  const {code,kind,name,symbol}=row;
+  return `<svg class="guide-art" viewBox="0 -41.25 1000 562.5" width="1920" height="1080" role="img" aria-label="${esc(name)} family illustration">
+    <defs>
+      <linearGradient id="guide-metal" x2="0" y2="1"><stop stop-color="#cadde8"/><stop offset=".24" stop-color="white"/><stop offset=".65" stop-color="#d3e6f2"/><stop offset="1" stop-color="#708ca1"/></linearGradient>
+      <linearGradient id="guide-paint" x2="0" y2="1"><stop stop-color="#47d5d0"/><stop offset=".65" stop-color="#057391"/><stop offset="1" stop-color="#103853"/></linearGradient>
+      <pattern id="guide-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M0 40V0H40" stroke="#a7e6fe" opacity=".14" fill="none"/></pattern>
+    </defs>
+    <rect y="-42" width="1000" height="564" fill="#0d253b"/><rect y="-42" width="1000" height="564" fill="url(#guide-grid)"/>
+    <path d="M42 85V43H92M908 43H958V85M42 395V437H92M908 437H958V395" stroke="#7096ae" stroke-width="2" fill="none"/>
+    <text x="61" y="80" fill="#78ecdd" font-size="28" font-weight="700">${code}</text>
+    <path d="${symbol}" fill="#8daec2" transform="translate(913 89) scale(1.8)"/>
+    <ellipse cx="496" cy="373" rx="315" ry="9" fill="#041422" opacity=".5"/>
+    ${kind==="Helicopter"?`<g transform="translate(540 274) scale(13)">${helicopterProfile(code)}</g>`:fixed(row)}
+    <text x="500" y="434" text-anchor="middle" fill="#d9efff" font-size="25" letter-spacing="3">${kind.toUpperCase()} · FAMILY ILLUSTRATION</text>
+  </svg>`;
+}
+
+export function catalogue(card,initial) {
+  const dialog=document.createElement("dialog");
+  dialog.className="alerts catalogue";
+  dialog.setAttribute("aria-label","Aircraft catalogue");
+  const types=[...new Set(index.map(r=>r.kind))].sort();
+  dialog.innerHTML=`<div class="alert-top"><strong>Aircraft catalogue</strong><button class="dismiss" aria-label="Close">×</button></div>
+    <div class="guide-search"><input type="search" aria-label="Find aircraft type" placeholder="Code, model or engine">
+      <select aria-label="Aircraft category"><option value="">All types</option>${types.map(t=>`<option>${t}</option>`).join("")}</select></div>
+    <div class="guide-body"><div class="guide-list"></div><article></article></div>`;
+  card.shadowRoot.append(dialog);
+  const search=dialog.querySelector("input"),group=dialog.querySelector("select");
+  const list=dialog.querySelector(".guide-list"),article=dialog.querySelector("article");
+  let selected=initial || identityCheck(card.planes.find(p=>p.id===card.selected)||{}).type || "B738";
+  function detail(row) {
+    selected=row.code;
+    for (const b of list.children) b.setAttribute("aria-pressed",String(b.value===selected));
+    const sightings=card.planes.filter(p=>identityCheck(p).type===selected)
+      .map(p=>p.registration||p.callsign||p.id).filter(Boolean);
+    const portrait=portraits.get(row.code);
+    const art=portrait?cutout(portrait):"";
+    article.innerHTML=`<button class="enlarge" aria-label="Enlarge illustration" aria-pressed="false">${art}${plate(row)}<span>Full size ↗</span></button>
+      ${portrait?`<button class="view-art" aria-pressed="true">AI illustration · Show diagram</button>
+      <small class="guide-example">${portrait.example===row.code?"Illustrated model":"Shared example"} · ${esc(modelName(portrait.example))} (${portrait.example})</small>`:""}
+      <h3>${esc(row.name)}</h3><b>${row.code} · ${row.kind}</b>
+      <p>${esc(row.spec || "Engine details unavailable")}</p>
+      ${sightings.length?`<p>On radar · ${esc(sightings.join(" · "))}</p>`:""}
+      <small>Offline illustration · Colours and details may vary by variant.</small>`;
+    const zoom=article.querySelector(".enlarge");
+    if (portrait) {
+      const img=zoom.querySelector("img"),swap=article.querySelector(".view-art");
+      const panel=img.parentElement;
+      const fallback=()=>{panel.remove();swap.remove();article.querySelector(".guide-example")?.remove();};
+      const fit=()=>panel.style.aspectRatio=img.naturalWidth*portrait.n/img.naturalHeight;
+      img.onload=fit;
+      img.onerror=fallback;
+      if (img.complete) img.naturalWidth?fit():fallback();
+      swap.onclick=()=>{
+        panel.hidden=!panel.hidden;
+        article.querySelector(".guide-example").hidden=panel.hidden;
+        swap.setAttribute("aria-pressed",String(!panel.hidden));
+        swap.textContent=panel.hidden?"Show AI illustration":"AI illustration · Show diagram";
+      };
+    }
+    zoom.onclick=()=>{
+      const active=dialog.classList.toggle("enlarged");
+      zoom.setAttribute("aria-pressed",String(active));
+      zoom.setAttribute("aria-label",active?"Shrink illustration":"Enlarge illustration");
+      zoom.lastElementChild.textContent=active?"Back to list":"Full size ↗";
+    };
+  }
+  function draw() {
+    const q=normal(search.value);
+    const rows=index.filter(r=>(!group.value || group.value===r.kind) &&
+      normal([r.code,r.name,r.kind,r.spec].join(" ")).includes(q));
+    list.replaceChildren();
+    for (const row of rows) {
+      const button=document.createElement("button");
+      button.value=row.code;
+      button.innerHTML=`<b>${row.code}</b> ${esc(row.name)}`;
+      button.onclick=()=>detail(row);
+      list.append(button);
+    }
+    if (!rows.length) {
+      article.textContent="No matching type in the offline catalogue.";
+      return;
+    }
+    detail(rows.find(r=>normal(r.code)===q)||rows.find(r=>r.code===selected)||rows[0]);
+    list.scrollTop=list.querySelector('[aria-pressed="true"]').offsetTop-list.offsetTop;
+  }
+  search.oninput=group.onchange=draw;
+  dialog.querySelector(".dismiss").onclick=()=>dialog.close();
+  dialog.onclose=()=>{dialog.remove();card.render();};
+  dialog.showModal();
+  draw();
+}

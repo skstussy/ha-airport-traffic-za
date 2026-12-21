@@ -36,8 +36,10 @@ function redrawFullscreen(card) {
     clips.close();
   }
   if (card.director && !card.matches(":fullscreen,[wide-map]")) {
-    card.director.tv=false;
-    card.director.tvEntered=false;
+    if (card.director.library) {
+      card.director=null;
+      card.view=[0,0];card.zoom=card.options.zoom||1;
+    } else Object.assign(card.director,{tv:false,tvEntered:false,resume:null,pausedAt:null,speed:1});
   }
   card.scrubbing = false;
   card.deckOpen=false;

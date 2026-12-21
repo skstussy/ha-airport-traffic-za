@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.47.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.48.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,6 +81,28 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.48.0
+
+### Aircraft catalogue
+
+Use **Aircraft catalogue** in the toolbar, or **View in catalogue** on an identified aircraft. Search by type code, model or engine description and narrow the list by category. Select an entry to see its family, available engine details and reliable matches on the current radar. **Full size** enlarges the image. Tap again to return. **Show diagram** switches to a scalable illustration.
+
+The 193 codes use 48 AI-generated examples with transparent backgrounds. **Shared example** names the pictured model when a related variant or a similar aircraft in the same class stands in. The pictures illustrate general appearance. Details can differ from the selected type, including engines, landing gear, proportions and paint. They cannot establish a registration or operator. The catalogue is a local reference, independent of a national register. The artwork is bundled with the card and loads on selection. A missing file leaves the diagram available.
+
+### Pause or slow a recorded TV scene
+
+Choose **Automatic airport director → TV** and a programme that includes highlights. **Pause** freezes the film and illustrated radar together. Drag the progress bar to inspect a paused frame or use **−2s** to step back. Cycle **1×**, **0.5×** and **0.25×** for slow motion. **Resume** continues from the selected frame. The amber clock estimates the time within the scene. The original observation time remains in the caption. The weather and board clock stay live.
+
+Automatic TV can interrupt a recording for eligible live traffic. **After live** identifies the held clip and position. When coverage ends the reel returns there, preserving pause and speed if the scene is still available. Supported landing continuations are illustrations and remain unconfirmed. Live radar and live coverage cannot be rewound. **Highlights only** and library playlists stay with recordings.
+
+### Reuse a highlight search
+
+**Highlights library → Save filter** remembers the search text, movement and inclusive 24-hour SAST time window in this browser for the current user and airport. Select a different day to reuse the filter. Choose **Remove filter** to forget it. Up to 25 filters are available per airport. **Play all** loops the matching scenes, including later pages, in result order. **Back to results** restores the day, filters and scroll position after viewing a scene or playlist. The library reads Home Assistant history and cannot recover expired recordings.
+
+### Read the Follow display
+
+During a journey the reported readings sit next to the graph. The amber readout describes the illustrated phase, altitude, speed and movement when supported. **Hide reported marker** removes the reference symbol during interpolation. A recorded endpoint still shows the measured position. Estimates never become reports. Reduced motion keeps the film static.
+
 ## New controls in 0.47.0
 
 ### Find a particular scene
@@ -93,13 +115,13 @@ The library uses retained scans. Gaps, conflicting identities, implausible speed
 
 ### Compare helicopters
 
-In **Flight history**, start **Demo takeoff** or **Demo landing**. Use the model selector to compare a Robinson R44, Bell 206 and AW139. Try pausing at hover to compare the glazing, main rotor, tail boom and undercarriage. The same local artwork appears in supported replays. Other types use family illustrations. Colours, rotor speed, location details and the timing of intermediate poses are illustrative. They do not identify a particular operator or mission.
+In **Flight history**, start **Demo takeoff** or **Demo landing**. Use the model selector to compare a Robinson R44, Bell 206, AW139, EC120, EC130, AS350 and UH-1. Try pausing at hover to compare the glazing, main rotor, tail boom and undercarriage. The same local artwork appears in supported replays. Other types use family illustrations. Colours, rotor speed, location details and the timing of intermediate poses are illustrative. They do not identify a particular operator or mission.
 
 ### Watch the replay map
 
 Start **Automatic airport director → TV**. In Automatic mode a suitable live flight takes priority. During quieter periods TV mixes supported runway events with climbs, descents, approaches and turns from the last 24 hours. **Helicopters only** can mix airborne scenes with ground transitions. Arrivals and departures programmes retain their respective movement filters. **Live only** skips the recorded programme. **Highlights only** stays with recordings.
 
-The Director shows the aircraft and clip number. A single clip has a 45-second break before repeating, with **Replay clip** still available. Tap **Replay map** to switch to live radar, then **Live radar** to return to the illustrated track. These controls leave the film clock running. The map label gives the original report time. The board clock and current weather remain live. Reduced motion keeps the illustration static.
+The Director shows the aircraft and clip number. A single clip has a 45-second break before repeating, with **Replay clip** still available. Tap **Replay map** to switch to live radar, then **Live radar** to return to the illustrated track. These controls leave the film clock running. The film caption gives the original report time. The board clock and current weather remain live. Reduced motion keeps the illustration static.
 
 ### Adjust Follow
 

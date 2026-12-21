@@ -24,6 +24,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.48.0
+
+- **Aircraft catalogue** searches 193 type codes by model, family and engine details. Enlarge any of 48 transparent AI illustrations, see the example aircraft named alongside the selected type, or switch to a scalable diagram.
+- **Airport TV** adds pause, seek, rewind and slow motion to recorded highlights. The film and radar share an estimated clock. Automatic TV remembers the interrupted scene while it covers live traffic.
+- **Highlights library** saves searches per airport, plays all matching scenes and returns to the results at your previous position.
+- **Follow** separates reported readings from illustrated movement and lets you hide the reference marker.
+- **Helicopters** gain EC120, EC130, AS350 and UH-1 profiles, changing rotor blur, banking and more detailed scenery.
+
+Artwork ships with the integration. Native Home Assistant themes and Midnight remain available. No new API key, paid data or radar requests are needed. [Controls and limitations](docs/guide.md#new-controls-in-0480)
+
 ## What’s new in 0.47.0
 
 - **Highlights library** opens individual runway movements, approaches, helicopter scenes, climbs, descents and turns. Filter a retained day by aircraft and SAST time.

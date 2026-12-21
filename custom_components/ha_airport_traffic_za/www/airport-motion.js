@@ -722,7 +722,7 @@ export function runwayClips(card,frames) {
       const track=card.session.tracks?.get(p.trackKey);
       const leg=!frame.gap && (track?rotorAt(card,track,p.position-1):
         rotorLeg(card,frames[index-1]?.planes.find(q=>q.trackKey===p.trackKey),p));
-      if (leg) clips.push({...leg,index,p,station:frame.station,leg:{...leg,station:frame.station,source:p}});
+      if (leg) clips.push({...leg,index,spanMs:p.time-(track?.[p.position-1]?.time??frames[index-1]?.time),p,station:frame.station,leg:{...leg,station:frame.station,source:p}});
       continue;
     }
     const takeoff=p.event==="departure";
@@ -734,7 +734,7 @@ export function runwayClips(card,frames) {
       runwayLeg(card,prior,p):runwayLeg(card,p,null);
     extendSequence(card,leg,p);
     const evidence=card.session.matches.get(p);
-    clips.push({index,p,kind,takeoff,station:frame.station,...evidence,leg:leg && {...leg,station:frame.station,source:p}});
+    clips.push({index,p,kind,takeoff,spanMs:prior && prior.ground!==p.ground && p.time-prior.time<=330000?p.time-prior.time:null,station:frame.station,...evidence,leg:leg && {...leg,station:frame.station,source:p}});
   }
   return clips;
 }
