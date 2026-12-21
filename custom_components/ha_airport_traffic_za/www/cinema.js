@@ -130,6 +130,11 @@ export function animateScenery(el,steps,opts) {
       opacity:offset<.51 || offset>.87?0:.55*(.88-offset)/.37,
       transform:`translate(${left}px,${base}px) scale(${scale*(1+offset)})`})),opts);
   }
+  for (const sock of el.querySelectorAll(".runway-streamer")) {
+    const cycles=Math.max(1,Math.round(opts.duration/660));
+    sock.animate([{transform:"rotate(-4deg)"},{transform:"rotate(6deg)"},{transform:"rotate(-4deg)"}],
+      {...opts,duration:opts.duration/cycles,iterations:cycles});
+  }
   for (const mist of el.querySelectorAll(".strip-mist"))
     mist.animate([{opacity:.33},{opacity:.45},{opacity:.29}],opts);
   el.querySelector(".side-track")?.animate(steps.map(([offset,x])=>({
@@ -194,6 +199,8 @@ export function scenery(night,icao) {
   const lamps=night?"#ffd691":"#b5d6e4";
   return `${skyline}<g class="terminal" fill="${night?"#152741":"#516e83"}" stroke="#b3d5e2" stroke-width=".35">
     ${windows}
+    ${Array.from({length:bays},(_,i)=>`<g transform="translate(${113+i*12} 40)">
+      <path d="M0 0l-4 2v2h-1v-3l5 -3Z" fill="${night?"#334867":"#91afc3"}"/><path d="M-4 2v2" stroke="${lamps}"/></g>`).join("")}
     <path d="M-80 44v-9h21v-3h37v12M24 44v-7h16l8 -5h39l6 4h14v8M184 44V19h5v25M180 19l-3 -7h19l-3 7ZM186 12V5M219 44V33l25 -6 24 6v11M310 44V32h56v12H410V34H450V44"/>
     <path d="M28 39H104M50 35H83M222 36H264M314 36H361M415 38H446M-76 39H-29" stroke="${lamps}" stroke-width="1.6" stroke-dasharray="3 2"/>
     <path d="M180 14H193" stroke="${lamps}" stroke-width="2"/><circle cx="186" cy="5" r=".9" fill="#ff5b50"/>
@@ -204,9 +211,10 @@ export function runwayEnd(m,sky,scene,close,icao,night) {
   const [base,accent]=livery(m.p.airline);
   const type=identityCheck(m.p).type,family=aircraftIcon(type)[0];
   const rotor=family==="Helicopter";
-  const span=family==="Wide-body" || family==="Freighter"?37:/Light|prop/.test(family)?21:29;
+  const regional=/^E(1|2|7|9)/.test(type);
+  const span=regional?25:family==="Wide-body" || family==="Freighter"?37:/Light|prop/.test(family)?21:29;
   const jet=!rotor && !/Light|prop/.test(family);
-  const engines=jet?(/^(A34.|A388|B74.)$/.test(type)?[11,21]:[10]):[];
+  const engines=jet?(/^(A34.|A388|B74.)$/.test(type)?[11,21]:regional?[8]:[10]):[];
   const axis=close?`translate(${m.takeoff?-34:34} 0)`:"";
   return `<svg class="end-scene" viewBox="0 0 320 64" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
     ${sky}<g transform="scale(1 .69)">${scenery(night,icao)}</g><path d="M0 27l32 -6 36 4 28 -5 49 8 58 -7 37 4 40 -7 40 7V64H0Z" fill="#274554"/>
@@ -216,8 +224,8 @@ export function runwayEnd(m,sky,scene,close,icao,night) {
     <path d="M154 29L71 65M166 29L249 65" stroke="#ffeaac" stroke-width="2" stroke-dasharray="1 7"/>
     <path d="M160 30V65" stroke="white" stroke-width="1.3" stroke-dasharray="1 2 2 3 3 4 5 6 9"/>
     <path d="M117 52l-8 9m19 -9 -6 9m17 -9 -4 9m68 -9 8 9m-19 -9 6 9m-17 -9 4 9" stroke="white" stroke-width="5"/>
-    </g>
     <path d="M144 41l-5 5m37 -5 5 5M150 36l-2 3m22 -3 2 3" stroke="white" stroke-width="2"/>
+    </g>${scene.endSock}
     ${!m.takeoff && !rotor?'<path class="end-spray" d="M-3 0Q-26 -10 -21 -2L-7 0M3 0Q26 -10 21 -2L7 0" fill="#e5f4ff" opacity="0"/>':""}
     <ellipse class="end-shadow" rx="25" ry="2" fill="#06142b"/>
     <g class="end-aircraft" transform="translate(160 37)" stroke="#1b3756" stroke-width=".65">
@@ -229,20 +237,44 @@ export function runwayEnd(m,sky,scene,close,icao,night) {
       ${[-1,1].map(dir=>`<g transform="scale(${dir} 1)">
         <path d="M0 0L${span} -3v-2l1 3L3 3Z" fill="#dce9f9"/>
         <circle cx="${span}" cy="-3" r="1" fill="${(dir===1)===!!m.takeoff?"#50ffad":"#ff7070"}"/>
-        ${engines.map(x=>`<circle cx="${x}" cy="2" r="2.4" stroke="#e9f2ff" stroke-width="1" fill="#142439"/>`).join("")}
+        ${/prop/.test(family)?'<circle cx="9" r="6" fill="#d9efff" opacity=".24"/><circle cx="9" r="1.6" fill="#223247"/><path d="M9 -6V6M3 0H15" stroke="#d4eaff"/>':""}
+        ${engines.map(x=>`<circle cx="${x}" cy="2" r="${regional?2:span>30?3.1:2.4}" stroke="#e9f2ff" stroke-width="1" fill="#142439"/>`).join("")}
       </g>`).join("")}`}
       <circle r="5" fill="#e6f5ff"/><path d="M-4 -2Q0 -5 4 -2L3 0H-3Z" fill="${m.takeoff?base:"#13293d"}"/>
       <path d="M-4 2H4" stroke="${accent}" stroke-width="1.4"/>
     </g>${scene.mist}${scene.rain}</svg></svg>`;
 }
 
-export function runwayScene(m) {
+export function runwayScene(m,heading) {
   const w=m.station||m.p.station,age=(m.source?.time??m.p.time)-Date.parse(w?.observed);
   const wx=age>=0 && age<=5400000 && Array.isArray(w.phenomena)?w.phenomena:[];
+  const fresh=age>=0 && age<=5400000;
+  const cover=fresh?String(w.sky||"").toUpperCase():"";
+  const clouds=/(OVC|OVERCAST)/.test(cover)?1:/(BKN|BROKEN)/.test(cover)?.74:/SCT|SCATTERED/.test(cover)?.45:/FEW/.test(cover)?.24:0;
+  const sock=end=>{
+    if (!fresh || !Number.isFinite(heading) || !Number.isFinite(w.wind) || w.wind<0 || w.wind>360 ||
+        !Number.isFinite(w.speed_kt) || w.speed_kt<0) return "";
+    const rad=(w.wind+180-heading)*Math.PI/180;
+    const component=end?Math.sin(rad)*(m.takeoff?1:-1):Math.cos(rad);
+    const reach=Math.min(1,w.speed_kt/15);
+    const x=component*reach*14,y=11-9*reach;
+    return `<g class="runway-sock" transform="translate(${end?95:212} ${end?27:30})">
+      <title>Wind from ${w.wind}° · ${w.speed_kt} kt</title>
+      <path d="M0 0V15" stroke="#e7eef6" stroke-width=".9"/>
+      <g transform="rotate(${Math.atan2(y,x)*180/Math.PI}) scale(${Math.hypot(x,y)/14} 1)">
+        <g class="${reach?"runway-streamer":"calm"}">
+          <path d="M0 -2.2L14 -1V1L0 2.2Z" fill="#ff6533" stroke="#542d22" stroke-width=".35"/>
+          <path d="M4 -1.8V1.8M10 -1.3V1.3" stroke="#fff" stroke-width="2.6"/>
+        </g></g></g>`;
+  };
   const rain=wx.some(code=>["rain","drizzle"].includes(code));
   const mist=wx.some(code=>["fog","mist"].includes(code));
   const drops=rain?Array.from({length:105},(_,i)=>`M${(i*137)%370} ${(i*41)%128-65}l-1.6 3.2`).join(""):"";
   return {
+    sock:sock(false),endSock:sock(true),
+    clouds:clouds?`<g fill="#c0cbd9" opacity="${.22+.42*clouds}">
+      ${Array.from({length:Math.ceil(10*clouds)},(_,i)=>`<path transform="translate(${(i*131)%338-26} ${(i*7)%12})" d="M0 6Q7 -1 15 2Q25 -6 36 1Q47 -1 55 6Z"/>`).join("")}
+      <rect width="320" height="42" fill="#677d91" opacity="${clouds*.5}"/></g>`:"",
     rain:rain?`<path class="strip-rain" d="${drops}" stroke="#c4e8ff" stroke-width=".55" opacity=".58"/>`:"",
     mist:mist?'<rect class="strip-mist" width="320" height="64" fill="#c8d9e7" opacity=".32"/>':"",
     wet:rain?'<path class="wet-runway" d="M6 48H314M6 54H314M6 57H314" stroke="#9ac5db" opacity=".48" stroke-dasharray="14 2 12 6"/>':""

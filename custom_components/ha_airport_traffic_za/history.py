@@ -205,10 +205,18 @@ def activity(samples):
                 and not fix.get("maneuver")
                 and (not end or fix.get("runway_hint") == end)
             ):
-                inbound = {
-                    k: fix.get(k)
-                    for k in ("time", "x", "y", "track", "speed", "vertical", "alt", "runway_hint")
-                }
+                fields = (
+                    "time",
+                    "x",
+                    "y",
+                    "track",
+                    "speed",
+                    "vertical",
+                    "alt",
+                    "runway_hint",
+                    "type",
+                )
+                inbound = {k: fix.get(k) for k in fields}
                 inbound["paired"] = bool(
                     prior
                     and prior is not fix
@@ -218,6 +226,8 @@ def activity(samples):
                     and fix.get("alt") is not None
                     and prior["alt"] > fix["alt"]
                 )
+                if inbound["paired"] and prior:
+                    inbound["earlier"] = {k: prior.get(k) for k in fields}
             cases.append(
                 {
                     "time": p["time"],
@@ -225,6 +235,13 @@ def activity(samples):
                     "end": end,
                     "key": key,
                     "name": track["name"],
+                    "type": p.get("type"),
+                    "airline": p.get("airline"),
+                    **{
+                        k: track[k]
+                        for k in ("registration", "flight_number", "booking_code")
+                        if track.get(k)
+                    },
                     "level": level,
                     "reason": reason,
                     **({"inbound": inbound} if inbound else {}),

@@ -52,7 +52,7 @@ export function broadcast(card) {
     ${mode.includes("clock")?'<strong data-tv-clock></strong>':""}
     ${mode.startsWith("Weather")?'<b data-tv-wind></b>':""}
     <section class="tv-crawl" tabindex="0" aria-label="Upcoming flights in SAST"><span class="tv-ribbon"><span data-tv-ticker></span><span data-tv-copy aria-hidden="true"></span></span></section>
-    <div data-tv-next></div><span data-tv-recent></span></section>`;
+    <div class="tv-board" aria-label="Flight board in SAST"></div><div data-tv-next></div><span data-tv-recent></span></section>`;
 }
 
 export function tickBroadcast(card) {
@@ -80,6 +80,19 @@ export function tickBroadcast(card) {
     const duration=Math.max(20,rows.length*5);
     if (!ribbon.style.animationDelay) ribbon.style.animationDelay="-"+(Math.floor(now/1000)%duration)+"s";
     ribbon.style.animationDuration=duration+"s";
+  }
+  const board=box.querySelector(".tv-board");
+  const lines=["ARR","DEP"].map(dir=>{
+    const list=upcoming.filter(f=>f.label.startsWith(dir));
+    if (!list.length) return "";
+    const slot=card.motion?.matches?0:Math.floor(now/7000)%list.length;
+    const f=list[slot];
+    return f.label+"   "+f.name+"   "+clock(f.time);
+  }).filter(Boolean).join("\n");
+  if (board && board.textContent!==lines) {
+    board.textContent=lines;
+    if (lines && !card.motion?.matches)
+      board.animate([{opacity:.45,transform:"translateY(3px)"},{opacity:1,transform:"none"}],{duration:400});
   }
   const flights=upcoming.slice(0,3);
   set("next",flights.length?flights.map(f=>{

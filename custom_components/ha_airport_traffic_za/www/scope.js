@@ -305,9 +305,10 @@ export function targets(planes, selected, trails, scale, labelsOn, view, options
       for (let j = 1; j < trail.length; j++) {
         if (trail[j][2] || trail[j][3] || trail[j-1][3]) continue;
         const [a, b] = trail[j - 1],
-          [c, d] = trail[j];
+          [c, d, , , , curve] = trail[j];
+        const tail=curve?curve.map(q=>point(300+(q.x-east)*scale,250-(q.y-north)*scale)).join(" L"):point(300+(c-east)*scale,250-(d-north)*scale);
         tails.push(
-          `<path d="M${point(300 + (a-east) * scale, 250 - (b-north) * scale)} L${point(300 + (c-east) * scale, 250 - (d-north) * scale)}" class="trail" stroke="${trail[j][4] || color}" stroke-width="${active ? 2.7 : 1.6}" opacity="${active ? 0.45 + 0.5 * j / trail.length : 0.52 * j / trail.length}" stroke-linecap="round"/>`,
+          `<path d="M${point(300 + (a-east) * scale, 250 - (b-north) * scale)} L${tail}" class="trail" stroke="${trail[j][4] || color}" stroke-width="${active ? 2.7 : 1.6}" opacity="${active ? 0.45 + 0.5 * j / trail.length : 0.52 * j / trail.length}" stroke-linecap="round"/>`,
         );
       }
       let tag = "";

@@ -486,7 +486,11 @@ def test_approach_outcomes_are_separate_from_arrivals():
 
 def test_airport_replay_reports_last_outcome_and_cloud_base():
     h = FlightHistory(1)
-    h.record([sample(approach="likely", runway_hint="01")], 210, NOW)
+    h.record(
+        [sample(approach="likely", runway_hint="01", altitude_ft=3200, booking_code="BA0043")],
+        210,
+        NOW,
+    )
     h.record([sample(210, approach="final", runway_hint="01")], 210, NOW + timedelta(seconds=210))
     now = NOW + timedelta(seconds=420)
     h.record(
@@ -504,6 +508,10 @@ def test_airport_replay_reports_last_outcome_and_cloud_base():
     assert frames[1]["planes"][0]["landing_evidence"] == "Two aligned descents"
     summary = h.read(now=now, day="2026-12-19")["activity"]
     assert summary["cases"][0]["reason"] == "Two aligned descents"
+    case = summary["cases"][0]
+    assert case["inbound"]["earlier"]["alt"] == 3200
+    assert case["booking_code"] == "BA0043" and case["type"] == "C172"
+    assert "private" not in str(case)
     assert summary["arrivals"] == 0
     h.record([sample(420)], 210, now)
     assert "landing_evidence" not in next(iter(h.tracks.values()))

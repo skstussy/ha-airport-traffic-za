@@ -24,6 +24,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.41.0
+
+- **Flight simulation** slows aircraft progressively on final, eases bank through turns and draws curved trails along the same path as the aircraft. Fresh reports correct the estimate.
+- **Airport TV** adds a Cinema layout with inset radar on larger screens, a live instrument banner, a rotating flight board, selectable cameras and 8–30 second highlights.
+- **Runway cameras** show more distinct jets and turboprops, terminal and taxiway details, and windsocks and clouds when a suitable airport observation is available.
+- **Follow** gains a single-screen Minimal deck, an animated flight path reference, a four-stage landing strip and optional Auto cinema.
+- **Runway replays** adds flight, airline, type, registration and runway search. Play longer recorded approaches and departure turns, review later radar evidence and find more complete clips in daily highlights.
+
+The update also fixes Full path clipping, removes secondary panels from Minimal, aligns approach markings with the runway, synchronises trails, reduces autoplay work and clarifies when a landing is still unconfirmed.
+
+[Open the 0.41.0 guide](docs/guide.md#new-controls-in-0410).
+
 ## What’s new in 0.40.0
 
 - **Flight simulation** follows curved paths through consecutive radar fixes, with progressive banking, aircraft-specific acceleration and braking, and a taxi extension when a second ground fix supports it.

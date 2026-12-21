@@ -55,7 +55,8 @@ function topicsFor(card,c,airline) {
 // strong penalty for repeating the same aircraft. Preserve playback order.
 export function pickHighlights(card,list) {
   const airline=read(card,"airline");
-  const pool=list.filter(highlight).map(c=>({c,score:topicsFor(card,c,airline).length}));
+  const pool=list.filter(highlight).map(c=>({c,score:topicsFor(card,c,airline).length+
+    Math.min(3,(c.leg?.fixes||1)-1)+(c.leg?.climb || c.leg?.taxi?2:c.leg?.exit?1:0)}));
   const chosen=[];
   while (pool.length && chosen.length<10) {
     pool.sort((a,b)=>b.score-a.score);
@@ -159,6 +160,7 @@ export function advanceMovement(r,rate) {
 }
 
 function phaseAt(clip,t) {
+  if (clip.leg?.climb && t>.84) return "Recorded departure climb";
   if (clip.leg?.taxi && t>.94) return "Taxi";
   if (clip.leg?.exit && t>.87) return "Runway exit";
   if (clip.takeoff) return t<.5?"Takeoff roll":t<.65?"Rotation":"Climb";
@@ -173,7 +175,12 @@ function bookmarkLabel(r,t) {
 export function updateProgress(card,position) {
   const r=card.replay;
   if (!r?.queue) return;
-  const root=card.shadowRoot, slider=root.querySelector("[data-clip-position]");
+  const root=card.shadowRoot;
+  if (!r.controls?.slider?.isConnected) r.controls={
+    slider:root.querySelector("[data-clip-position]"),mark:root.querySelector("[data-action=bookmark]"),
+    phase:root.querySelector(".clip-phase")
+  };
+  const {slider,mark,phase}=r.controls;
   if (!slider) return;
   const t=position??clipPosition(r);
   const label=phaseAt(r.queue[r.cursor],t)+" · "+Math.round(t*100)+"%";
@@ -181,12 +188,10 @@ export function updateProgress(card,position) {
   if (slider.valueAsNumber!==value) slider.value=value;
   if (label!==slider.getAttribute("aria-valuetext") || !r.playing) {
     slider.setAttribute("aria-valuetext",label);
-    const mark=root.querySelector("[data-action=bookmark]");
     if (mark && !r.playing) {
       const text=bookmarkLabel(r,t);
       if (mark.textContent!==text) mark.textContent=text;
     }
-    const phase=root.querySelector(".clip-phase");
     if (phase && phase.textContent!=="Illustrated · "+label) phase.textContent="Illustrated · "+label;
   }
 }

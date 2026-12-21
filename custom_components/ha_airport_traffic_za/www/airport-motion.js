@@ -7,7 +7,7 @@ import { esc } from "./ui.js";
 
 import { strip, matchRunway } from "./runway-evidence.js";
 
-import { rollout, flightCurve, animateCourse } from "./landing.js";
+import { traceCurve, approachPlan, approachProgress, rollout, flightCurve, animateCourse } from "./landing.js";
 
 // A ground transition or a classified final is required. Losing a signal alone is never a landing.
 function runwayLeg(card,a,b) {
@@ -126,13 +126,15 @@ function profile(type,airline) {
   const long=/^(B77W|B78X|A35K|A346|B748|B739|B39M|A321|A21N)$/.test(type);
   const short=/^(B736|B737|A318|A319|E170)$/.test(type);
   const nose=(wide?24:light?12:embraer?16:twin?14:boeing?20:18)+(long?2:short?-2:0);
-  const spinner=light?13:twin?8:business?-6:wide?7:5;
+  const spinner=light?13:twin?8:business?-6:wide?7:embraer?4:airbus?6:5;
+  const sweep=wide?-16:boeing?-13:embraer?-8:-10;
+  const wheel=light || twin?1.18:wide?1.7:1.46;
   const fan=light||twin?`<ellipse class="spinner" cx="${spinner}" cy="-1" rx=".8" ry="7.5" fill="#d5f4ff" opacity=".84"/>`:
     `<g transform="translate(${spinner} ${business?-1:2.6})"><ellipse rx="1.1" ry="1.6" fill="#081528"/>
        <path class="spinner" d="M0 -1.4V1.4M-.7 0H.7" stroke="#b6dce6" stroke-width=".55"/></g>`;
   const tail=(wide?-27:light?-15:embraer?-18:-20)+(long?-3:short?2:0);
   return `<g class="roll-plane" data-family="${family}" data-design="${design}" fill="#e0f0fa" stroke="#071c32" stroke-width=".65">
-    ${!light && !twin?`<path d="M4 -2L${wide?-15:-10} -7l-4 -3 1 5 14 5ZM${tail+5} -3l-8 -3 3 4h9Z" fill="#97b6ca"/>`:""}
+    ${!light && !twin?`<path d="M4 -2L${sweep} ${embraer?-6:-7}l-4 -3 1 5 14 5ZM${tail+5} -3l-8 -3 3 4h9Z" fill="#97b6ca"/>`:""}
     <path d="M${tail} -2l-2 ${wide?-11:-7}h4l7 ${wide?8:5}H${nose-7}Q${nose-(airbus?1:4)} ${wide?-7:-5} ${nose} ${boeing?0:-1}Q${nose+2} 2 ${nose-5} 3H-8Z"/>
     <g class="livery">
       <path d="M${tail} -2l-2 ${wide?-11:-7}h4l7 ${wide?8:5}Z" fill="${base}"/>
@@ -143,7 +145,7 @@ function profile(type,airline) {
     <path d="M${nose-7} -4h3l3 3h-6Z" fill="#102639"/>
     ${light?'<path d="M-7 -5H9L6 -7H-11ZM13 -6V5" stroke="#9cd8ff" stroke-width="1.5"/>':
       `<path d="M6 -1L-9 4H-14L-2 -1Z" fill="#91ceff"/>
-       ${business || twin?"":`<rect x="-1" y="1" width="${wide?9:7}" height="${wide?4:3}" rx="1.5" fill="#7cb6d7"/>`}`}
+       ${business || twin?"":`<rect x="-1" y="1" width="${spinner+1}" height="${wide?4:embraer?2.6:3.2}" rx="${airbus?1.6:1}" fill="#7cb6d7"/>`}`}
     <path d="M${tail+1} -4l-1 -4h2l4 4Z" fill="${accent}"/>
     ${upperDeck?`<path d="M${type==="A388"?-17:1} -5l4 -3H14Q18 -8 21 -4Z"/>
       <path d="M${type==="A388"?-13:6} -6H15" stroke="#193a56" stroke-dasharray="1 2"/>`:""}
@@ -164,7 +166,7 @@ function profile(type,airline) {
     <g class="suspension"><g class="roll-gear" fill="#182639" stroke="#dceeff" stroke-width=".5">
       <path d="M-7 2L-4 6L-1 2M${nose-9} 2l3 4" fill="none" stroke="#97aebe" stroke-width=".7"/>
       <path d="M-4 2V6M${nose-6} 2V6" stroke-width="1.3"/>
-      <circle cx="-4" cy="6" r="1.55"/><circle cx="${nose-6}" cy="6" r="1.2"/>
+      <circle cx="-4" cy="6" r="${wheel}"/><circle cx="${nose-6}" cy="6" r="1.2"/>
       <path class="tyre" d="M-5.2 6h2.4M-4 4.8v2.4" stroke="white" stroke-width=".6"/>
       ${wide?'<circle cx="-7" cy="6" r="1.55"/>':""}
     </g></g></g>`;
@@ -196,19 +198,25 @@ function conditions(m,card) {
 
 export function rollStrip(plans,card) {
   return plans.filter(m=>m.end).map(m=>{
-    const scene=runwayScene(m), sky=conditions(m,card);
+    const scene=runwayScene(m,card && strip(card,m.end)?.angle), sky=conditions(m,card)+scene.clouds;
     const night=sky.includes("night-lights");
     const perspective=card?.replay?.queue?card.replay.perspective:card?.director?.tv;
-    const angle=card?.replay?.queue?card.replay.endView||0:
+    const tv=card?.director?.tv && card.director;
+    const fixed=["Side","Runway end","Approach"].indexOf(tv?.camera);
+    const angle=fixed>=0?fixed:card?.replay?.queue?card.replay.endView||0:
       !card?.director?.tv?0:card.director.show?card.director.viewAngle||0:
       m.takeoff?1:card.landing?.active?1:2;
-    const track=card?.replay?.queue && (card.replay.cinema || card.replay.sideTrack || card.replay.cameraMode==="Director");
+    const cinema=tv?.layout==="Cinema" && !card.motion?.matches;
+    const track=cinema || card?.replay?.queue && (card.replay.cinema || card.replay.sideTrack || card.replay.cameraMode==="Director");
     return `<div class="roll-strip" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
-    <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
-    <svg viewBox="0 0 320 64" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · schematic">
+    <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.climb||m.leg?.climb?" · Recorded climb":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
+    <svg viewBox="${cinema?"80 0 160 64":"0 0 320 64"}" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · schematic">
       <svg width="320" height="64" overflow="hidden">${sky}${scenery(night,card?.icao)}
+      ${scene.sock}
       <g class="${track?"side-track":"side-fixed"}">
       <path d="M-175 45H495V64H-175Z" fill="#264748" opacity=".72"/>
+      <path d="M-170 42H490M122 42Q132 43 140 51M252 42Q235 43 218 51" stroke="#556376" stroke-width="4" fill="none"/>
+      <path d="M-170 42H490M122 42Q132 43 140 51M252 42Q235 43 218 51" stroke="#f3cb6b" stroke-width=".55" fill="none"/>
       <path d="M-170 44H0M320 44H490" stroke="#ffedb6" stroke-width="2" stroke-dasharray="2 9"/>
       <path d="M-32 47H0M-32 54H0" stroke="#fff" stroke-width="1.5" stroke-dasharray="1 5"/>
       <path class="approach-lights" d="M-120 49H6" stroke="#fffbd1" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="1 21"/>
@@ -410,6 +418,7 @@ export function animateAirport(card,scale,duration) {
     if (!m.end && source) {
       const end=xy(m.steps.at(-1)[1]);
       if (Math.hypot(end[0]-300,end[1]-250)<=224) {
+        if (card.options.trails) traceCurve(source,m.steps,xy,opts);
         animateCourse(source,m.steps,opts);
         source.animate(m.steps.map(([offset,p])=>({offset,transform:`translate(${xy(p).join("px,")}px)`})),opts);
       }
@@ -444,14 +453,15 @@ export function animateAirport(card,scale,duration) {
       ghost.parentNode.animate([{opacity:0},{opacity:1,offset:.05},{opacity:1,offset:.96},
         {opacity:card.replay.queue?1:.35}],opts);
     }
-    if (m.fixes || m.taxi) {
+    if (card.replay.queue && card.options.trails) traceCurve(ghost.parentNode,m.steps,xy,opts);
+    if (m.fixes || m.taxi || m.climb) {
       let course=angle;
-      ghost.firstElementChild.animate(m.steps.map(([offset,p,,track],i)=>{
+      ghost.firstElementChild.animate(m.steps.map(([offset,p,,track,bank=0],i)=>{
         const prior=m.steps[i-1]?.[1];
         const bearing=track??(prior && offset>.87 && m.exit?
           Math.atan2(p.x-prior.x,p.y-prior.y)*180/Math.PI:angle);
         course+=((bearing-course)%360+540)%360-180;
-        return {offset,rotate:(course-angle)+"deg"};
+        return {offset,rotate:(course-angle)+"deg",scale:Math.cos(bank*Math.PI/180)+" 1"};
       }),opts);
     } else if (m.exit) {
       const last=m.steps.at(-1)[1],before=m.steps.at(-2)[1];
@@ -567,13 +577,25 @@ export function animateStrips(root,base) {
 // Only a dedicated clip can borrow time from neighbouring scans. Leave
 // the original reports and ordinary scan-to-scan playback untouched.
 function extendSequence(card,leg,p) {
-  if (!leg || leg.takeoff) return;
+  if (!leg) return;
   const track=card.session.tracks?.get(p.trackKey);
   if (!track) return;
   const axis=strip(card,leg.end);
+  const next=track[p.position+1];
+  if (leg.takeoff) {
+    if (!next || next.frame!==track[p.position].frame+1 || next.ground || next.gap ||
+        identityCheck(next).warning || !Number.isFinite(next.alt) || !Number.isFinite(p.alt) ||
+        next.alt<=p.alt || axis.along(next)<=axis.along(p)) return;
+    const climb=flightCurve(p,next,null,track[p.position+2]);
+    if (climb.length<3) return;
+    for (const step of leg.steps) if (step[0]>.68) step[0]=.68+(step[0]-.68)*.5;
+    leg.steps.push(...climb.slice(1).map(([u,q,,angle,bank])=>[u===1?1:.84+.16*u,q,1.12,angle,bank]));
+    leg.climb=true;
+    return;
+  }
   let last=leg.p;
   const segments=[];
-  for (let i=last.position-1;i>=0 && segments.length<2;i--) {
+  for (let i=last.position-1;i>=0;i--) {
     const a=track[i];
     if (!a?.approach || a.ground || !Number.isFinite(a.alt) || !Number.isFinite(last.alt) ||
         a.alt<=last.alt || a.runway_hint && a.runway_hint!==leg.end || identityCheck(a).warning ||
@@ -584,14 +606,13 @@ function extendSequence(card,leg,p) {
     last=a;
   }
   if (segments.length) {
-    const span=.24/segments.length;
+    const span=.24/(leg.p.time-last.time);
     leg.steps[0][0]=.24;
-    const approach=segments.flatMap((s,i)=>s.slice(0,-1).map(([t,q,,angle])=>
-      [(i+t)*span,q,1.12,angle]));
+    const approach=segments.flatMap(s=>s.slice(0,-1).map(([t,q,,angle,bank])=>
+      [(s[0][1].time-last.time+t*(s.at(-1)[1].time-s[0][1].time))*span,q,1.12,angle,bank]));
     leg.steps.unshift(...approach);
     leg.fixes=segments.length+1;
   }
-  const next=track[p.position+1];
   if (!leg.exit || !next?.ground || next.frame!==track[p.position].frame+1 ||
       !Number.isFinite(next.speed) || next.speed<0 || next.speed>35 || next.time<=p.time ||
       Math.hypot(next.x-p.x,next.y-p.y)>(next.time-p.time)*.000019+.04) return;
@@ -641,11 +662,11 @@ export function finalLeg(card) {
   if (extended && extendedEvidence(card,p,prior,evidence.end)) return;
   const leg=runwayLeg(card,{...p,runway_hint:evidence.end,outcome:"Possible landing"},null);
   if (!leg) return;
-  const eta=p.time+Math.max(0,-axis.along(p)*axis.len)*3600000/(p.speed*1.852);
+  const plan=approachPlan(p,Math.max(0,-axis.along(p)*axis.len));
   const consistent=!!prior && !prior.gap && !prior.ground && prior.alt>p.alt &&
     p.time-prior.time<=330000 && p.time>prior.time && axis.offset(p)<.35 &&
     Math.hypot(prior.x,prior.y)>Math.hypot(p.x,p.y) && (!prior.runway_hint || prior.runway_hint===leg.end);
-  return {...leg,...evidence,eta,extended,consistent};
+  return {...leg,...evidence,...plan,extended,consistent};
 }
 
 export function animateContinuation(card,scale) {
@@ -670,15 +691,24 @@ export function animateContinuation(card,scale) {
       <g><circle r="10" stroke="#ffda98" stroke-width="1" fill="none"/>
       <path d="M0 -8L2 -2L8 2V4L2 2L1 6L4 8H-4L-1 6L-2 2L-8 4V2L-2 -2Z" transform="rotate(${leg.angle})" fill="none" stroke="#ffda98" stroke-width="1.3"/>
       <text x="12" y="-9" font-size="11" fill="#ffda98" stroke="#061326" stroke-width="3" paint-order="stroke">Est.</text></g></g>`);
-    world.lastElementChild.lastElementChild.animate([a,b].map(v=>({transform:"translate("+v.join("px,")+"px)"})),
+    world.lastElementChild.lastElementChild.animate(Array.from({length:25},(_,i)=>{
+      const u=approachProgress(leg,i/24);
+      const v=a.map((n,k)=>n+(b[k]-n)*u);
+      return {transform:"translate("+v.join("px,")+"px)"};
+    }),
       {duration:leg.eta-leg.p.time,delay:leg.p.time-Date.now(),fill:"both"});
     world.lastElementChild.animate([{opacity:.94},{opacity:.94,offset:.97},{opacity:0}],
       {duration:leg.eta-leg.p.time,delay:leg.p.time-Date.now(),fill:"both"});
   }
   const run=card.landing;
   const camera=root.querySelector(".automatic-final");
+  const screen=root.querySelector(".cockpit-panel.auto-cinema :is(.automatic-final,.continuation) .roll-strip");
+  if (screen && run && !card.director?.tv && Date.now()<run.start+run.duration) {
+    screen.classList.add("landing-screen");
+    world.closest(".plot").append(screen);
+  }
   if (camera && run && !run.active && !card.motion?.matches)
-    animateStrips(camera,{duration:(leg.eta-leg.p.time)/.39,delay:leg.p.time-Date.now(),fill:"both"});
+    animateStrips(screen?.classList.contains("landing-screen")?screen.parentElement:camera,{duration:(leg.eta-leg.p.time)/.39,delay:leg.p.time-Date.now(),fill:"both"});
   if (!run?.active || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const opts={duration:run.duration,delay:run.start-Date.now(),fill:"both"};
   animateStrips(root,opts);

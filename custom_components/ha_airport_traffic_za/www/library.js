@@ -384,8 +384,8 @@ function openActivity(card,operations=false,daily=false,library=false) {
     <div class="library-body">
       <select aria-label="Activity date in SAST">${dateChoices(card.preview?2:168)}</select>
       ${library?`<select aria-label="Movement type" class="movement-type">
-        <option>All movements</option><option>Landings</option><option>Departures</option><option>Unconfirmed landings</option><option>Other approaches</option>
-      </select>`:""}
+        <option>All movements</option><option value="Landings">Confirmed landings</option><option>Probable landing</option><option>Possible landing</option><option>Departures</option><option>Unconfirmed landings</option><option>Other approaches</option>
+      </select><input type="search" class="movement-search" aria-label="Search runway replays" placeholder="Flight, type, airline, registration or runway" maxlength="80">`:""}
       <div class="activity-data"></div>
     </div>
     <div class="play-dock"><details><summary class="range-label">All day · Edit times (SAST)</summary>
@@ -394,7 +394,7 @@ function openActivity(card,operations=false,daily=false,library=false) {
       <button class="play-airport">Replay airport</button><small role="status"></small></div>
     </div>`;
   const date=dialog.querySelector("select"), body=dialog.querySelector(".activity-data");
-  const [from,to]=dialog.querySelectorAll("input");
+  const [from,to]=dialog.querySelectorAll("input[type=time]");
   const timeLabel=dialog.querySelector(".range-label");
   const play=dialog.querySelector(".play-airport"), status=dialog.querySelector("[role=status]");
   const command=historyCommand(card);
@@ -415,7 +415,9 @@ function openActivity(card,operations=false,daily=false,library=false) {
     }
   });
   const type=dialog.querySelector(".movement-type");
-  if (type) type.onchange=()=>{if (activity) body.innerHTML=movementLibrary(card,activity,type.value);};
+  const search=dialog.querySelector(".movement-search");
+  const matches=()=>movementLibrary(card,activity,type.value,search.value);
+  if (type) type.onchange=search.oninput=()=>{if (activity) body.innerHTML=matches();};
   async function refresh() {
     if (play.disabled) return;
     const token=++sequence;
@@ -429,7 +431,7 @@ function openActivity(card,operations=false,daily=false,library=false) {
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
       const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.querySelector("summary").textContent));
       const scroll=dialog.querySelector(".library-body").scrollTop;
-      body.innerHTML=library?movementLibrary(card,activity,type.value):operations?operationsBoard(card,activity,date.value===sastDate(Date.now())):activitySummary(activity,trend,hours,result.week,result,card);
+      body.innerHTML=library?matches():operations?operationsBoard(card,activity,date.value===sastDate(Date.now())):activitySummary(activity,trend,hours,result.week,result,card);
       markHour();
       body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.querySelector("summary").textContent));
       dialog.querySelector(".library-body").scrollTop=scroll;

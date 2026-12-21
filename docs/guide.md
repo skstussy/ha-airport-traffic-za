@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.40.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.41.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,6 +81,28 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.41.0
+
+### Set up Cinema in Airport TV
+
+Open **Automatic airport director → TV → ⚙**. Set **Airport TV layout** to **Cinema** and apply. On a large landscape display, the runway fills the lower screen during a movement. The small radar stays live even when the camera plays a recorded highlight. Narrow screens keep the stacked view. The flight banner uses reported altitude, ground speed and vertical speed, with a route when available. The board rotates through upcoming arrivals and departures in SAST.
+
+**TV camera** can switch automatically or stay on **Side**, **Runway end** or **Approach**. Choose 8, 12, 20 or 30 seconds per recorded highlight. **Seconds per flight** controls live selection. The director gives extra weight to approaching heavy aircraft and types that appear only once among the current airborne contacts. Choose **Live only** to skip recordings. These preferences stay in this browser for the current user and airport.
+
+### Watch an approach
+
+In **Follow → Fullscreen cockpit**, enable **Illustrate final** and turn **Auto cinema** on to enlarge the runway view during supported finals. Choose **Minimal** to keep the primary instruments and landing stages in view. Use **Full deck** for the secondary instruments and charts. In replay, enable **Smooth** and **Full path** to see the curves between reliable fixes.
+
+The reported strip gives altitude above mean sea level. Simulated tapes use the same altitude reference, while the landing estimate shows height above the airfield. The horizon estimates flight path and bank from movement. A new report can change the path or cancel the illustration. The four stages are approach, flare, touchdown and rollout. The last stages run on a compressed animation clock. A completed illustration still needs a ground report before a landing can be confirmed.
+
+The striped windsock shows the downwind component visible to that camera. Light wind makes the fabric droop. Sky cover, wind, haze and rain depend on an airport observation close to the flight time. Replay never substitutes today’s weather for a missing observation. Aircraft, terminals, terrain and taxiways are stylised.
+
+### Find a recording and compare evidence
+
+In **Runway replays**, choose a day and enter a flight number, registration, aircraft type, airline or runway. Combine terms such as **B789 RWY01**. Filters separate confirmed, probable and possible landings. **Daily highlights** favours clips with longer approach sequences, recorded climbs or taxi fixes while retaining variety.
+
+When radar coverage supports it, a landing row shows an estimated touchdown window and the time difference to a later near-field or ground report. The estimate is reconstructed from earlier observations using the aircraft family and speed. Its range is illustrative. A radar report can come before or after touchdown, so the difference cannot measure the exact touchdown error. Use this for hobby viewing only.
+
 ## New controls in 0.40.0
 
 ### Choose what Airport TV shows
@@ -97,11 +119,11 @@ The reported strip stays on the latest observation. Animated tapes, bank, flight
 
 ### Review a landing or departure
 
-Open **Runway replays**, choose a SAST date and filter the latest 300 recorded events for that day. **Landings** shows confirmed arrivals. **Unconfirmed landings** separates possible and probable outcomes. **Other approaches** includes possible missed approaches, go-arounds, repeated approaches and signal loss. A climb after approach can have several explanations.
+Open **Runway replays**, choose a SAST date and filter the latest 300 recorded events for that day. **Confirmed landings** shows recorded arrivals. **Unconfirmed landings** groups possible and probable outcomes. **Other approaches** includes possible missed approaches, go-arounds, repeated approaches and signal loss. A climb after approach can have several explanations.
 
-Select a row to play the supported sequence or open the closest scan. The map can include up to two earlier approach fixes. Only a measured exit followed by a suitable ground report can extend the illustrated taxi route. A gap, conflicting identity or implausible jump prevents interpolation. Scenery is stylised. Rain effects require a recent observation for the recorded time.
+Select a row to play the supported sequence or open the closest scan. The map includes consecutive usable approach fixes and can continue into a recorded climb. Only a measured exit followed by a suitable ground report can extend the illustrated taxi route. A gap, conflicting identity or implausible jump prevents interpolation. Scenery is stylised. Rain effects require a recent observation for the recorded time.
 
-The evidence score ranks the available clues. Possible landings start at 20, probable at 60. A descending pair on the same runway, close alignment and a plausible descent each add 10. A confirmed ground transition scores 100. The scale does not measure probability. Estimated touchdown assumes constant ground speed to 300 m beyond the threshold and is omitted when evidence is insufficient. Only recorded arrivals contribute to arrival counts and confirmed arrival alerts. These illustrations are for hobby viewing only.
+The evidence score ranks the available clues. Possible landings start at 20, probable at 60. A descending pair on the same runway, close alignment and a plausible descent each add 10. A confirmed ground transition scores 100. The scale does not measure probability. Estimated touchdown uses a slowing approach to a nominal point 300 m beyond the threshold and is omitted when evidence is insufficient. Only recorded arrivals contribute to arrival counts and confirmed arrival alerts. These illustrations are for hobby viewing only.
 
 ## New controls in 0.39.0
 

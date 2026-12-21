@@ -4090,8 +4090,15 @@ def test_extended_final_director(browser, width):
     assert loc(".glide-estimate").is_visible()
     loc("[data-action=minimal-deck]").click()
     assert not loc(".cockpit-panel .deck-tools").is_visible()
+    assert not loc(".cockpit-panel .gauges,.cockpit-panel [data-section]").count()
+    assert loc(".cockpit-panel").evaluate("e=>e.scrollHeight<=e.clientHeight+2")
+    assert loc(".cockpit-panel .landing-phases [aria-current=true]").inner_text() == "Approach"
     loc("[data-action=minimal-deck]").click()
     assert loc(".deck-head .move-panel").is_visible()
+    loc("[data-action=auto-cinema]").click()
+    assert loc(".landing-screen .runway-sock").is_visible()
+    loc("[data-action=auto-cinema]").click()
+    assert not loc(".landing-screen").count()
     assert loc(".deck-path [data-action=fix-pick]").count()
     assert loc("[data-section=secondary]").count()
     if width >= 900:
@@ -4131,6 +4138,13 @@ def test_extended_final_director(browser, width):
     if width == 360:
         # A corrected radar report can retain the original observation time.
         page.evaluate("""()=>{
+          card.planes=card.planes.map(p=>({...p,speed_kt:159}));
+          card.render();
+        }""")
+        assert page.evaluate(
+            "card.session.points.length===2 && card.session.points.at(-1).speed===159"
+        )
+        page.evaluate("""()=>{
           card.planes=card.planes.map(p=>({...p,vertical_fpm:650}));
           card.render();
         }""")
@@ -4143,6 +4157,10 @@ def test_extended_final_director(browser, width):
     page.evaluate("scan(0,0,false)")
     assert loc(".landing-preview").count() == 1
     assert "Unconfirmed" in loc(".compact-follow").inner_text()
+    page.get_by_label("Airport TV", exact=True).click()
+    assert "Landing unconfirmed" in loc(".director-box").inner_text()
+    assert not loc(".tv-stage").count()
+    page.get_by_label("Airport TV", exact=True).click()
     page.clock.fast_forward(3000)
     page.evaluate("scan(7,2050,true,650)")
     assert not loc(".landing-preview,.final-projection").count()
@@ -4162,7 +4180,7 @@ def test_empty_highlights_and_operation_replay(browser):
         if(msg.until_minute)return {frames:msg.until_minute-msg.from_minute>30?[]:[{time,planes:[p]}]};
         return {hours:24,trend:[],activity:{aircraft:1,arrivals:0,departures:1,
           hourly:Array(24).fill(0),movements:Array(24).fill([0,1]),runway_hours:{},visits:[],
-          cases:[{time,batch:time,end:"01",name:p.name,key:p.key,level:"Departure",reason:"Recorded"}],
+          cases:[{time,batch:time,end:"01",type:p.type,airline:"ACME",name:p.name,key:p.key,level:"Departure",reason:"Recorded"}],
           peaks:{},means:{},airlines:[],types:[],estimates:{}}};
       };
       card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
@@ -4176,6 +4194,11 @@ def test_empty_highlights_and_operation_replay(browser):
     assert "No matching" in loc(".day-board").inner_text()
     loc(".movement-type").select_option("Departures")
     assert "TEST44" in loc(".case-review").inner_text()
+    search = loc(".movement-search")
+    search.fill("rwy19")
+    assert not loc(".case-review").count()
+    search.fill("acme B789 rwy01 test44")
+    assert loc(".case-review").count() == 1
     loc(".library-dialog .dismiss").click()
     loc("[data-action=daily]").click()
     loc(".day-board").wait_for(timeout=3500)
@@ -4241,6 +4264,15 @@ def test_quiet_director_preferences_and_return(browser):
     assert page.evaluate("!card.replay && !card.session")
     ticker = loc(".tv-crawl").bounding_box()
     assert ticker and ticker["width"] >= 1180 and ticker["y"] > loc(".tv-stage").bounding_box()["y"]
+    page.get_by_label("Director settings").click()
+    for name, value in [("camera", "Approach"), ("layout", "Cinema"), ("clipSeconds", "12")]:
+        loc(f".director-dialog select[name={name}]").select_option(value)
+    loc(".director-dialog .watch").click()
+    loc(".director-dialog").wait_for(state="detached")
+    assert loc(".tv-stage .roll-strip").get_attribute("data-angle") == "2"
+    assert page.evaluate("card.director.clipSeconds===12")
+    assert loc(".map").bounding_box()["width"] < 400
+    assert loc(".tv-stage .end-scene").is_visible()
     for action in ("tv-next", "tv-previous", "tv-restart"):
         loc("[data-action=" + action + "]").click(timeout=3000)
         assert page.evaluate("card.director.index===0 && !card.director.break")
@@ -4587,6 +4619,68 @@ def test_ground_extension_and_rain(browser):
     page.close()
 
 
+def test_full_path_instruments_fit_and_trace_curves(browser):
+    page, errors = open_dashboard(browser, 1536)
+    page.set_viewport_size({"width": 1536, "height": 864})
+    page.evaluate(
+        """async ([h,path])=>{
+        window.card=document.querySelector("airport-traffic-za");
+        const {showHistory}=await import(path+"/follow.js");
+        card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+        card.setAttribute("wide-map","");
+        const points=[0,1,2].map(i=>({time:Date.now()-(2-i)*90000,x:4*i,y:5*i,
+          track:30+i*25,speed:165,alt:3500-i*600,name:"TEST44",type:"E190"}));
+        showHistory(card,{id:"a",name:"TEST44",points});
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc(".compact-follow [data-action=cockpit]").click()
+    loc(".cockpit-panel [data-action=smooth]").click()
+    loc(".cockpit-panel [data-action=overview]").click()
+    assert loc(".flight-path path").get_attribute("d").count("L") == 48
+    for element in (
+        ".cockpit-panel",
+        ".cockpit-panel .flight-scales",
+        ".cockpit-panel [data-action=live-follow]",
+    ):
+        box = loc(element).bounding_box()
+        assert box["x"] + box["width"] <= 1536
+    assert not errors
+    page.close()
+
+
+def test_recorded_departure_turn_stops_at_gap(browser):
+    page, errors = open_dashboard(browser, 1280)
+    assert page.evaluate(
+        """async ([h,path])=>{
+      const {strip}=await import(path+"/runway-evidence.js");
+      const {showHistory}=await import(path+"/follow.js");
+      const card=document.querySelector("airport-traffic-za");
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+      const axis=strip(card,"01");
+      const points=[1.3,3].map((at,i)=>{
+        const time=Date.now()-(1-i)*90000,pos=axis.at(at);
+        if(i)pos.x+=3;
+        return {time,planes:[{time,id:"a",key:"one",type:"B789",name:"TEST44",...pos,
+          speed:180,track:i?48:345,alt:i?3000:950,runway_hint:"01",event:i?null:"departure"}]};
+      });
+      const show=()=>showHistory(card,{airport:true,id:"airport",name:"FACT",points,
+        target:{key:"one",batch:points[0].time,time:points[0].time}});
+      show();
+      const leg=card.replay.queue[0].leg;
+      if(!leg.climb || leg.steps.at(-1)[1].time!==points[1].time ||
+        !leg.steps.some(s=>Math.abs(s[4])>0))return false;
+      points[1].gap=true;
+      show();
+      return !card.replay.queue[0].leg.climb;
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    assert not errors
+    page.close()
+
+
 def test_turns_and_approach_sequences(browser):
     page, errors = open_dashboard(browser, 1200)
     assert page.evaluate(
@@ -4610,6 +4704,14 @@ def test_turns_and_approach_sequences(browser):
           runway_hint:"01",outcome:i===2?"Probable landing":null}]};
       });
       const p=points[2].planes[0];
+      const {approachPlan,approachProgress}=await import(path+"/landing.js");
+      const plan=approachPlan({...p,speed:184,type:"E190"},12.7);
+      const heavy=approachPlan({...p,speed:184},12.7);
+      if (!(plan.eta>heavy.eta && approachProgress(plan,.5)>.5 &&
+          Math.abs(1-approachProgress(plan,1))<.0001))return false;
+      const proof=landingEvidence(card,{level:p.outcome,inbound:{...p,...axis.at(0),
+        alt:150,paired:true,earlier:points[1].planes[0]}});
+      if(!proof.includes("Near-field report") || !proof.includes("Exact touchdown unknown"))return false;
       const label=landingEvidence(card,{level:p.outcome,inbound:{...p,paired:true}});
       if(!label.includes("90/100") || !label.includes("Est. touchdown") ||
         landingEvidence(card,{level:"Signal lost",inbound:p})) return false;

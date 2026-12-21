@@ -45,9 +45,35 @@ export function flightCurve(a,b,previous,next) {
     const rate=(steps[r][3]-steps[l][3])*24/((r-l)*dt);
     const fallback=len/dt/.00051444;
     const speed=(a.speed??fallback)*(1-t)+(b.speed??fallback)*t;
-    steps[i][4]=bankAngle(speed,rate)*Math.min(1,i/4,(24-i)/4);
+    const ease=Math.min(1,i/5,(24-i)/5);
+    steps[i][4]=bankAngle(speed,rate)*ease*ease*(3-2*ease);
   }
   return steps;
+}
+
+// Reveal each segment as the marker traverses it. A turn at changing
+// speed needs distance-based dash lengths keyed to the same time samples.
+export function traceCurve(marker,steps,xy,opts) {
+  if (steps.length<3) return;
+  const coords=steps.map(([,p])=>xy(p));
+  let length=0;
+  const keys=coords.map(([x,y],i)=>{
+    if (i) length+=Math.hypot(x-coords[i-1][0],y-coords[i-1][1]);
+    return {offset:steps[i][0],distance:length};
+  });
+  if (!(length>1)) return;
+  const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+  path.setAttribute("class","motion-trail");
+  path.setAttribute("d","M"+coords.map(q=>q.join(" ")).join("L"));
+  path.setAttribute("fill","none");
+  path.setAttribute("stroke","#8acaff");
+  path.setAttribute("stroke-width","1.7");
+  path.setAttribute("stroke-dasharray",String(length));
+  path.setAttribute("opacity",".72");
+  path.setAttribute("pointer-events","none");
+  path.setAttribute("clip-path","url(#scope)");
+  marker.before(path);
+  path.animate(keys.map(({offset,distance})=>({offset,strokeDashoffset:(length-distance)+"px"})),opts);
 }
 
 export function animateCourse(el,steps,opts) {
@@ -65,6 +91,24 @@ export function rollout(p) {
   const speed=Number.isFinite(p.speed)?p.speed:140;
   const length=Math.max(.49,Math.min(.94,(heavy ? .9 : light ? .6 : .81)+(speed-140)*.001));
   return {length,brake:heavy?1.65:light?2.55:2.05,seconds:heavy?11:light?8:9.7};
+}
+
+// A visual model, not aircraft performance data. Ease down towards a
+// family reference speed without accelerating a slower observed approach.
+// Integrate v(u) = target + delta * (1-u)^2 for one common animation clock.
+export function approachPlan(p,km) {
+  const family=aircraftIcon(identityCheck(p).type)[0];
+  const reference=({"Wide-body":145,Freighter:145,"Twin turboprop":105,
+    Turboprop:95,"Light aircraft":68,Helicopter:55})[family]??132;
+  const delta=Math.max(0,Math.min(p.speed-reference,km*6));
+  const target=p.speed-delta,average=target+delta/3;
+  const seconds=km*3600/(1.852*average);
+  const margin=Math.ceil(seconds*(identityCheck(p).type ? .12 : .2)+4);
+  return {km,target,delta,average,eta:p.time+seconds*1000,margin};
+}
+
+export function approachProgress(plan,u) {
+  return (plan.target*u+plan.delta*(u-u*u+u**3/3))/plan.average;
 }
 
 export function prepareLanding(card,leg) {
@@ -92,7 +136,7 @@ export function prepareLanding(card,leg) {
   const duration=model.seconds*1000;
   const loss=card.landingStart??now;
   const progress=Math.min(1,Math.max(0,(loss-p.time)/Math.max(1,eta-p.time)));
-  const start=card.lost?loss-progress*.39*duration:eta-.39*duration;
+  const start=card.lost?loss-approachProgress(leg,progress)*.39*duration:eta-.39*duration;
   card.landing={fix,leg,model,start,duration,active:card.lost || now>=eta,
     height:g.height};
 }
@@ -100,10 +144,11 @@ export function prepareLanding(card,leg) {
 export function landingSample(run,now=Date.now()) {
   const {leg,model,start,duration,height}=run;
   const t=Math.max(0,Math.min(1,(now-start)/duration));
-  const inbound=run.active?Math.min(1,t/.39):Math.min(1,Math.max(0,(now-leg.p.time)/Math.max(1,leg.eta-leg.p.time)));
+  const elapsed=Math.min(1,Math.max(0,(now-leg.p.time)/Math.max(1,leg.eta-leg.p.time)));
+  const inbound=run.active?Math.min(1,t/.39):approachProgress(leg,elapsed);
   const brake=Math.max(0,(t-.51)/.49);
-  const speed=leg.p.speed*Math.pow(1-brake,model.brake-1);
-  const ft=t<.39?height-(height-Math.min(50,height))*inbound:Math.min(50,height)*Math.max(0,(.51-t)/.12);
+  const speed=(leg.target+leg.delta*(1-(run.active?inbound:elapsed))**2)*Math.pow(1-brake,model.brake-1);
+  const ft=t<.39?height-(height-Math.min(50,height))*inbound:Math.min(50,height)*Math.max(0,(.51-t)/.12)**1.6;
   const phase=t<.39?"Approach":t<.51?"Flare":t<.57?"Touchdown":t<1?"Rollout":"Illustration complete";
   return {speed,ft,t,phase,progress:t<.39?inbound*.39:t};
 }
@@ -112,7 +157,9 @@ export function landingReadout(run,now=Date.now()) {
   const {start,duration,height}=run;
   const {speed,ft,t,phase,progress}=landingSample(run,now);
   if (t>=1) return "Illustration complete · Awaiting radar confirmation";
-  const countdown=t<.51?" · Touchdown in "+Math.ceil((start+.51*duration-now)/1000)+"s":"";
+  const seconds=Math.max(0,Math.ceil((start+.51*duration-now)/1000));
+  const spread=Math.min(run.leg.margin,Math.ceil(seconds*.25));
+  const countdown=t<.51?" · Touchdown in "+(seconds>20?Math.max(0,seconds-spread)+"–"+(seconds+spread):seconds)+"s":"";
   return `Estimated · ${phase}${countdown} · ${Math.round(speed)} kt${Number.isFinite(height)?" · "+Math.round(ft)+" ft above field":""} · ${Math.round(progress*100)}%`;
 }
 
@@ -139,7 +186,8 @@ export function trajectory(points,seconds) {
 
 export function landingStatus(card) {
   const run=card.landing;
-  return run?`<small class="estimated-motion" data-landing-status>${landingReadout(run)}</small>`:"";
+  return run?`<div class="landing-phases">${["Approach","Flare","Touchdown","Rollout"].map(phase=>
+    `<span data-phase="${phase}" aria-current="${landingSample(run).phase===phase}">${phase}</span>`).join("")}</div><small class="estimated-motion" data-landing-status>${landingReadout(run)}</small>`:"";
 }
 
 export function tickLanding(card) {
@@ -149,12 +197,16 @@ export function tickLanding(card) {
     card.render();
     return;
   }
-  if (card.director?.tv && !card.lost && Date.now()>=run.start+run.duration+1500 &&
-      card.shadowRoot.querySelector(".tv-final")) {
+  if (Date.now()>=run.start+run.duration+1500 &&
+      card.shadowRoot.querySelector(".tv-final,.landing-screen")) {
     card.render();
     return;
   }
-  const label=landingReadout(run);
+  const label=landingReadout(run),phase=landingSample(run).phase;
+  for (const node of card.shadowRoot.querySelectorAll(".landing-phases span")) {
+    const current=String(node.dataset.phase===phase);
+    if (node.getAttribute("aria-current")!==current) node.setAttribute("aria-current",current);
+  }
   for (const node of card.shadowRoot.querySelectorAll("[data-landing-status]"))
     if (node.textContent!==label) node.textContent=label;
 }

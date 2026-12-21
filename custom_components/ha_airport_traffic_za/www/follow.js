@@ -1,6 +1,6 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
-import { flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
+import { traceCurve, approachPlan, flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
 import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
 import { flightScales, approachDisplay, extendedEvidence, geometry } from "./approach.js";
@@ -31,6 +31,7 @@ function save(card) {
 
 export function stopFollow(card) {
   clearTimeout(card.playTimer);
+  clearTimeout(card.clipUpdate);
   cancelAnimationFrame(card.clipFrame);
   card.replay = null;
   card.scrubbing = false;
@@ -195,7 +196,8 @@ export function pathOverview(card,scale) {
     const dot=`<circle role="button" tabindex="0" pointer-events="all" data-action="fix-pick" data-index="${i}" aria-label="${esc(sampleLabel(p))}" aria-pressed="${i===card.replay.index}" cx="${x}" cy="${y}" r="${i===card.replay.index?7:name?5:4}" stroke="#071322" fill="${p.uncertain?"#ffc67d":"#8acaff"}"><title>${sampleLabel(p)}</title></circle>`;
     const label=name?`<text x="${x}" y="${y+dy}" fill="#fff" stroke="#071322" stroke-width="3" paint-order="stroke" text-anchor="middle" font-size="11">${name} · ${clock(p.time)}</text>`:"";
     const halo=i===card.replay.index?`<ellipse class="point-halo" cx="${x}" cy="${y}" rx="12" ry="12" stroke="#ffca76" fill="none" stroke-width="2.5"/>`:"";
-    return {cmd:(start?"M":"L")+x+" "+y,mark:halo+dot+label};
+    const curve=!start && card.smooth?trailCurve(points,i):"";
+    return {cmd:curve?curve.map(q=>"L"+(300+(q.x-card.view[0])*scale)+" "+(250-(q.y-card.view[1])*scale)).join(""):(start?"M":"L")+x+" "+y,mark:halo+dot+label};
   });
   return `<g class="flight-path" pointer-events="none"><path d="${path.map(p=>p.cmd).join("")}" stroke="#a9d6ff" stroke-dasharray="4 4" stroke-width="2.4" fill="none"/>${path.map(p=>p.mark).join("")}</g>`;
 }
@@ -231,6 +233,9 @@ export function updateFollow(card) {
   const revised=valid && prev && p!==card.followReport && time===prev.time && !s.missed &&
     (!!p.ground!==prev.ground || !!p.uncertain!==prev.uncertain ||
      p.maneuver!==prev.maneuver || p.vertical_fpm!==prev.vertical ||
+     p.altitude_ft!==prev.alt || p.speed_kt!==prev.speed || p.track!==prev.track ||
+     p.east_km!==prev.x || p.north_km!==prev.y || p.aircraft_type!==prev.type ||
+     (p.approach==="final")!==prev.final || (p.approach==="likely")!==prev.likely ||
      p.runway_hint!==prev.runway_hint || !!p.approach!==prev.approach);
   if (valid) card.followReport=p;
   if (valid && (!prev || time > prev.time || revised)) {
@@ -311,7 +316,7 @@ export function airportTrails(card) {
     const points=card.session.tracks.get(p.trackKey);
     let start=p.position;
     while (start>0 && start>p.position-24 && !points[start].gap && !points[start].uncertain && !points[start-1].uncertain) start--;
-    trails.set(p.id,trailPoints(points.slice(start,p.position+1)));
+    trails.set(p.id,trailPoints(points.slice(start,p.position+1),r.illustrate!==false));
   }
   return trails;
 }
@@ -524,6 +529,7 @@ export function animateReplay(card, scale) {
   clearTimeout(card.playTimer);
   clearTimeout(card.tapeTimer);
   const r = card.replay;
+  clearTimeout(card.clipUpdate);
   cancelAnimationFrame(card.clipFrame);
   if (r) r.animations=[];
   mixReplay(card);
@@ -547,7 +553,10 @@ export function animateReplay(card, scale) {
         if (a.playState!=="paused") a.pause();
         a.currentTime=t*r.duration+a.effect.getTiming().delay;
       }
-      if (r.playing && Date.now()<r.next) card.clipFrame=requestAnimationFrame(draw);
+      if (r.playing && Date.now()<r.next) {
+        if (r.slow && !document.hidden) card.clipFrame=requestAnimationFrame(draw);
+        else card.clipUpdate=setTimeout(()=>draw(),225);
+      }
     };
     draw();
   }
@@ -582,6 +591,7 @@ export function animateReplay(card, scale) {
   const opts={duration,fill:"forwards"};
   marker.animate(steps.map(([offset,p])=>({offset,
     transform:`translate(${ox+(p.x-a.x)*scale}px,${oy+(a.y-p.y)*scale}px)`})),opts);
+  if (card.options.trails) traceCurve(marker,steps,p=>[ox+(p.x-a.x)*scale,oy+(a.y-p.y)*scale],opts);
   animateCourse(marker,steps,opts);
 }
 
@@ -640,15 +650,20 @@ export function timeline(card, compact = false) {
 export function followTrail(card) {
   const r = card.replay;
   const points = r ? r.points.slice(0, r.index + 1) : card.session.points;
-  return trailPoints(points);
+  return trailPoints(points,!r || card.smooth);
 }
 
-function trailPoints(points) {
+function trailCurve(points,i) {
+  const steps=flightCurve(points[i-1],points[i],points[i-2],points[i+1]);
+  return steps.length>2?steps.slice(1).map(step=>step[1]):null;
+}
+
+function trailPoints(points,smooth) {
   return points.map((p, i) => {
     const prior = points[i-1];
     const delta = Number.isFinite(p.alt) && Number.isFinite(prior?.alt) ? p.alt - prior.alt : 0;
     const color = delta > 0 ? "#61f2d2" : delta < 0 ? "#8acaff" : "#bac8de";
-    return [p.x, p.y, p.gap, p.uncertain, color];
+    return [p.x, p.y, p.gap, p.uncertain, color, smooth && prior && trailCurve(points,i)];
   });
 }
 
@@ -756,7 +771,7 @@ export function tickFollow(card) {
   updateEstimate(card);
   for (const label of card.shadowRoot.querySelectorAll("[data-touchdown]")) {
     const t=Number(label.dataset.touchdown);
-    label.textContent=t>Date.now()?"in "+elapsedTime(Date.now(),t):"awaiting another report";
+    label.textContent=t>Date.now()?"in "+elapsedTime(Date.now(),t):"estimate elapsed · no ground confirmation";
   }
   for (const eta of card.shadowRoot.querySelectorAll("[data-eta-until]")) {
     if (Date.now()>=Number(eta.dataset.etaUntil)) eta.remove();
@@ -1229,11 +1244,11 @@ function threshold(card,p) {
   const closing=(dx*Math.sin(r)+dy*Math.cos(r))/km;
   if (km<=.1) return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} · At threshold on last report · Touchdown unconfirmed</small>`;
   if (!(km<=16 && closing>.9)) return "";
-  const t=p.time+km*3600000/(p.speed*1.852*closing);
+  const t=approachPlan(p,km/closing).eta;
   const descent=Number.isFinite(p.vertical) && p.vertical<0 ?
     `<br>Descent · ${Math.round(-p.vertical*60/p.speed)} ft/NM · ${(-Math.atan(p.vertical*60/(p.speed*6076))*180/Math.PI).toFixed(1)}° at report`:"";
-  const remaining=card.replay?elapsedTime(p.time,t)+" from report":t>Date.now()?"in "+elapsedTime(Date.now(),t):"awaiting another report";
-  return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} threshold · ${km.toFixed(1)} km at report<br>Est. touchdown <b data-touchdown="${t}">${remaining}</b> · At current speed${descent}</small>`;
+  const remaining=card.replay?elapsedTime(p.time,t)+" from report":t>Date.now()?"in "+elapsedTime(Date.now(),t):"estimate elapsed · no ground confirmation";
+  return `<small class="runway-threshold">RWY ${esc(p.runway_hint)} threshold · ${km.toFixed(1)} km at report<br>Est. threshold <b data-touchdown="${t}">${remaining}</b> · Speed profile${descent}</small>`;
 }
 
 function section(card,id,label,body) {
@@ -1433,7 +1448,7 @@ function landingPanel(card) {
       (!(p.final || p.likely) || p.ground?"No airborne final":!(p.vertical< -100)?"Descent unconfirmed":"Insufficient runway alignment or speed evidence");
     const camera=aligned && card.session.auto && card.options.runways;
     const offer=card.lost && !enabled && finalLeg(card);
-    const forecast=aligned && enabled?`<small class="landing-confidence">${confidence(aligned)} · Est. threshold <b data-touchdown="${aligned.eta}">${aligned.eta>Date.now()?"in "+elapsedTime(Date.now(),aligned.eta):"awaiting another report"}</b></small>`:"";
+    const forecast=aligned && enabled && aligned.eta>Date.now()?`<small class="landing-confidence">${confidence(aligned)} · Est. threshold <b data-touchdown="${aligned.eta}">${aligned.eta>Date.now()?"in "+elapsedTime(Date.now(),aligned.eta):"estimate elapsed · no ground confirmation"}</b></small>`:"";
     return `<small class="estimated-motion" data-flight-estimate>${estimateText(card)}</small>`+button+forecast+landingStatus(card)+(camera?`<small class="mint">Runway camera · Est. RWY ${esc(aligned.end)} · Observed position${aligned.extended && enabled?" · Extended final · Hollow marker estimates progress to threshold":""}</small>`:
       offer?'<small class="amber">Contact lost on final · Enable the illustration to preview a possible landing</small>':
       enabled && !aligned?`<small>Waiting for a reliable aligned final · ${reason}${card.lost?" · Last fix retained":""}</small>`:"");
@@ -1546,14 +1561,18 @@ function deckMotion(card,p,sample) {
   const svg=flightScales(moving?{...p,...sample,track}:p,heading+(moving?diff:0),aligned);
   root.querySelector(".flight-scales").outerHTML=moving?svg.replace("Ground speed, true track and reported altitude","Estimated ground speed, track and altitude"):svg;
   const pitch=root.querySelector(".pitch-reference");
-  const path=moving?geometry(card,{...p,...sample}).angle:null;
+  const path=geometry(card,moving?{...p,...sample}:p).angle;
+  const rate=moving?sample.vertical:p.vertical;
+  root.querySelector(".path-angle").textContent=Number.isFinite(path)?path.toFixed(1)+"°":"—";
+  root.querySelector(".deck-rate").textContent=Number.isFinite(rate)?Math.round(rate):"—";
+  root.querySelector(".deck-vsi")?.setAttribute("transform","translate(105 "+(42-33*Math.max(-1,Math.min(1,(rate||0)/4000)))+")");
   const y=Number.isFinite(path)?Math.min(19,Math.max(-19,path*3)):Number(pitch.dataset.level);
   pitch.setAttribute("transform","translate(0 "+y+")");
   const bank=moving?sample.bank||0:0;
   root.querySelector(".bank-reference").setAttribute("transform",`rotate(${-bank} 46 41)`);
   label.hidden=!moving;
   const nose=moving && !card.landing?.active?windHeading(card,{...p,...sample,track}):undefined;
-  label.textContent=moving?`Simulated · Estimated tapes · Ground track · Bank ~${Math.abs(Math.round(bank))}° ${Math.abs(bank)<.5?"":bank>0?"right":"left"} · ${nose==null?"Heading unavailable":"Est. heading "+nose+"° true (surface wind)"}`:"";
+  label.textContent=moving && card.minimalDeck?`Simulated · Bank ~${Math.round(bank)}°`:moving?`Simulated · Estimated tapes · Ground track · Bank ~${Math.abs(Math.round(bank))}° ${Math.abs(bank)<.5?"":bank>0?"right":"left"} · ${nose==null?"Heading unavailable":"Est. heading "+nose+"° true (surface wind)"}`:"";
 }
 
 function refreshDeck(card) {
@@ -1563,7 +1582,11 @@ function refreshDeck(card) {
   let sample;
   if (run) {
     const {t,ft,speed}=landingSample(run);
-    if (t<1) sample={alt:ft,speed,vertical:t<.39?p.vertical:t<.51?p.vertical*(.51-t)/.12:0};
+    if (t<1) {
+      const descent=-(Math.max(0,run.height-50)/Math.max(.01,run.leg.km))*speed*1.852/60;
+      const vertical=t<.39?descent:t<.51?descent*((.51-t)/.12)**.6:0;
+      sample={alt:ft,speed,vertical};
+    }
   } else if (estimateText(card)) {
     const points=card.session.points;
     sample=trajectory(points,(Date.now()-points.at(-1).time)/1000);
@@ -1627,28 +1650,29 @@ function cockpitView(card,p,points,fix,age) {
   const r=card.replay;
   const model=[modelName(fix.type)||fix.type,card.session.registration].filter(Boolean).join(" · ");
   const camera=!r && !card.lost && card.session.auto && card.options.runways && !card.landing && finalLeg(card);
-  return `<div class="scope-info compact-follow cockpit-panel${card.minimalDeck?" minimal-deck":""}">
+  return `<div class="scope-info compact-follow cockpit-panel${card.autoCinema?" auto-cinema":""}${card.minimalDeck?" minimal-deck":""}">
     <div class="deck-head">
       <div class="follow-heading"><button class="deck-mode" data-action="minimal-deck" aria-pressed="${!!card.minimalDeck}">${card.minimalDeck?"Full deck":"Minimal"}</button><b>${esc(fix.name||card.session.name)}</b>
         ${r?"Replay · "+clock(fix.time,true)+" SAST":signalLabel(card)+" · "+age}${cockpitButton(card)}</div>
       ${!r?`<div class="deck-time"><span data-countdown>${signal(card)[2].replace("Next in","Radar in")}</span>
         ${card.boost && !card.lost?`<span data-boost-state>${esc(card.boost.status||"Checking free quota…")}</span>`:""}</div>`:""}
-      ${timeline(card,true)}
+      ${card.minimalDeck?r?`<div class="mini-controls"><button data-action="play-follow">${r.playing?"Pause":"Play"}</button><button data-action="live-follow">Go live</button></div>`:"":timeline(card,true)}
     </div>
     <div class="instrument-body">
       <small>${esc(phaseText(card,p))} · ${esc(model||"Unknown aircraft")}</small>
-      <small>${r?"Recorded values":"Reported values"}</small>
+      <small>${r?"Recorded values":"Reported values · Altitude MSL"}</small>
       ${strip(card,points)}
-      ${camera && camera.consistent?`<div class="deck-camera">${rollStrip([{...camera,kind:"Final · Reported position"}],card)}</div>`:""}
+      ${!card.minimalDeck && camera && camera.consistent?`<div class="deck-camera">${rollStrip([{...camera,kind:"Final · Reported position"}],card)}</div>`:""}
       ${!r?`<div class="deck-estimate" hidden><span>Estimated · ${card.landing?"Height above field":"Altitude"} &amp; speed</span>
         <div data-meter="alt"><b></b><i></i></div><div data-meter="speed"><b></b><i></i></div></div>`:""}
-      ${!r && card.landing && !card.landing.active?`<div class="automatic-final">${rollStrip([{...card.landing.leg,kind:"Estimated final"}],card)}</div>`:""}
-      ${landingPanel(card)}${gauges(card,fix)}
-      ${deckPath(card,fix)}${threshold(card,fix)}${airportProgress(card,fix)}
+      ${!r && !card.minimalDeck?`<button class="deck-mode" data-action="auto-cinema" aria-pressed="${!!card.autoCinema}" title="Enlarge supported illustrated finals over the radar">Auto cinema · ${card.autoCinema?"On":"Off"}</button>`:""}
+      ${!r && card.landing && (card.minimalDeck?card.autoCinema && Date.now()<card.landing.start+card.landing.duration:!card.landing.active)?`<div class="automatic-final">${rollStrip([{...card.landing.leg,kind:"Estimated final"}],card)}</div>`:""}
+      ${card.minimalDeck?landingStatus(card):landingPanel(card)}${card.minimalDeck && !fix.uncertain?approachDisplay(card,fix):gauges(card,fix)}
+      ${card.minimalDeck?"":`${deckPath(card,fix)}${threshold(card,fix)}${airportProgress(card,fix)}
       <div class="deck-tools">${estimateControl(card,true)}${autoReplay(card)}${saveRecorded(card)}${trackTools(card)}</div>
       ${section(card,"secondary","Secondary instruments",identification(fix,card.session.registration)+provenance(card,points)+contactNote(card,fix)+
         observation(points)+summary(card,points)+weatherInstruments(card,fix,points))}${section(card,"charts","Charts",graphs(card))}
-      ${section(card,"progress","Track statistics",progress(points))}
+      ${section(card,"progress","Track statistics",progress(points))}`}
     </div>
   </div>`;
 }

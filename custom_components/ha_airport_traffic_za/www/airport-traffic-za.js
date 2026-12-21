@@ -311,6 +311,10 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action==="edit-type") return editType(this,el.dataset.plane);
+        if (action==="auto-cinema") {
+          this.autoCinema=!this.autoCinema;
+          return this.render();
+        }
         if (action==="minimal-deck") {
           this.minimalDeck=!this.minimalDeck;
           return this.render();
@@ -322,7 +326,7 @@ class AirportTrafficZA extends HTMLElement {
             d.index=(d.index+step+d.reel.length)%d.reel.length;
             d.break=false;
             d.played=1;
-            d.until=Date.now()+8000;
+            d.until=Date.now()+(d.clipSeconds||8)*1000;
           } else d.step=step;
           return this.render();
         }
@@ -616,6 +620,7 @@ class AirportTrafficZA extends HTMLElement {
     stopWind(this);
     this.rainView = null;
     clearTimeout(this.playTimer);
+    clearTimeout(this.clipUpdate);
     cancelAnimationFrame(this.clipFrame);
     this.labelObserver.disconnect();
     this.visibility.disconnect();
@@ -1416,7 +1421,7 @@ class AirportTrafficZA extends HTMLElement {
     if (this.director) animateDirector(this);
     if (wide) positionPanel(this);
     const deck=root.querySelector(".cockpit-panel"),optionsRow=root.querySelector(".play-options");
-    if (deck) deck.scrollTop=deckScroll;
+    if (deck) deck.scrollTop=this.minimalDeck?0:deckScroll;
     if (optionsRow) optionsRow.scrollLeft=optionScroll;
     animateReplay(this, scale);
     if (this.lost || this.follow) animateContinuation(this,scale);

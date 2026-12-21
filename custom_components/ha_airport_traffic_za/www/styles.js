@@ -1120,6 +1120,7 @@ main.expanded{display:block}
 @media(max-width:899px){
   .plot:has(.cinema-only) .runway-inset.large-side.cinema-only{top:5%;height:42%}
 }
+.movement-search{box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:7px;color:var(--ink);background:var(--raised);border:1px solid var(--line)}
 .day-board{display:grid;gap:5px;margin:10px 0;background:var(--raised,#112739);border-radius:10px;padding:12px;font-size:13px}
 .day-board .case-review{display:grid;gap:4px;width:100%;text-align:left;white-space:normal;height:auto;padding:9px;margin:5px 0}
 .day-board .case-review span{overflow-wrap:anywhere}
@@ -1185,6 +1186,22 @@ main.expanded{display:block}
 :host([airport-tv]) .plot:has([data-broadcast="Runway focus"] .tv-stage) .map{height:calc(100% - min(19.6vw,42dvh) - 124px)}
 }
 .tv-info{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:3px;flex:1 0 100%;color:var(--ink,#e1efff);font-size:clamp(11px,1.1vw,15px);border-top:1px solid var(--line);padding-top:5px;overflow-wrap:anywhere}
+.tv-board{font:600 1em ui-monospace,monospace;color:var(--mint);letter-spacing:.03em}
+.tv-board:empty{display:none}
+@media(min-width:761px) and (min-height:561px){
+  :host([airport-tv]) .plot:has([data-broadcast=Cinema] .tv-stage) .map{
+    position:fixed;top:12px;right:12px;left:auto;bottom:auto;width:min(31vw,27dvh);height:min(31vw,27dvh);
+    border:1px solid var(--line);border-radius:12px;background:var(--surface,#091626);z-index:5;margin:0
+  }
+  :host([airport-tv]) [data-broadcast=Cinema] .tv-stage{
+    width:calc(100vw - 20px);height:calc(68dvh - 38px);display:flex;flex-direction:column
+  }
+  :host([airport-tv]) [data-broadcast=Cinema] .tv-stage .roll-strip{flex:1;min-height:0;display:flex;flex-direction:column}
+  :host([airport-tv]) [data-broadcast=Cinema] .tv-stage .roll-strip>svg{flex:1;min-height:0}
+  :host([airport-tv]) .plot .director-box[data-broadcast=Cinema]:has(.tv-stage){width:calc(100% - 31dvh - 64px);max-width:none;max-height:calc(31dvh - 36px)}
+  [data-broadcast=Cinema]:has(.tv-stage) .tv-info{grid-template-columns:auto 1fr 1fr;gap:4px 16px}
+  [data-broadcast=Cinema]:has(.tv-stage) :is([data-tv-next],[data-tv-recent]){display:none}
+}
 .tv-info b{color:var(--sky)}
 .tv-info div{white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.4}
 .tv-info span{color:var(--mint)}
@@ -1198,8 +1215,24 @@ main.expanded{display:block}
 .deck-head{position:sticky;top:0;z-index:4;background:var(--surface,#091626);box-shadow:0 4px 8px #0002,0 -12px 0 var(--surface,#091626);border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:7px}
 .deck-head .follow-heading{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .deck-head .move-panel{position:static;max-height:none;margin:0;border:1px solid var(--line)}
+.landing-phases{display:flex;gap:3px;margin:4px auto;font-size:11px}
+.landing-phases span{flex:1 0 auto;text-align:center;background:var(--raised);padding:4px 0;border-bottom:2px solid var(--line)}
+.landing-phases [aria-current=true]{color:var(--mint);border-color:currentColor}
+.landing-screen{position:absolute;left:12px;width:calc(100% - var(--flightwidth,45vw) - 44px);bottom:60px;pointer-events:none;z-index:2}
+.plot .landing-screen svg{width:100%;max-height:38dvh}
+@media(min-width:760px) and (min-aspect-ratio:3/2){
+  :host(:is(:fullscreen,[wide-map])[flight-deck]) .scope .plot:has(.flight-path){grid-template-columns:minmax(0,1fr) min(var(--flightwidth,540px),45vw)}
+  :host(:is(:fullscreen,[wide-map])[flight-deck]) .scope .plot:has(.flight-path) .scope-info.compact-follow.cockpit-panel{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+}
+@media(max-width:759px),(max-aspect-ratio:1/1){
+  .landing-screen{width:92%;top:auto;bottom:49dvh}
+  .landing-screen .runway-reason,.plot:has(.landing-screen) .forecast{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .cockpit-panel :is(.pitch-reference,.bank-reference,.deck-vsi){transition:transform .12s linear}
+}
 .cockpit-panel.minimal-deck :is(.deck-tools,.deck-time,.timeline,.instrument-body>details,.deck-estimate){display:none}
-.cockpit-panel .horizon-dial{transform:translate(46px,41px) scale(1.24) translate(-46px,-41px)}
+.cockpit-panel .horizon-dial{transform:translate(46px,41px) scale(1.39) translate(-46px,-41px)}
 .deck-mode{background:var(--raised);border-radius:6px;padding:4px 7px;color:var(--mint)}
 .deck-head .instrument-toggle{margin:0 0 0 auto}
 .deck-time,.deck-tools{display:flex;justify-content:space-between;gap:3px 6px;flex-wrap:wrap;font-size:12px;color:var(--sky)}
@@ -1235,6 +1268,25 @@ main.expanded{display:block}
 .flight-guidance [data-deck-motion][hidden]{display:none}
 .deck-path [role=button]{cursor:pointer}
 .deck-path [role=button]:is(:focus,:hover){fill:var(--amber)}
+.mini-controls{display:flex;gap:8px;justify-content:end}
+.mini-controls button{color:var(--mint);padding:3px}
+:host([flight-deck]) .scope .plot .compact-follow.minimal-deck{display:flex;flex-direction:column;box-sizing:border-box;height:min(72dvh,640px)}
+:host([flight-deck]) .plot .minimal-deck .instrument-body{min-height:0;display:flex;flex-direction:column;gap:1px;flex:1}
+.minimal-deck .flight-guidance{min-height:0;display:flex;flex-direction:column;margin:0;flex:1;padding:2px}
+.minimal-deck .flight-guidance svg{min-height:0;flex:1}
+.minimal-deck .flight-guidance :is(.path-guide,small:not([data-deck-motion])){display:none}
+.minimal-deck .flight-guidance [data-deck-motion]{order:-1}
+@media(max-height:740px),(max-width:899px){
+  .minimal-deck .instrument-body>small:not([data-landing-status]),:host([flight-deck]) .minimal-deck.compact-follow .flight-strip{display:none}
+  .minimal-deck .landing-phases{font-size:10px;margin:0}
+  .minimal-deck [data-landing-status]{font-size:10px}
+  .minimal-deck .deck-head{margin-bottom:1px}
+  .minimal-deck .flight-guidance svg{max-height:100px}
+}
+@media(max-height:530px){
+  .minimal-deck [data-landing-status]{display:none}
+  .minimal-deck .flight-guidance [data-deck-motion]{font-size:10px}
+}
 .flight-guidance .flight-scales{font:600 9px ui-monospace,monospace;letter-spacing:0}
 .flight-strip span{min-width:0}
 .landing-confidence{color:var(--mint)}
