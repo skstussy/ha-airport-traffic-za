@@ -666,8 +666,8 @@ main.expanded{display:block}
 .chapter-bar i:last-child{border-inline-end:2px solid var(--text,#fff)}
 .chapter-bar .gap{background:repeating-linear-gradient(115deg,transparent 0 4px,var(--sub) 4px 6px)}
 .chapter-bar .runway{background:var(--amber)}
-.chapters{grid-column:1/-1;display:flex;max-width:100%;min-width:0;gap:4px;overflow-x:auto;padding:2px;scrollbar-width:thin}
-.timeline .chapters button{white-space:nowrap;font-size:11px;padding:4px 7px;border-radius:6px}
+.chapters{grid-column:1/-1;display:flex;max-width:100%;min-width:0;gap:4px;flex-wrap:wrap;justify-content:center;max-height:60px;box-sizing:border-box;overflow-y:auto;padding:2px;scrollbar-width:thin;overscroll-behavior:contain;scroll-snap-type:y mandatory}
+.timeline .chapters button{scroll-snap-align:start;scroll-margin-top:2px;height:26px;box-sizing:border-box;white-space:nowrap;font-size:11px;padding:4px 7px;border-radius:6px}
 .chapters button.runway,.journey-contact{color:var(--amber)}
 .chapters button.gap{color:var(--sub);border-style:dashed}
 .chapters button[aria-pressed=true]{border-color:currentColor}
@@ -686,6 +686,29 @@ main.expanded{display:block}
 }
 .tv-queue{white-space:normal;overflow-wrap:anywhere;color:var(--mint)}
 .journey-body{grid-column:1/-1;min-width:0;text-align:center;font-size:12px}
+/* Keep the inline radar and transport in the same viewport, even under
+   the HA app bar. Only the lower evidence pane needs its own scroll. */
+.chart:has(>.journey-player){--journey-map:38dvh;--journey-film:17dvh}
+.chart:has(>.journey-player[data-size=Film]){--journey-map:28dvh;--journey-film:26dvh}
+.chart:has(>.journey-player[data-size=Radar]){--journey-map:49dvh;--journey-film:12dvh}
+@container(max-width:480px){
+  .chart:has(>.journey-player){--journey-map:min(34dvh,76cqw)}
+  .chart:has(>.journey-player[data-size=Film]){--journey-map:min(24dvh,56cqw)}
+  .chart:has(>.journey-player[data-size=Radar]){--journey-map:min(43dvh,90cqw)}
+}
+:host(:not(:fullscreen,[wide-map])) .chart:has(>.journey-player) .plot .map{height:clamp(145px,var(--journey-map),560px);min-height:0}
+.chart>.journey-player{padding:6px 10px;gap:4px 6px}
+.chart>.journey-player button{padding:5px 8px}
+.chart>.journey-player .journey-body{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:6px}
+.journey-data,.journey-shot{min-width:0}
+.chart>.journey-player .journey-shot .roll-strip{margin:4px 0;padding:2px}
+.chart>.journey-player .journey-shot .roll-strip>svg{height:clamp(75px,var(--journey-film),310px);max-height:none;width:100%}
+.chart>.journey-player .journey-shot .roll-strip small{display:none}
+@container(min-width:640px){
+  .chart>.journey-player .journey-body:has(.roll-strip){grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+  .chart>.journey-player[data-size=Film] .journey-body:has(.roll-strip){grid-template-columns:minmax(0,1.8fr) minmax(0,1fr)}
+  .chart>.journey-player .journey-data{max-height:calc(var(--journey-film) + 90px);overflow:auto;scrollbar-width:thin}
+}
 .journey-body small{display:block;font-size:11px;margin:3px}
 .journey-body [data-journey-phase]{color:var(--amber);font-variant-numeric:tabular-nums}
 .journey-body .flight-profile{padding:5px}
@@ -719,6 +742,17 @@ main.expanded{display:block}
 .compact-follow:not(:has(.series,.progress,.follow-weather)) .instrument-body{flex-basis:auto}
 
 .library-body{padding:14px 16px}
+.scene-library[open]{display:flex;flex-direction:column;width:min(94vw,590px)}
+.scene-library .library-body{display:flex;flex-direction:column;min-height:0;overflow:auto}
+.scene-library .library-body>:not(.library-results){flex:none}
+.scene-library .library-results{min-height:105px;scrollbar-width:thin}
+.scene-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12px}
+.scene-fields select,.scene-fields input{min-width:0;box-sizing:border-box;width:100%}
+.scene-fields select{padding:8px 4px;font-size:13px}
+.scene-library .scene-play{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;width:100%;padding:12px 6px;border-top:1px solid var(--line);text-align:left;font-size:13px;overflow-wrap:anywhere}
+.scene-play small{display:block;margin-top:3px;color:var(--sub)}
+.scene-play time,.scene-play strong{font-variant-numeric:tabular-nums;color:var(--mint)}
+.scene-play:hover,.scene-play:focus-visible{background:var(--active,#173747)}
 .activity[open]{width:min(94vw,752px);display:flex;flex-direction:column;overflow:hidden}
 .activity .library-body{overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
 .activity .alert-top,.play-dock{flex:none}
@@ -1108,6 +1142,10 @@ main.expanded{display:block}
 :host([scheme=light]) .roll-plane{fill:#dff5ff}
 .roll-plane{transform:translate(32px,43px)}
 .roll-shadow{transform:translate(32px,51px)}
+.flyby .roll-plane{transform:translate(160px,25px)}
+.airframe-preview .roll-plane{transform:none}
+.airframe-preview .landing-beam{display:none}
+.flyby :is(.suspension,.roll-flap,.roll-spoiler,.landing-beam,.reverse-jet){display:none}
 .rotor-strip .roll-plane{transform:translate(160px,32px)}
 .rotor-strip .roll-shadow{transform:translate(160px,51px)}
 .rotor-strip[data-rotor=out] .roll-plane{transform:translate(100px,43px)}

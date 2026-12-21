@@ -1,3 +1,4 @@
+import { helicopterProfile } from "./rotor.js";
 import { ageLabel, airframe, registry, compass, countries, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
 import { aircraftIcon, approachLabel, phase, readingWarning, identityCheck } from "./tracking.js";
 
@@ -95,14 +96,8 @@ export function illustration(kind,type,name) {
   if (!name || kind==="Aircraft" || kind==="Military aircraft") return jet(0,42,type);
   const heli=kind==="Helicopter",prop=["Light aircraft","Turboprop","Twin turboprop"].includes(kind);
   const wide=kind==="Wide-body";
-  if (heli) return `<svg viewBox="0 0 112 50" role="img" aria-label="${esc(name)} · Helicopter illustration" width="96">
-    <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
-      <path d="M29 6H109M69 6V16M54 45H91Q97 45 99 42M62 36L59 45M85 37L88 45"/>
-      <circle cx="11" cy="20" r="9"/><path d="M6 15L16 25M6 25L16 15"/>
-    </g>
-    <path fill="currentColor" d="M11 20L9 7H14L21 19L48 21L55 14H79Q92 14 98 30Q101 39 84 39H63Q52 38 47 29Z"/>
-    <path fill="var(--surface,#0a1423)" d="M60 18H71V29H58ZM74 18H81Q91 20 94 31H75Z"/>
-  </svg>`;
+  if (heli) return `<svg class="airframe-preview" viewBox="-33 -15 59 26" role="img"
+    aria-label="${esc(name)} · Helicopter illustration" width="96">${helicopterProfile(type)}</svg>`;
   const path=prop?"M7 10L15 12L22 25L54 23L65 14H77L84 23L101 25V35L75 37L13 30Z":
     `M4 5H13L28 20H83Q92 20 98 26Q115 30 102 35H35L12 29Z`;
   const cabin=prop?"M67 16H76L81 24H65Z":"M87 23L94 26H86Z";

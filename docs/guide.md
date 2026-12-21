@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.46.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.47.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,30 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.47.0
+
+### Find a particular scene
+
+Open **Highlights library** and select a retained date. Enter a flight, registration, type or airline and narrow the two local times if needed. The end minute is included. The list uses the report time in SAST. Filtering the loaded day uses no further requests. Choose **Show more** for the next 40 scenes.
+
+**Takeoffs** and **Landings** include supported rotorcraft transitions. **Approaches** includes airborne approach segments and supported runway arrivals with a final approach. **Helicopters** includes airborne scenes. **Hover phases** includes illustrated hovers within a supported landing or departure. Select a result to start at that phase. The separate **Low hover only** filter under **Flight history → Helicopters** counts visits with independent low hover scenes. Visit counts and scene counts can differ.
+
+The library uses retained scans. Gaps, conflicting identities, implausible speeds and missing measurements can prevent a clip. In Journey, open **Replay evidence** for the recorded fixes and a reason. For a quick automatic runway playlist, **Today’s highlights** remains available.
+
+### Compare helicopters
+
+In **Flight history**, start **Demo takeoff** or **Demo landing**. Use the model selector to compare a Robinson R44, Bell 206 and AW139. Try pausing at hover to compare the glazing, main rotor, tail boom and undercarriage. The same local artwork appears in supported replays. Other types use family illustrations. Colours, rotor speed, location details and the timing of intermediate poses are illustrative. They do not identify a particular operator or mission.
+
+### Watch the replay map
+
+Start **Automatic airport director → TV**. In Automatic mode a suitable live flight takes priority. During quieter periods TV mixes supported runway events with climbs, descents, approaches and turns from the last 24 hours. **Helicopters only** can mix airborne scenes with ground transitions. Arrivals and departures programmes retain their respective movement filters. **Live only** skips the recorded programme. **Highlights only** stays with recordings.
+
+The Director shows the aircraft and clip number. A single clip has a 45-second break before repeating, with **Replay clip** still available. Tap **Replay map** to switch to live radar, then **Live radar** to return to the illustrated track. These controls leave the film clock running. The map label gives the original report time. The board clock and current weather remain live. Reduced motion keeps the illustration static.
+
+### Adjust Follow
+
+Open **Follow → Play journey**. Tap **Balanced** to enlarge the film, then **Film** for a larger radar, then **Radar** to restore the balanced view. The size applies to the current inline journey. The altitude, speed and vertical-rate lines each have their own scale. Tap the profile to seek to a report, or choose a chapter for a specific phase. Longer chapter lists scroll vertically. Fullscreen **Journey Director** retains Cockpit, Split, Cinema and Auto views.
 
 ## New controls in 0.46.0
 

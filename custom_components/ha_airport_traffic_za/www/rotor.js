@@ -97,6 +97,10 @@ export function rotorAt(card,points,i) {
 export function airScene(a,b,steps) {
   if (!compatible(a,b) || a.ground || b.ground || steps.length<3 ||
       ![a.alt,b.alt,a.speed,b.speed].every(Number.isFinite)) return;
+  return flightScene(a,b,steps,true);
+}
+
+export function flightScene(a,b,steps,rotor=false) {
   const rise=Math.max(-1,Math.min(1,(b.alt-a.alt)/700));
   const turn=steps.some(s=>Math.abs(s[4])>2);
   const kind=rise>.18?"Climbing flight":rise<-.18?"Descending flight":turn?"Banking turn":"Cruise";
@@ -105,7 +109,7 @@ export function airScene(a,b,steps) {
     const x=100+120*travel,h=.68+rise*(t-.5)*.42;
     return [t,x,43-24*h,Math.max(-7,Math.min(7,bank*.23-rise*3)),bank];
   });
-  return {p:a,site:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},rotor:"flight",kind,frames,takeoff:rise>0,confidence:"Simulated",
+  return {p:a,site:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},rotor:rotor?"flight":null,airborne:true,kind,frames,steps,takeoff:rise>0,confidence:"Simulated",
     reason:"Between airborne reports · Relative height and bank illustrated"};
 }
 
@@ -175,4 +179,65 @@ export function animateRotor(el,opts) {
     return {offset,transform:`translate(160px,32px) scale(${zoom}) translate(${-x}px,-32px)`};
   }),opts);
   return frames;
+}
+
+// Geometry is local to the mast. All gear touches the same y=7 baseline.
+// The utility colours are illustrative and do not infer a rescue mission.
+export function helicopterProfile(type) {
+  const robinson=/^R(22|44|66)$/.test(type),bell=/^B(06|206)$/.test(type);
+  const twin=/^(A139|A169|A109|S76|S92|H160)$/.test(type);
+  const design=robinson?"Robinson":bell?"Bell 206":twin?"Twin":"Utility";
+  const blades=type==="A139" || type==="H160"?5:twin || /^(B407|B412|B429|EC35|EC45|H145)$/.test(type)?4:
+    /^(AS35|AS50|H125|S350)$/.test(type)?3:2;
+  const tail=robinson?-24:twin?-28:-25;
+  const cabin=robinson?`
+    <path d="M-24 -4L-25 -9H-23L-21 -4.5L-4 -2L-2 -5Q1 -7 6 -5.5C12 -3 11 3 7 4Q1 5 -4 2L-6 .2L-21 -3L-23 0H-24Z" fill="#f9f5ec"/>
+    <path d="M-21 -4L-5 -1.4L-2 1Q5 3 10 .7Q9 4 5 4L-3 3L-6 0Z" fill="#e35942"/>
+    <path d="M-2 -3Q-.5 -5 1 -5L1.6 .6L-2 .2ZM2 -5.3C7 -6 11 -2 9.5 .5Q6 2 2.6 .7Z" fill="#123651"/>
+    <path d="M3 -4.7Q7 -5 9 -.7L6 -2L4 0ZM-1.5 -2.5L.5 -4L-.6 -1Z" fill="#92ddfa" stroke="none"/>
+    <path d="M-5 -1L-2 .4V3H-5ZM1.8 1V3.8" fill="#506278"/>
+    <path d="M-5 3L-7 7M5 3L7 7M-9 7H8Q10 7 11 5.5" fill="none" stroke="#d3e7f1" stroke-width=".95"/>
+    <path d="M-3 -1L0 -7L2 -5" fill="#86acbc"/>`:twin?`
+    <path d="M-28 -5L-29 -11H-26L-22 -5L-11 -4L-7 -6H7L16 .5Q17 3 11 4H-5L-13 -.8L-24 -3L-27 .4H-28Z" fill="#ffb136"/>
+    <path d="M-10 -5L-7 -7.6H2L6 -5Z" fill="#d9ecf6"/>
+    <path d="M-10 -6H-6M-9 -7.4H-5" stroke="#435461" stroke-width="1.2"/>
+    <path d="M-25 -4.6L-11 -3L-4 1.6H15L11 4H-6L-14 -1.5L-24 -3Z" fill="#d73b36"/>
+    <path d="M-19 -3.5L-10 -1L-4 2H12" fill="none" stroke="#fff9ee" stroke-width=".8"/>
+    <path d="M-7 -4H-4V0H-7ZM-3 -4H0V0H-3ZM1 -4H4V0H1ZM5 -5H7L9 0H5ZM8 -4.6L14 0H10Z" fill="#17344a"/>
+    <path d="M5.5 -4.5H7L6 -1Z M9 -3L12 -.6H10Z" stroke="none" fill="#99dbff"/>
+    <path d="M-8 -4.5H.6V3H-8ZM-5 3V6M10 3V6" fill="none"/>
+    <g class="utility-gear" fill="#162c3d" stroke="#adc6d6"><circle cx="-5" cy="5.8" r="1.2"/><circle cx="10" cy="6" r="1"/></g>
+    <path d="M-8 3H-2L-1 4.5H-8Z" fill="#ddedf7"/>`:`
+    <g fill="none" stroke-linecap="round">
+      <path d="M-5 3L-6 6H9L11 5M6 3L7 6" stroke="#708999" stroke-width=".85"/>
+      <path d="M-4 3L-6 7M6 3L8 7M-9 7H10Q12 7 13 5.5" stroke-width="1.45"/>
+      <path d="M-4 3L-6 7M6 3L8 7M-9 7H10Q12 7 13 5.5" stroke="#d8ecf2" stroke-width=".82"/>
+    </g>
+    <path d="M-26 -5L-27 -10H-25L-21 -5L-7 -3L-4 -6H4Q9 -6 12 .2Q13 4 7 4.3H-2Q-7 4 -9 .3L-24 -3L-25 0H-26Z"/>
+    <path d="M-22 -4.5L-9 -2L-4 1.6L10 2Q8 4 -3 3.6L-10 -.5Z" fill="#0a5970" stroke="none"/>
+    <path d="M-22 -4.6L-9 -2.1L-4 1.4L10 1.8" fill="none" stroke="#ffb947" stroke-width=".63"/>
+    <path d="M-6 -4.7H-1V.4H-4L-7 -1ZM.1 -5H4L4.9 .65H.1ZM5 -4.9Q9 -4.3 11.5 1L6 1Z" fill="#102d46"/>
+    <path d="M-5 -4H-2L-5 -1ZM.7 -4.4H3.5L1 -.6ZM6 -4Q9 -2.5 10.4 .3L7 -1Z" fill="#8edcf6" opacity=".84" stroke="none"/>
+    <path d="M-.45 1V3M5.6 1.4V3M-3 -6L-2 -7H1L2 -6Z" fill="#5a7586"/>
+    ${bell?'<path d="M-10 -3L-7 -6.8H.6L3 -5.8H-6L-8 -2Z" fill="#dcecf2"/><path d="M-9 -5.6H-6" stroke="#112838" stroke-width="1.3"/>':""}`;
+  return `<g class="roll-plane" data-family="Helicopter" data-design="${design}" fill="var(--mint)" stroke="#071c32" stroke-width=".42" stroke-linejoin="round">
+    <path class="landing-beam" d="M10 2l24 4v6Z" stroke="none" fill="#ffedab" opacity=".45"/>
+    ${cabin}
+    <path d="M0 -6V-10M-2 -9.7H2" fill="none" stroke="#b7cad7" stroke-width="1"/>
+    <g class="rotor-disc" transform="translate(0 -10) scale(1 .105)">
+      <circle r="23" opacity=".21" fill="#e6f9ff" stroke="#bad6e0"/>
+      <g class="main-rotor">${Array.from({length:blades},(_,i)=>`
+        <g transform="rotate(${360*i/blades})"><path d="M0 -.6L23 -1V1.6L0 .6Z" fill="#ebf7fc"/>
+        <path d="M20 0h2.8" stroke="#ffc34b" stroke-width="2.6"/></g>`).join("")}</g>
+    </g>
+    <g transform="translate(${tail} -4.5)">
+      <circle r="3.8" fill="#e2f4fa" opacity=".24"/>
+      <g class="tail-rotor" stroke-width="1">${[0,...(twin?[90]:[])].map(angle=>`
+        <g transform="rotate(${angle})"><path d="M-3.7 0H3.7" stroke="#e5f2ff"/>
+        <path d="M-3.7 0h1M2.7 0h1" stroke="#fa674f"/></g>`).join("")}</g>
+      <circle r=".8" fill="#294457"/>
+    </g>
+    <circle class="nav-light" cx="${tail-1}" cy="${twin?-11:robinson?-9:-10}" r=".65" fill="#ff4747"/>
+    <circle cx="${twin?14:robinson?9:10.5}" cy="2" r=".65" fill="#fff6d7"/>
+    </g>`;
 }

@@ -47,7 +47,7 @@ const models = {
   PA18: "Piper Super Cub", PA22: "Piper PA-22", PA28: "Piper Cherokee",
   P28A: "Piper PA-28", P28R: "Piper Arrow", PA34: "Piper Seneca", PA44: "Piper Seminole",
   SR20: "Cirrus SR20", SR22: "Cirrus SR22", SLG2: "Sling 2", SLG4: "Sling 4",
-  B06: "Bell 206 family", B407: "Bell 407", B412: "Bell 412", B429: "Bell 429",
+  B06: "Bell 206 family", B206: "Bell 206", B407: "Bell 407", B412: "Bell 412", B429: "Bell 429",
   R22: "Robinson R22", R44: "Robinson R44", R66: "Robinson R66",
   EC30: "Airbus EC130 / H130", EC35: "Airbus EC135 / H135", EC45: "Airbus EC145 / H145",
   AS50: "Airbus AS350 / H125", AS55: "Airbus AS355", A109: "Leonardo AW109",

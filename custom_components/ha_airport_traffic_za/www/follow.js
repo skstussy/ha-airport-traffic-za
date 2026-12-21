@@ -397,7 +397,7 @@ export function showHistory(card, track, index=0) {
     journeyAction(card,"journey");
   if (track.airport && track.target) {
     const {key,time,batch}=track.target;
-    const queue=card.session.clips.filter(c=>c.p.key===key && c.p.time===time && (c.end || c.rotor));
+    const queue=card.session.clips.filter(c=>c.p.key===key && (!track.target.id || c.p.id===track.target.id) && c.p.time===time && (c.end || c.rotor));
     if (queue.length) {
       Object.assign(card.replay,{queue,illustrate:true});
       selectMovement(card.replay,0,true,card.rate);

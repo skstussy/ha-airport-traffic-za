@@ -6,10 +6,12 @@ import { openFavourites } from "./favourites.js";
 import { operationsBoard } from "./weather.js";
 import { archiveIdentity, applyArchiveTypes } from "./identification.js";
 import { identityCheck } from "./tracking.js";
-import { animateStrips, rollStrip } from "./airport-motion.js";
+import { animateStrips, rollStrip, runwayClips } from "./airport-motion.js";
 import { helicopter, rotorLeg, rotorPhase } from "./rotor.js";
 import { buildJourney, sceneCategory } from "./journey.js";
-import { showHistory } from "./follow.js";
+import { airborneScenes, supported } from "./scenes.js";
+import { recordingMatches } from "./runway-evidence.js";
+import { indexFlights, showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
 function favourites(card) {
@@ -34,6 +36,7 @@ export function toolbar(card) {
     <button data-action="activity">Activity</button>
     <button data-action="movement-library">Runway replays</button>
     <button data-action="daily" title="Play the best supported movements recorded today">Today’s highlights</button>
+    <button data-action="scenes">Highlights library</button>
     <button data-action="operations">Runways</button>
     ${card.preview?"":'<button data-action="spotting">Spotting</button>'}
     <button data-action="favourites">★ Aircraft${card.stars?.length?" · "+card.stars.length:""}</button>
@@ -44,11 +47,12 @@ export function toolbar(card) {
 const normal = v => v.toLowerCase().replace(/[^a-z0-9]/g,"");
 // The demo runs only inside the dialog. It cannot become a saved track,
 // affect live Follow, or enter a favourite, export or movement count.
-function demo(card,box,out) {
+function demo(card,box,out,type="B06") {
+  const models={B06:"Bell 206",R44:"Robinson R44",A139:"AW139 twin"};
   box.stopDemo?.();
   const dialog=box.closest("dialog");
   const stamp=Date.now(),base=card.data?.airport_elevation_ft??0;
-  const fix={name:"Demo · Bell 206",type:"B06",x:0,y:0};
+  const fix={name:"Demo · "+models[type],type,x:0,y:0};
   const ground={...fix,ground:true,alt:base,speed:0,time:stamp-(out?60000:0)};
   const air={...fix,x:1.2,ground:false,alt:base+350,vertical:out?450:-450,speed:48,time:stamp-(out?0:60000)};
   const leg=rotorLeg({data:{airport_elevation_ft:base}},out?ground:air,out?air:ground);
@@ -58,7 +62,7 @@ function demo(card,box,out) {
   const duration=11000;
   box.insertAdjacentHTML("beforeend",`<div class="demo-panel">
     <output></output><input type="range" min="0" max="${duration}" value="0" aria-label="Demo progress">
-    <div class="clip-filters"><button class="demo-play"></button>
+    <div class="clip-filters"><select aria-label="Demo helicopter">${Object.entries(models).map(([k,name])=>`<option value="${k}" ${k===type?"selected":""}>${name}</option>`).join("")}</select><button class="demo-play"></button>
       <button class="demo-loop" aria-pressed="false">Loop</button>
       <button class="demo-expand">Fullscreen</button><button class="demo-close">Close demo</button>
     </div></div>`);
@@ -118,6 +122,7 @@ function demo(card,box,out) {
     dialog.scrollTop=0;
     frameScene();
   };
+  box.querySelector("select").onchange=e=>demo(card,box,out,e.target.value);
   box.stopDemo=()=>{
     observer.disconnect();
     cancelAnimationFrame(frame);
@@ -155,6 +160,7 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
+  if (action==="scenes") return browseScenes(card);
   if (action==="movement-library") return openActivity(card,false,false,true);
   if (action==="daily") return openActivity(card,false,true);
   if (action==="activity" || action==="operations") return openActivity(card,action==="operations");
@@ -199,7 +205,7 @@ export function openLibrary(card, action, filter=null) {
       const scope=card.shadowRoot.querySelector(".scope");
       const timeline=card.shadowRoot.querySelector(".timeline");
       // Leave space for the pinned Home Assistant header above the route.
-      if (scope && timeline && timeline.getBoundingClientRect().bottom-scope.getBoundingClientRect().top <= innerHeight-64)
+      if (scope && timeline && (card.replay?.journey || timeline.getBoundingClientRect().bottom-scope.getBoundingClientRect().top <= innerHeight-64))
         scope.scrollIntoView({block:"start"});
       else timeline?.scrollIntoView({block:"end"});
     }
@@ -341,11 +347,11 @@ export function openLibrary(card, action, filter=null) {
       if (!centre.hidden) {
         for (const button of highlights.children) {
           const name=button.dataset.scene,count=counts.get(name)||0;
-          button.textContent=name+" · "+count;
+          button.textContent=(name==="Hover"?"Low hover only":name)+" · "+count;
           button.setAttribute("aria-pressed",String(highlight===name));
           button.disabled=!count && highlight!==name;
         }
-        centre.querySelector("small").textContent=`${playable} playable · ${conflicts} to review`;
+        centre.querySelector("small").textContent=`${playable} playable · ${conflicts} to review · Hover within a landing or takeoff counts under that movement.`;
         if (!checking) queueMicrotask(inspectVisits);
       }
     }
@@ -745,4 +751,114 @@ function openActivity(card,operations=false,daily=false,library=false) {
     return;
   }
   date.onchange();
+}
+
+// Read one retained SAST day. Filtering and paging never request a fresh scan.
+function browseScenes(card) {
+  const dialog=document.createElement("dialog");
+  dialog.className="alerts library-dialog scene-library";
+  dialog.setAttribute("aria-label","Highlights library");
+  const categories=["All movements","Takeoffs","Landings","Approaches","Helicopters","Hover phases","Climbs","Turns","Descents"];
+  dialog.innerHTML=`<div class="alert-top"><strong>${esc(card.icao)} · Highlights library</strong>
+    <button class="dismiss" aria-label="Close">×</button></div>
+    <div class="library-body">
+      <input type="search" placeholder="Flight, registration, type or airline" aria-label="Find aircraft" maxlength="80">
+      <div class="scene-fields">
+        <select aria-label="Highlight date">${dateChoices(card.preview?2:168)}</select>
+        <select aria-label="Highlight movement">${categories.map(k=>`<option>${k}</option>`).join("")}</select>
+        <label>From · SAST<input type="time" value="00:00"></label>
+        <label>Through · SAST<input type="time" value="23:59"></label>
+      </div>
+      <small role="status"></small><div class="library-results"></div>
+    </div>`;
+  card.shadowRoot.append(dialog);
+  const [day,kind]=dialog.querySelectorAll("select");
+  const [search,from,to]=dialog.querySelectorAll("input");
+  const status=dialog.querySelector("[role=status]"),list=dialog.querySelector(".library-results");
+  const command=historyCommand(card);
+  let seq=0,rows=[],tracks,frames,selection;
+  const matches=c=>{
+    switch (kind.value) {
+      case "Takeoffs": return c.rotor==="out" || !c.airborne && !c.rotor && c.takeoff;
+      case "Landings": return c.rotor==="in" || !c.airborne && !c.rotor && !c.takeoff;
+      case "Helicopters": return !!c.rotor;
+      case "Hover phases": return !!c.rotor && !c.airborne;
+      case "Approaches": return c.kind==="Approach" || !c.airborne && !c.rotor && !c.takeoff && (c.leg.entry||0)<.39;
+      case "Climbs": return c.kind==="Climbing flight" || c.rotor==="rise";
+      case "Descents": return c.kind==="Descending flight" || c.rotor==="sink";
+      case "Turns": return c.kind==="Banking turn";
+      default:return true;
+    }
+  };
+  function draw() {
+    const q=normal(search.value),start=from.valueAsNumber,end=to.valueAsNumber+60000;
+    list.replaceChildren();
+    if (!(end>start)) {status.textContent="Choose increasing times on one day.";return;}
+    const items=rows.filter(c=>{
+      const p=c.p,time=(p.time+7200000)%86400000;
+      return time>=start && time<end && matches(c) &&
+        normal([p.name,p.registration,p.type,p.airline,p.id,c.end].join(" ")).includes(q);
+    });
+    status.textContent=items.length?`${items.length} playable · Report times in SAST · Motion illustrated`:"No supported scenes in this interval.";
+    function page(start) {
+      for (const c of items.slice(start,start+40)) {
+        const p=c.p,button=document.createElement("button");
+        button.className="scene-play";
+        const caption=[p.type,p.registration,c.end?"RWY "+c.end:"",c.airborne?"Between reports":c.confidence].filter(Boolean);
+        button.innerHTML=`<time>${clock(p.time,true)}</time><span><b>${esc(p.name||p.id)} · ${esc(c.kind)}</b>
+          <small>${esc(caption.join(" · "))}</small></span><strong>▶</strong>`;
+        button.onclick=()=>{
+          if (c.airborne || c.rotor) {
+            const points=tracks.get(p.trackKey);
+            selection={points,id:p.id,name:p.name||p.id,registration:p.registration,
+              startJourney:true,sceneStart:points[p.position-1].time,sceneHover:kind.value==="Hover phases"};
+          } else selection={airport:true,name:card.icao,id:"airport-replay",day:day.value,points:frames,
+            target:{key:p.key,id:p.id,time:p.time,batch:frames[c.index].time}};
+          dialog.close();
+        };
+        list.append(button);
+      }
+      if (items.length>start+40) {
+        const more=document.createElement("button");
+        more.className="watch";
+        more.textContent="Show more";
+        more.onclick=()=>{more.remove();page(start+40);};
+        list.append(more);
+      }
+    }
+    page(0);
+    list.scrollTop=0;
+  }
+  async function load() {
+    const token=++seq;
+    rows=[];list.replaceChildren();
+    status.textContent="Checking local reports…";
+    try {
+      const result=await card._hass.callWS({...command,day:day.value,from_minute:0,until_minute:1440});
+      if (seq!==token || !dialog.open || !dialog.isConnected) return;
+      frames=result.frames||[];
+      for (const frame of frames) for (const p of frame.planes) applyArchiveTypes(card,[p]);
+      tracks=indexFlights(frames);
+      const archive={icao:card.icao,data:card.data,session:{tracks}};
+      archive.session.matches=recordingMatches(archive,frames);
+      rows=runwayClips(archive,frames).filter(supported).concat(airborneScenes(archive,tracks))
+        .sort((a,b)=>b.p.time-a.p.time);
+      draw();
+    } catch {
+      if (seq===token) status.textContent="Could not load local history. Try another date.";
+    }
+  }
+  dialog.querySelector(".dismiss").onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    if (!dialog.isConnected) return;
+    dialog.remove();
+    if (selection && card.icao===command.icao) {
+      showHistory(card,selection);
+      card.shadowRoot.querySelector(".scope")?.scrollIntoView({block:"start"});
+    } else card.shadowRoot.querySelector('[data-action="scenes"]')?.focus({preventScroll:true});
+  };
+  day.onchange=load;
+  search.oninput=kind.onchange=from.oninput=to.oninput=draw;
+  dialog.showModal();
+  load();
 }

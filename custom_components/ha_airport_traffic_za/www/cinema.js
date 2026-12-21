@@ -195,8 +195,8 @@ export function scenery(night,icao,setting="Airport") {
       <path fill="${far}" d="M0 40Q30 28 55 35T110 34T165 33T240 34T320 32V45H0Z"/>
       ${setting==="Urban"?city().join(""):setting==="Mountain"?`<path fill="${far}" d="M0 40L48 12L62 19L73 15L94 27L131 9L150 23L174 14L190 23L227 13L240 26L270 15L320 32V45H0Z"/>
         <path fill="${near}" d="M0 39L42 23L80 37L118 24L157 37L196 27L225 34L248 23L279 32L303 24L320 34V45H0Z"/>`:
-      coast?`<path fill="${night?"#134566":"#327f9b"}" d="M0 34H320V45H0Z"/>
-        <path d="M0 36H320M0 40H320M0 43H320" fill="none" stroke="#a8dbe6" opacity=".6" stroke-width=".5" stroke-dasharray="7 19 3 8 12 6"/>
+      coast?`<path fill="${night?"#134566":"#327f9b"}" d="M-100 34H420V45H-100Z"/>
+        <path d="M-100 36H420M-100 40H420M-100 43H420" fill="none" stroke="#a8dbe6" opacity=".6" stroke-width=".5" stroke-dasharray="7 19 3 8 12 6"/>
         <path d="M63 39h8l-2 1h-4ZM67 32v6h-4ZM161 37h6l-2 1h-3ZM247 39h8l-2 1h-4ZM251 32v6h-4Z" fill="#e3edf1"/>`:
         `<path d="M0 40Q42 29 91 40T162 38T255 38T320 36V45H0Z" fill="${near}"/>`}
     </g>`;

@@ -24,6 +24,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.47.0
+
+- **Highlights library** opens individual runway movements, approaches, helicopter scenes, climbs, descents and turns. Filter a retained day by aircraft and SAST time.
+- **Helicopter graphics** distinguish Robinson, Bell 206 and wheeled twin-engine aircraft. Compare the three animated demos in Flight history.
+- **Airport TV** varies aircraft and scenes during quiet periods, pauses between repeats and resumes eligible live coverage in Automatic mode.
+- **Replay map** follows the illustrated flight alongside recorded TV highlights. Switch to live radar without restarting the film.
+- **Follow** offers Balanced, Film and Radar sizes for inline journeys, alongside the interactive flight profile.
+
+Uses the existing local archive and free feed. Native Home Assistant appearance and Midnight remain available. [See the controls and limitations](docs/guide.md#new-controls-in-0470).
+
 ## What’s new in 0.46.0
 
 - **Helicopter highlights** in Flight history count visits with a landing, takeoff, hover or airborne scene. Choose a category and open a visit to start at that event.

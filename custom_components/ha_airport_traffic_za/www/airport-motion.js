@@ -1,5 +1,5 @@
 // Purely visual transitions. Never append synthetic points to a recording.
-import { animateRotor, rotorSetting, helicopter, rotorLeg, rotorAt } from "./rotor.js";
+import { helicopterProfile, animateRotor, rotorSetting, helicopter, rotorLeg, rotorAt } from "./rotor.js";
 import { animateScenery, runwayEnd, runwayScene, engineVoice, scenery, livery } from "./cinema.js";
 import { extendedEvidence } from "./approach.js";
 import runways from "./runways.js";
@@ -142,36 +142,7 @@ function profile(type,airline) {
   const light=family==="Light aircraft" || family==="Turboprop";
   const twin=family==="Twin turboprop";
   const business=family==="Business jet";
-  if (family==="Helicopter") return `<g class="roll-plane" data-family="Helicopter" fill="var(--mint)" stroke="#071c32" stroke-width=".42" stroke-linejoin="round">
-    <path class="landing-beam" d="M10 2l24 4v6Z" stroke="none" fill="#ffedab" opacity=".45"/>
-    <g fill="none" stroke-linecap="round">
-      <path d="M-5 3L-6 6H9L11 5M6 3L7 6" stroke="#708999" stroke-width=".85"/>
-      <path d="M-4 3L-6 7M6 3L8 7M-9 7H10Q12 7 13 5.5" stroke-width="1.45"/>
-      <path d="M-4 3L-6 7M6 3L8 7M-9 7H10Q12 7 13 5.5" stroke="#d8ecf2" stroke-width=".82"/>
-    </g>
-    <path d="M-26 -5L-27 -10H-25L-21 -5L-7 -3L-4 -6H4Q9 -6 12 .2Q13 4 7 4.3H-2Q-7 4 -9 .3L-24 -3L-25 0H-26Z"/>
-    <path d="M-22 -4.5L-9 -2L-4 1.6L10 2Q8 4 -3 3.6L-10 -.5Z" fill="#0a5970" stroke="none"/>
-    <path d="M-22 -4.6L-9 -2.1L-4 1.4L10 1.8" fill="none" stroke="#ffb947" stroke-width=".63"/>
-    <path d="M-6 -4.7H-1V.4H-4L-7 -1ZM.1 -5H4L4.9 .65H.1ZM5 -4.9Q9 -4.3 11.5 1L6 1Z" fill="#102d46"/>
-    <path d="M-5 -4H-2L-5 -1ZM.7 -4.4H3.5L1 -.6ZM6 -4Q9 -2.5 10.4 .3L7 -1Z" fill="#8edcf6" opacity=".84" stroke="none"/>
-    <path d="M-.45 1V3M5.6 1.4V3M-3 -6L-2 -7H1L2 -6Z" fill="#5a7586"/>
-    <path d="M0 -7V-10M-2 -9.7H2" fill="none" stroke="#b7cad7" stroke-width="1"/>
-    <g class="rotor-disc" transform="translate(0 -10) scale(1 .105)">
-      <ellipse rx="23" ry="23" opacity=".23" fill="#e6f9ff" stroke="#bad6e0"/>
-      <g class="main-rotor">
-        <path d="M-23 -1.6L23 -1V1.6L-23 1Z" fill="#ebf7fc"/>
-        <path d="M-22 0h2M20 0h2" stroke="#ffc34b" stroke-width="3"/>
-      </g>
-    </g>
-    <g transform="translate(-25 -4.5)">
-      <circle r="4" fill="#e2f4fa" opacity=".21"/>
-      <g class="tail-rotor" stroke-width="1"><path d="M-3.9 0H3.9M0 -3.9V3.9" stroke="#e5f2ff"/>
-        <path d="M-4 0h1M3 0h1M0 -4v1M0 3v1" stroke="#fa674f"/></g>
-      <circle r=".8" fill="#294457"/>
-    </g>
-    <circle class="nav-light" cx="-26" cy="-10" r=".58" fill="#ff4747"/>
-    <circle cx="10.5" cy="2" r=".62" fill="#fff6d7"/>
-    </g>`;
+  if (family==="Helicopter") return helicopterProfile(type);
   const quad=/^(A34.|A388|B74.)$/.test(type);
   const upperDeck=type==="A388" || /^B74/.test(type);
   const airbus=/^A3/.test(type),boeing=/^B7/.test(type),embraer=/^E(1|2|7|9)/.test(type);
@@ -274,7 +245,17 @@ function rotorStrip(m,card) {
 }
 
 export function rollStrip(plans,card) {
-  return plans.filter(m=>m.end || m.rotor).map(m=>{
+  return plans.filter(m=>m.end || m.rotor || m.airborne).map(m=>{
+    if (m.airborne && !m.rotor) {
+      const sky=conditions(m,card);
+      return `<div class="roll-strip flyby" data-slot="0" data-slots="1" data-poses="${esc(JSON.stringify(m.frames))}">
+        <small>Illustration · ${esc(m.p.name||m.p.id)} · ${esc(m.kind)} · Between reports</small>
+        <svg viewBox="0 0 320 64" role="img" aria-label="Illustrated ${esc(m.kind)}">
+          ${sky}${scenery(sky.includes("night-lights"),card.icao,"Countryside")}
+          <path fill="#274940" d="M0 44H320V64H0Z"/>
+          ${profile(identityCheck(m.p).type,m.p.airline)}
+        </svg></div>`;
+    }
     if (m.rotor) return rotorStrip(m,card);
     if (helicopter(m.p) && !identityCheck(m.p).warning) return "";
     const scene=runwayScene(m,card && strip(card,m.end)?.angle), sky=conditions(m,card)+scene.clouds;
@@ -598,6 +579,12 @@ export function animateStrips(root,base) {
           ({offset,opacity:active===view?1:0,easing:"steps(1,end)"})),opts);
     }
     const plane=el.querySelector(".roll-plane");
+    if (el.classList.contains("flyby")) {
+      plane.animate(JSON.parse(el.dataset.poses).map(([offset,x,y,pitch,bank])=>({
+        offset,transform:`translate(${x}px,${y}px) rotate(${pitch}deg) scaleY(${Math.cos(bank*Math.PI/180)})`
+      })),opts);
+      continue;
+    }
     const flap=el.querySelector(".roll-flap"),spoiler=el.querySelector(".roll-spoiler");
     if (flap) {
       flap.style.transformOrigin="-8px 3px";
