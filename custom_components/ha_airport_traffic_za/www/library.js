@@ -103,11 +103,23 @@ function demo(card,box,out) {
     draw();
   };
   loop.onclick=()=>loop.setAttribute("aria-pressed",String(loop.getAttribute("aria-pressed")!=="true"));
+  // The camera centres the model at x=160. Narrow the field of view in
+  // portrait mode while keeping both rotor tips and the pad in frame.
+  const scene=box.querySelector(".rotor-strip>svg");
+  const frameScene=()=>{
+    const width=dialog.classList.contains("demo-full")?
+      Math.min(160,Math.max(88,Math.round(scene.clientWidth*64/Math.max(1,scene.clientHeight)))):160;
+    scene.setAttribute("viewBox",`${160-width/2} 0 ${width} 64`);
+  };
+  const observer=new ResizeObserver(frameScene);
+  observer.observe(scene);
   expand.onclick=()=>{
     expand.textContent=dialog.classList.toggle("demo-full")?"Exit fullscreen":"Fullscreen";
     dialog.scrollTop=0;
+    frameScene();
   };
   box.stopDemo=()=>{
+    observer.disconnect();
     cancelAnimationFrame(frame);
     for (const a of animations) a.cancel();
     dialog.classList.remove("demo-full");

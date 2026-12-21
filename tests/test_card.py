@@ -5197,6 +5197,8 @@ def test_helicopter_journey_and_discovery(browser, width):
         loc(".demo-expand").click()
         assert loc(".demo-full").is_visible()
         assert loc(".demo-full").evaluate("e=>e.scrollWidth<=e.clientWidth+2")
+        if width < 500:
+            assert stage.locator("> svg").evaluate("e=>e.viewBox.baseVal.width<=100")
         loc(".demo-close").click()
         assert not loc(".rotor-demo svg").count()
     loc(".record").click()

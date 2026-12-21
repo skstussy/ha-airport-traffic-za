@@ -611,7 +611,7 @@ main.expanded{display:block}
 .library-dialog.demo-full[open]{position:fixed;inset:0;margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;box-sizing:border-box;border-radius:0}
 .library-dialog.demo-full .library-body>:not(.rotor-demo),.library-dialog.demo-full>.alert-top{display:none}
 .library-dialog.demo-full .library-body{display:grid;align-items:center;min-height:calc(100dvh - 32px)}
-.demo-full .rotor-demo .roll-strip>svg{width:100%;height:clamp(130px,calc(100dvh - 240px),70dvh);max-height:none}
+.demo-full .rotor-demo .roll-strip>svg{width:100%;height:min(70vw,clamp(130px,calc(100dvh - 240px),70dvh));max-height:none}
 .demo-full .demo-panel{max-width:740px;margin:auto}
 .rotor-strip[data-rotor=flight] .landing-beam{display:none}
 .rotor-strip[data-rotor=flight] .roll-shadow{opacity:.18}
