@@ -598,10 +598,23 @@ main.expanded{display:block}
 .history-date,.range-fields,.rank,.axis{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .history-date small{text-align:right}
 .rotor-tools{margin-top:8px}
-.rotor-demo:not(:empty)+.library-results{max-height:32dvh}
-.rotor-demo .roll-strip>svg{max-height:148px}
+.library-dialog.rotor-open,.library-dialog:has(.rotor-demo:not(:empty)){width:min(94vw,680px)}
+.rotor-centre:not([hidden]){display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.rotor-centre small,.library-results .scene-badge,.demo-panel output{color:var(--mint);font-weight:600}
+.rotor-demo .roll-strip>svg{max-height:210px}
 .rotor-demo .roll-strip small{display:block;line-height:1.5}
-.library-dialog:has(.rotor-demo:not(:empty)) .library-body{min-height:0;overflow:auto}
+.library-dialog:has(.rotor-demo:not(:empty)),.library-dialog.rotor-open{overflow:auto;overscroll-behavior:contain}
+.library-dialog:has(.rotor-demo:not(:empty)) .library-results,.library-dialog.rotor-open .library-results{max-height:none;overflow:visible}
+.demo-panel{display:grid;gap:6px;padding:8px 0;text-align:center}
+.demo-panel .clip-filters{justify-content:center;flex-wrap:wrap}
+.library-body .demo-panel input{padding:0;margin:0;accent-color:var(--mint)}
+.library-dialog.demo-full[open]{position:fixed;inset:0;margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;box-sizing:border-box;border-radius:0}
+.library-dialog.demo-full .library-body>:not(.rotor-demo),.library-dialog.demo-full>.alert-top{display:none}
+.library-dialog.demo-full .library-body{display:grid;align-items:center;min-height:calc(100dvh - 32px)}
+.demo-full .rotor-demo .roll-strip>svg{width:100%;height:clamp(130px,calc(100dvh - 240px),70dvh);max-height:none}
+.demo-full .demo-panel{max-width:740px;margin:auto}
+.rotor-strip[data-rotor=flight] .landing-beam{display:none}
+.rotor-strip[data-rotor=flight] .roll-shadow{opacity:.18}
 .library-dialog select{max-width:100%;font-size:13px}
 .activity select{width:100%}
 .activity-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}

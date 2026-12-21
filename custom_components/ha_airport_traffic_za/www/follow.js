@@ -1,7 +1,7 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
 import { traceCurve, approachPlan, flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
-import { animateJourney, journeyAction, journeyCentre, journeyControls, liveUpdates } from "./journey.js";
+import { animateJourney, extendJourney, journeyAction, journeyCentre, journeyControls, landingButton, liveUpdates } from "./journey.js";
 import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
 import { flightScales, approachDisplay, extendedEvidence, geometry } from "./approach.js";
@@ -96,6 +96,7 @@ async function includeHistory(card,session) {
     if (!older.every((p,j)=>[p.time,p.x,p.y].every(Number.isFinite) &&
         p.time<live.time && (!j || p.time>older[j-1].time))) return;
     live.gap=!!track.points[i].gap || live.time-older.at(-1).time>interval(card)+120000;
+    live.priorGap=live.gap;
     live.break_reason=track.points[i].break_reason;
     live.station ||= track.points[i].station;
     session.points=[...older,...session.points].slice(-limit);
@@ -267,6 +268,7 @@ export function updateFollow(card) {
       ground: !!p.ground, phase: phase(p), approach: !!p.approach, final:p.approach==="final", likely:p.approach==="likely", event:p.airport_event,
       speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
       break_reason:s.missed?"missing":"delay",
+      priorGap:revised && !!prev.priorGap,
       gap: revised?prev.gap:!!s.missed || !!prev && time - prev.time > interval(card) + 120000 });
     s.points = s.points.slice(-limit);
     s.missed = false;
@@ -276,6 +278,7 @@ export function updateFollow(card) {
   }
   const last = s.points.at(-1);
   if (!last) return stopFollow(card);
+  extendJourney(card);
   const overdue = last.time + interval(card) + 150000;
   const lost = !valid || !!s.missed || now >= overdue;
   if (lost && !card.lost) {
@@ -463,7 +466,7 @@ export function replayAction(card, action, index) {
   if (action === "skip-gaps") card.skipGaps = !card.skipGaps;
   if (["smooth","rate","timed","skip-gaps"].includes(action) && !card.replay) return;
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
-  if (!card.session.airport && (action==="journey" || r.journey)) {
+  if (!card.session.airport && (action==="journey" || action==="watch-landing" || r.journey)) {
     journeyAction(card,action,index);
     return;
   }
@@ -672,6 +675,7 @@ export function timeline(card, compact = false) {
     <div class="play-options">
       ${back}
       ${!airport && !card.director?'<button data-action="journey" title="Play the complete recorded visit with supported runway illustrations">Play journey</button>':""}
+      ${landingButton(card)}
       <button data-action="previous" aria-label="Previous report" ${index === 0 ? "disabled" : ""}>◀</button>
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
       <button data-action="rate" title="Playback speed · 1× plays one ${card.timed ? "recorded minute" : "report"} per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
@@ -781,7 +785,7 @@ function signal(card) {
     return ["amber", "Delayed", delayed ? "Radar refresh overdue" : next];
   if (last.uncertain) return ["amber", "Low confidence", next];
   if (age >= Math.min(90000, period)) return ["awaiting", "Awaiting refresh", next];
-  return ["mint", last.gap ? "Contact restored" : "Tracking", next];
+  return ["mint", last.priorGap?"Tracking · Prior gap":last.gap ? "Contact restored" : "Tracking", next];
 }
 
 function signalLabel(card) {
@@ -790,7 +794,7 @@ function signalLabel(card) {
 }
 
 function elapsedTime(start, end) {
-  const elapsed = Math.max(0, Math.floor((end - start) / 1000));
+  const elapsed = Math.max(0, Math.round((end - start) / 1000));
   const hours=Math.floor(elapsed/3600);
   return (hours?hours+"h ":"")+Math.floor(elapsed%3600/60)+"m "+elapsed%60+"s";
 }
@@ -1561,6 +1565,7 @@ function airportPanel(card,compact) {
 function contactNote(card,fix) {
   if (card.replay || (!card.lost && !fix.gap)) return "";
   const lost=card.lost;
+  if (!lost && fix.priorGap) return '<small class="contact-note">Prior coverage gap · Before Follow began</small>';
   return `<small class="contact-note ${lost?"amber":"mint"}" role="status">
     ${lost?`Last contact · ${clock(fix.time,true)} SAST`:
     `Contact restored · ${clock(fix.time,true)} SAST · Track resumes after a gap`}</small>`;

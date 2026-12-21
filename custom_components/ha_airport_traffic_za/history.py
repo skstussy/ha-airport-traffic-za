@@ -1041,11 +1041,40 @@ class FlightHistory:
         minutes=None,
         interval=210,
         follow=None,
+        visits=None,
         profile=None,
         include_weather=False,
     ):
         now = now or datetime.now(UTC)
         self.prune(now)
+        if visits:
+            # Small, permission-checked batches for the replay browser. No
+            # station data or additional provider requests are needed here.
+            fields = (
+                "time",
+                "x",
+                "y",
+                "alt",
+                "speed",
+                "vertical",
+                "track",
+                "ground",
+                "type",
+                "uncertain",
+                "maneuver",
+                "gap",
+                "airline",
+            )
+            return {
+                "visits": {
+                    k: [
+                        {f: point[f] for f in fields if f in point}
+                        for point in self.tracks[k]["points"]
+                    ]
+                    for k in visits[:24]
+                    if k in self.tracks
+                }
+            }
         if profile:
             return {"profile": self.profile(profile)}
         if key is not None or follow:

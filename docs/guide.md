@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.44.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.45.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,26 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.45.0
+
+### Find a playable helicopter visit
+
+Open **Flight history → Helicopters**. Choose **Playable only** to see visits with a flight, hover, takeoff or landing scene. Choose **Check identification** to inspect flagged records separately. Use the search box or date selector to narrow either list. The card checks saved reports in small batches on your own Home Assistant server.
+
+**Demo takeoff** and **Demo landing** open a synthetic Bell 206. Pause or drag the slider to examine a phase. **Loop** repeats playback. **Fullscreen** expands the player to the dashboard window. Escape returns to the dialog. **Close demo** removes the player. Reduced motion starts the player paused.
+
+### Understand the flight and landing scenes
+
+**Flight** shows the helicopter between compatible airborne reports. The illustrated bank follows the same curved path as the map. Relative height, scenery and shadows are illustrative. In the fullscreen cockpit, **Auto** uses Split for airborne helicopter scenes and Cinema for vertical movements.
+
+**Estimated transition** can appear when a remote ground report has no usable site elevation. The card requires a stationary or slow ground report plus two consecutive airborne reports showing descent and deceleration, or climb and acceleration. The ground leg must fit the observed speed and time and cannot exceed 10 km. No interval may exceed 330 seconds. A missing scan, conflicting identification or signal loss cannot establish a landing. The pad and timing are illustrative. Intermediate altitude stays blank when elevation is unknown. The original observations remain unchanged.
+
+### Keep following live updates
+
+During live **Follow**, choose **Play journey**. New reports extend the manual Journey timeline, including while paused. Choose **Latest report** to seek to its end, **Watch landing** to replay a supported arrival at the latest ground transition, or **Go live** to resume tracking. Archived visits and ordinary report replay keep their original timelines.
+
+For a dedicated TV programme select **Director settings → Airport TV programme → Helicopters only**. Live helicopters take priority. During quiet periods the director uses up to ten recent helicopter clips from local history over the last 24 hours. With no suitable clips it waits for live traffic. The separate **Helicopters** priority still allows other aircraft in mixed programmes.
 
 ## New controls in 0.44.0
 

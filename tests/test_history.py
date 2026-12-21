@@ -157,6 +157,9 @@ def test_history_gaps_and_expiry():
     assert len(rows) == 1 and rows[0]["count"] == 2
     key = rows[0]["key"]
     track = h.read(key, NOW + timedelta(seconds=425))["track"]
+    preview = h.read(now=NOW + timedelta(seconds=425), visits=[key, "expired"])["visits"]
+    assert list(preview) == [key] and preview[key][1]["gap"]
+    assert not {"station", "latitude", "longitude", "private"} & preview[key][0].keys()
     assert track["points"][1]["gap"] and track["points"][0]["x"] == 4.2
     assert all(k not in json.dumps(track) for k in ["latitude", "longitude", "private"])
     assert h.read(key, NOW + timedelta(hours=2))["track"]["points"] == track["points"][-1:]

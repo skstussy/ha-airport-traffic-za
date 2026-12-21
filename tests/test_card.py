@@ -3143,7 +3143,7 @@ def test_automatic_replay_and_restored_contact(browser):
     page.evaluate("report(true)")
     assert "Contact restored" in page.locator(".journey-contact").inner_text()
     assert "1 new live report" in page.locator(".journey-contact").inner_text()
-    assert page.evaluate("card.session.points.length===card.replay.points.length+1")
+    assert page.evaluate("card.session.points.length===card.replay.points.length")
     page.locator("[data-action=live-follow]").click()
     assert page.evaluate("!card.replay && !card.lost && !!card.follow")
     assert not errors
@@ -3161,7 +3161,7 @@ def test_follow_with_retained_track(browser, width):
       const time=Date.parse(plane.observed);
       const points=[-420000,-210000,0].map((offset,i)=>({
         time:time+offset,x:plane.east_km+2-i,y:plane.north_km,track:38,alt:5200-1000*i,
-        speed:173-i*3,vertical:-600,type:"SLH4",gap:i===1,phase:"Descending",
+        speed:173-i*3,vertical:-600,type:"SLH4",gap:i===2,phase:"Descending",
         station:{observed:new Date(time+offset-15000).toISOString(),wind:340,speed_kt:8+i,visibility_km:10}
       }));
       window.bad=false;
@@ -3179,6 +3179,8 @@ def test_follow_with_retained_track(browser, width):
     panel = page.locator(".tracker")
     assert "2 from history · 1 during Follow" in panel.locator(".track-source").inner_text()
     assert "1 coverage gap" in panel.inner_text()
+    assert "Prior coverage gap" in panel.inner_text()
+    assert "Contact restored" not in panel.inner_text()
     assert page.evaluate("card.session.points.length===3")
     assert panel.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     page.locator(".timeline [data-action=previous]").click()
@@ -4805,6 +4807,7 @@ def test_complete_journey_and_evidence(browser, width):
     assert "Coverage gap" in loc(".journey-body").first.inner_text()
     assert "1m 20s" in loc(".journey-body").first.inner_text()
     loc(".journey-body").first.get_by_text("Jump to next report").click()
+    assert not loc(".journey-body").first.get_by_text("Jump to next report").count()
     assert page.evaluate("card.replay.index===1 && !card.replay.playing")
     page.evaluate("journeyTest(false,false,true)")
     loc("[data-action=journey]").first.click()
@@ -5138,8 +5141,11 @@ def test_helicopter_journey_and_discovery(browser, width):
       const points=[ground,air,{...air,x:3.6,vertical:-300,time:start+120000},{...ground,x:4,time:start+180000}];
       window.rotorVisit={...fix,points,start,end:Date.now(),count:4};
       window.scans=points.map(p=>({time:p.time,planes:[{...p}]}));
+      const summary={...rotorVisit,points:undefined};
       h.callWS=async msg=>msg.track?{track:structuredClone(rotorVisit)}:
-        msg.until_minute?{frames:structuredClone(scans)}:{tracks:[rotorVisit,{...rotorVisit,key:"jet",type:"B738"}]};
+        msg.visits?{visits:{rotor:structuredClone(points)}}:
+        msg.until_minute?{frames:structuredClone(scans)}:{tracks:[summary,
+          {...summary,key:"conflict",name:"SFR123"},{...summary,key:"jet",type:"B738"}]};
       card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<500?"ha":"midnight"});
       card.hass=h;
       const {rotorLeg}=await import(path+"/rotor.js");
@@ -5164,8 +5170,14 @@ def test_helicopter_journey_and_discovery(browser, width):
     )
     loc = page.locator
     loc("[data-action=flight-history]").click()
-    assert loc(".record").count() == 2
+    assert loc(".record").count() == 3
     loc(".rotor-filter").click()
+    assert loc(".record").count() == 1
+    assert "takeoff" in loc(".scene-badge").inner_text()
+    assert "landing" in loc(".scene-badge").inner_text()
+    loc(".rotor-centre select").select_option("review")
+    assert "SFR123" in loc(".record").inner_text()
+    loc(".rotor-centre select").select_option("play")
     assert loc(".record").count() == 1
     for direction in ["out", "in"]:
         loc(f"[data-demo={direction}]").click()
@@ -5175,6 +5187,18 @@ def test_helicopter_journey_and_discovery(browser, width):
         assert stage.evaluate("""e=>[".main-rotor",".tail-rotor",".roll-plane",".roll-shadow",".rotor-camera"]
           .every(s=>e.querySelector(s).getAnimations().length>0)""")
         assert page.evaluate("!card.replay && !card.session")
+        loc(".demo-play").click()
+        loc(".demo-panel input").fill("5500")
+        phase = "Hover" if direction == "in" else "Transition"
+        assert phase in loc(".demo-panel output").inner_text()
+        assert loc(".demo-play").inner_text() == "Play"
+        loc(".demo-loop").click()
+        assert loc(".demo-loop").get_attribute("aria-pressed") == "true"
+        loc(".demo-expand").click()
+        assert loc(".demo-full").is_visible()
+        assert loc(".demo-full").evaluate("e=>e.scrollWidth<=e.clientWidth+2")
+        loc(".demo-close").click()
+        assert not loc(".rotor-demo svg").count()
     loc(".record").click()
     loc(".journey-player").first.wait_for()
     assert page.evaluate(
@@ -5190,6 +5214,9 @@ def test_helicopter_journey_and_discovery(browser, width):
         loc("[data-action=journey-layout]").click()
     assert page.evaluate("card.replay.journey.auto")
     assert loc(".journey-stage .main-rotor").is_visible()
+    loc("[data-journey]").first.fill("90")
+    assert loc(".journey-stage .rotor-strip").get_attribute("data-rotor") == "flight"
+    assert "Simulated" in loc("[data-journey-phase]").first.inner_text()
     loc(".chapters").get_by_text("Vertical descent", exact=True).click()
     assert "Vertical descent" in loc("[data-journey-phase]").first.inner_text()
     assert loc(".journey-stage .rotor-strip").get_attribute("data-rotor") == "in"
@@ -5231,13 +5258,13 @@ def test_rotor_tv_and_live_only_queue(browser):
     loc = page.locator
     page.get_by_label("Automatic airport director").click()
     page.get_by_label("Airport TV", exact=True).click()
-    for program in ["Highlights only", "Live only"]:
+    for program in ["Highlights only", "Helicopters only", "Live only"]:
         page.get_by_label("Director settings").click()
         loc(".director-dialog select[name=priority]").select_option("Helicopters")
         loc(".director-dialog select[name=program]").select_option(program)
         loc(".director-dialog .watch").click()
         loc(".director-dialog").wait_for(state="detached")
-        if program == "Highlights only":
+        if program != "Live only":
             loc(".tv-stage .main-rotor").wait_for()
             assert "Helicopter" in loc(".tv-queue").inner_text()
             loc("[data-action=tv-next]").click()
@@ -5263,5 +5290,78 @@ def test_rotor_tv_and_live_only_queue(browser):
     page.clock.fast_forward(12000)
     page.evaluate("card.tick()")
     assert not loc(".tv-stage").count()
+    page.get_by_label("Director settings").click()
+    loc(".director-dialog select[name=priority]").select_option("Balanced")
+    loc(".director-dialog select[name=program]").select_option("Helicopters only")
+    loc(".director-dialog .watch").click()
+    loc(".director-dialog").wait_for(state="detached")
+    page.evaluate("""()=>{
+      report(false);
+      const s=card._hass.states["sensor.cpt_airborne"],a=s.attributes;
+      const jet={...a.aircraft[0],id:"jet",aircraft_type:"B738",approach:"final"};
+      card.hass={...card._hass,states:{...card._hass.states,"sensor.cpt_airborne":
+        {...s,attributes:{...a,aircraft:[jet,...a.aircraft]}}}};
+    }""")
+    assert page.evaluate("card.follow==='rotor' && !card.director.more")
+    assert not errors
+    page.close()
+
+
+def test_remote_helicopter_and_live_journey(browser):
+    page, errors = open_dashboard(browser, 1200)
+    page.evaluate(
+        """async ([h,path])=>{
+      const {rotorAt}=await import(path+"/rotor.js");
+      const {startFollow,replayAction}=await import(path+"/follow.js");
+      window.card=document.querySelector("airport-traffic-za");
+      const s=h.states["sensor.cpt_airborne"];
+      const base={id:"rotor",callsign:"ZSABC",registration:"ZS-ABC",aircraft_type:"R44",
+        north_km:0,track:90,ground:false};
+      window.report=(x,alt,speed)=>{
+        const time=new Date().toISOString();
+        const plane={...base,east_km:x,altitude_ft:alt,speed_kt:speed,ground:alt===0,
+          observed:time,distance_km:x,vertical_fpm:null};
+        card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...s,
+          attributes:{...s.attributes,aircraft:[plane],updated:time}}}};
+      };
+      card.setConfig({entity:"sensor.cpt_airborne"});
+      report(12.8,1750,112);
+      startFollow(card,"rotor");
+      card.render();
+      window.startJourney=()=>{
+        replayAction(card,"journey");
+        replayAction(card,"seek-journey",75);
+        card.render();
+      };
+      window.check=()=>{
+        const points=card.replay.points;
+        const [a,b,c]=points;
+        const landing=rotorAt(card,points,1);
+        const climb=points.slice().reverse().map((p,i)=>({...p,time:points[i].time}));
+        return landing?.rotor==="in" && landing.base===null &&
+          landing.confidence==="Estimated transition" && rotorAt(card,climb,0)?.rotor==="out" &&
+          !rotorAt(card,[b,c],0) && !rotorAt(card,[a,{...b,gap:true},c],1) &&
+          !rotorAt(card,[a,b,{...c,x:26}],1) && !rotorAt(card,[a,b,{...c,uncertain:true}],1) &&
+          !rotorAt(card,[{...a,speed:60},b,c],1) && !rotorAt(card,[{...a,alt:450},b,c],1) &&
+          !rotorAt(card,[a,b,{...c,registration:"ZS-XYZ"}],1);
+      };
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    page.clock.fast_forward(210000)
+    page.evaluate("report(14.4,925,94);startJourney()")
+    rail = page.locator("[data-journey]").first
+    assert float(rail.input_value()) == 75
+    page.clock.fast_forward(210000)
+    page.evaluate("report(18.2,0,0)")
+    assert page.evaluate("check()")
+    assert float(rail.input_value()) == 75
+    assert float(rail.get_attribute("max")) >= 420
+    assert not page.evaluate("card.replay.playing")
+    page.locator('[data-action="watch-landing"]').first.click()
+    assert page.evaluate("card.replay.playing && card.replay.journey.slot===1")
+    assert "Estimated transition" in page.locator(".journey-body").first.inner_text()
+    rail.fill("320")
+    assert "ft MSL" not in page.locator("[data-journey-phase]").first.inner_text()
     assert not errors
     page.close()

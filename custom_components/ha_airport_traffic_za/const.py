@@ -3,7 +3,7 @@
 from typing import NamedTuple
 
 DOMAIN = "ha_airport_traffic_za"
-VERSION = "0.44.0"
+VERSION = "0.45.0"
 HISTORY = f"{DOMAIN}.history"
 QUOTA_CHANGED = f"{DOMAIN}.quota_changed"
 # Relative imports ignore a query string on their parent module. Put the whole

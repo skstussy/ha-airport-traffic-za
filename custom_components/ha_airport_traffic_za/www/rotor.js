@@ -23,13 +23,29 @@ const poses={out:lift,rise,hover:[[0,0,.36,0],[.25,.25,.38,1],[.5,.5,.36,0],[.75
 for (const [mode,rows] of [["in",lift],["sink",rise]])
   poses[mode]=rows.slice().reverse().map(([t,x,h,a])=>[1-t,1-x,h,-a]);
 
-export function rotorLeg(card,a,b) {
+function compatible(a,b) {
   if (!a || !b || b.gap || a.id && b.id && a.id!==b.id || ![a,b].every(p=>helicopter(p) && !p.uncertain && !p.maneuver &&
       !identityCheck(p).warning && [p.x,p.y,p.time].every(Number.isFinite)) ||
       a.registration && b.registration && a.registration!==b.registration ||
       a.type && b.type && a.type!==b.type || a.ground && b.ground) return;
   const dt=(b.time-a.time)/1000,km=Math.hypot(b.x-a.x,b.y-a.y);
-  if (dt<=0 || dt>330 || km>dt*.095+.08) return;
+  return dt>0 && dt<=330 && km<=dt*.095+.08;
+}
+
+// For a sparse remote transition require a second airborne fix on the
+// same side of the ground report. Never use sea level as pad elevation.
+function supportedTrend(high,outer,out,dt,km) {
+  if (!outer || outer.ground || !(out?compatible(high,outer):compatible(outer,high)) ||
+      ![outer.alt,outer.speed,high.speed].every(Number.isFinite) ||
+      high.speed<15 || outer.speed<high.speed+5 || outer.speed>185 ||
+      outer.alt-high.alt<150 || (out?1:-1)*high.vertical< -80) return false;
+  const seconds=Math.abs(outer.time-high.time)/1000;
+  return outer.alt-high.alt<=seconds*40 && km<=Math.min(10,dt*high.speed*.00051444+.15);
+}
+
+export function rotorLeg(card,a,b,previous,next) {
+  if (!compatible(a,b)) return;
+  const dt=(b.time-a.time)/1000,km=Math.hypot(b.x-a.x,b.y-a.y);
   const ground=!!a.ground!==!!b.ground;
   const out=ground?!!a.ground:b.alt>a.alt;
   const [low,high]=out?[a,b]:[b,a];
@@ -43,12 +59,14 @@ export function rotorLeg(card,a,b) {
   const slow=p=>Number.isFinite(p.speed) && p.speed>=0 && p.speed<=12;
   if ((!ground && !Number.isFinite(base)) || !Number.isFinite(high.alt) || (!slow(low) && !(ground && low.speed==null)) ||
       high.speed>185 || high.speed<0 || height>2500 || height>dt*55+70) return;
-  let mode;
+  let mode,estimated=false;
   if (ground) {
     if (height==null) {
-      // Remote ground report with no elevation. Require measured vertical
-      // motion and leave the altitude tape empty throughout the transition.
-      if (!(rate>=100) || !slow(low) || km>3) return;
+      if (!slow(low)) return;
+      if (!(rate>=100) || km>3) {
+        if (!supportedTrend(high,out?next:previous,out,dt,km)) return;
+        estimated=true;
+      }
     } else if (height<15 || rate< -80 || !(rate>=75 || height>=60)) return;
     mode=out?"out":"in";
   } else {
@@ -64,8 +82,30 @@ export function rotorLeg(card,a,b) {
     sink:"Descent to low hover",hover:"Possible hover"})[mode];
   const steps=poses[mode].map(([t,x,h])=>[t,{x:a.x+(b.x-a.x)*x,y:a.y+(b.y-a.y)*x},.7+.4*h]);
   return {rotor:mode,p:high,takeoff:out,kind,end:"",entry:0,angle,steps,base,
-    model:{seconds:ground?11:7},confidence:ground?"Ground transition":"Estimated",
-    reason:ground?"Ground and airborne reports · Site and timing illustrated":"Low and slow near airport · No ground contact inferred"};
+    model:{seconds:ground?11:7},confidence:estimated?"Estimated transition":ground?"Ground transition":"Estimated",
+    reason:estimated?"Remote ground report · Speed and altitude trend · Site and timing estimated":
+      ground?"Ground and airborne reports · Site and timing illustrated":"Low and slow near airport · No ground contact inferred"};
+}
+
+export function rotorAt(card,points,i) {
+  return rotorLeg(card,points[i],points[i+1],points[i-1],points[i+2]);
+}
+
+// Keep the curved flight path and instrument samples used by the map.
+// The side view only changes the framing, bank and pitch of the model.
+export function airScene(a,b,steps) {
+  if (!compatible(a,b) || a.ground || b.ground || steps.length<3 ||
+      ![a.alt,b.alt,a.speed,b.speed].every(Number.isFinite)) return;
+  const rise=Math.max(-1,Math.min(1,(b.alt-a.alt)/700));
+  const turn=steps.some(s=>Math.abs(s[4])>2);
+  const kind=rise>.18?"Climbing flight":rise<-.18?"Descending flight":turn?"Banking turn":"Cruise";
+  const frames=steps.map(([t,,,,bank])=>{
+    const travel=(a.speed*t+(b.speed-a.speed)*t*t/2)/((a.speed+b.speed)/2||1);
+    const x=100+120*travel,h=.68+rise*(t-.5)*.42;
+    return [t,x,43-24*h,Math.max(-7,Math.min(7,bank*.23-rise*3)),bank];
+  });
+  return {p:a,rotor:"flight",kind,frames,takeoff:rise>0,confidence:"Simulated",
+    reason:"Between airborne reports · Relative height and bank illustrated"};
 }
 
 export function rotorSample(leg,a,b,i,u) {
@@ -88,7 +128,8 @@ export function rotorSample(leg,a,b,i,u) {
 }
 
 export function animateRotor(el,opts) {
-  const mode=el.dataset.rotor,rows=poses[mode],out=mode==="out";
+  const mode=el.dataset.rotor,flight=mode==="flight",out=mode==="out";
+  const rows=flight?JSON.parse(el.dataset.poses):poses[mode];
   for (const [selector,turns] of [[".main-rotor",26],[".tail-rotor",62]]) {
     el.querySelector(selector).animate(rows.map(([offset])=>{
       const t=out?offset:1-offset;
@@ -96,11 +137,16 @@ export function animateRotor(el,opts) {
       return {offset,transform:"rotate("+(spin*360*turns)+"deg)"};
     }),opts);
   }
-  const frames=rows.map(([offset,x,h,a])=>[offset,mode==="hover"?160:100+x*120,43-26*h,a]);
+  const frames=flight?rows:rows.map(([offset,x,h,a])=>[offset,mode==="hover"?160:100+x*120,43-22*h,a]);
+  if (flight) {
+    el.querySelector(".rotor-disc").animate(rows.map(([offset,,,,bank])=>({
+      offset,transform:`translateY(-10px) scaleY(${.105+Math.abs(Math.sin(bank*Math.PI/180))*.62})`
+    })),opts);
+  }
   // Tighten the shot during hover, keeping the scenery anchored to the pad.
   el.querySelector(".rotor-camera").animate(frames.map(([offset,x,y])=>{
-    const zoom=y>31?1.26:1.08;
-    return {offset,transform:`translate(160px,30px) scale(${zoom}) translate(${-x}px,-32px)`};
+    const zoom=flight?1:y>31?1.2:1.04;
+    return {offset,transform:`translate(160px,32px) scale(${zoom}) translate(${-x}px,-32px)`};
   }),opts);
   return frames;
 }

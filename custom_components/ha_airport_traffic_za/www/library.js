@@ -4,10 +4,11 @@ import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
 import { openFavourites } from "./favourites.js";
 import { operationsBoard } from "./weather.js";
-import { archiveIdentity } from "./identification.js";
+import { archiveIdentity, applyArchiveTypes } from "./identification.js";
 import { identityCheck } from "./tracking.js";
 import { animateStrips, rollStrip } from "./airport-motion.js";
-import { helicopter, rotorLeg } from "./rotor.js";
+import { helicopter, rotorLeg, rotorPhase } from "./rotor.js";
+import { buildJourney } from "./journey.js";
 import { showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
@@ -44,15 +45,96 @@ const normal = v => v.toLowerCase().replace(/[^a-z0-9]/g,"");
 // The demo runs only inside the dialog. It cannot become a saved track,
 // affect live Follow, or enter a favourite, export or movement count.
 function demo(card,box,out) {
-  const time=Date.now(),base=card.data?.airport_elevation_ft??0;
+  box.stopDemo?.();
+  const dialog=box.closest("dialog");
+  const stamp=Date.now(),base=card.data?.airport_elevation_ft??0;
   const fix={name:"Demo · Bell 206",type:"B06",x:0,y:0};
-  const ground={...fix,ground:true,alt:base,speed:0,time:time-(out?60000:0)};
-  const air={...fix,x:1.2,ground:false,alt:base+350,vertical:out?450:-450,speed:48,time:time-(out?0:60000)};
+  const ground={...fix,ground:true,alt:base,speed:0,time:stamp-(out?60000:0)};
+  const air={...fix,x:1.2,ground:false,alt:base+350,vertical:out?450:-450,speed:48,time:stamp-(out?0:60000)};
   const leg=rotorLeg({data:{airport_elevation_ft:base}},out?ground:air,out?air:ground);
   box.innerHTML=rollStrip([{...leg,confidence:"Synthetic",reason:card.motion?.matches?
     "Reduced motion · Static sample":out?"Spin-up · Vertical lift · Hover · Climb away":
     "Deceleration · Hover · Vertical descent · Skids down · Spin-down"}],card);
-  if (!card.motion?.matches) animateStrips(box,{duration:11000,fill:"both"});
+  const duration=11000;
+  box.insertAdjacentHTML("beforeend",`<div class="demo-panel">
+    <output></output><input type="range" min="0" max="${duration}" value="0" aria-label="Demo progress">
+    <div class="clip-filters"><button class="demo-play"></button>
+      <button class="demo-loop" aria-pressed="false">Loop</button>
+      <button class="demo-expand">Fullscreen</button><button class="demo-close">Close demo</button>
+    </div></div>`);
+  const play=box.querySelector(".demo-play"),seek=box.querySelector("input"),loop=box.querySelector(".demo-loop");
+  const expand=box.querySelector(".demo-expand"),label=box.querySelector("output");
+  let frame,time=0,start=0,running=false;
+  // Drive every layer from one seekable clock. No timers survive the dialog.
+  animateStrips(box,{duration,fill:"both"});
+  const animations=box.getAnimations({subtree:true});
+  for (const a of animations) a.pause();
+  function draw() {
+    if (!box.isConnected || !dialog.open) return;
+    if (running) {
+      time=performance.now()-start;
+      if (time>=duration && loop.getAttribute("aria-pressed")==="true") {
+        time%=duration;
+        start=performance.now()-time;
+      } else if (time>=duration) {time=duration;running=false;}
+    }
+    if (!running || Math.floor(time/100)!==Math.floor(seek.valueAsNumber/100)) {
+      seek.value=time;
+      const phase=rotorPhase(leg.rotor,time/duration);
+      seek.setAttribute("aria-valuetext",phase);
+      label.textContent=phase+" · "+(time/1000).toFixed(1)+" / 11 s";
+    }
+    const action=running?"Pause":time===duration?"Replay":"Play";
+    if (play.textContent!==action) play.textContent=action;
+    for (const a of animations) a.currentTime=time;
+    if (running) frame=requestAnimationFrame(draw);
+  }
+  play.onclick=()=>{
+    cancelAnimationFrame(frame);
+    if (time===duration) time=0;
+    start=performance.now()-time;
+    running=!running;
+    draw();
+  };
+  seek.oninput=()=>{
+    cancelAnimationFrame(frame);
+    running=false;
+    time=+seek.value;
+    draw();
+  };
+  loop.onclick=()=>loop.setAttribute("aria-pressed",String(loop.getAttribute("aria-pressed")!=="true"));
+  expand.onclick=()=>{
+    expand.textContent=dialog.classList.toggle("demo-full")?"Exit fullscreen":"Fullscreen";
+    dialog.scrollTop=0;
+  };
+  box.stopDemo=()=>{
+    cancelAnimationFrame(frame);
+    for (const a of animations) a.cancel();
+    dialog.classList.remove("demo-full");
+    box.replaceChildren();
+    delete box.stopDemo;
+  };
+  box.querySelector(".demo-close").onclick=box.stopDemo;
+  if (card.motion?.matches) draw();
+  else play.click();
+}
+
+function sceneSummary(card,t,rows) {
+  if (!rows?.length) return {label:"Positions unavailable"};
+  const points=rows.map(p=>({...p,name:t.name,registration:t.registration}));
+  applyArchiveTypes(card,points,t.registration,t.identity_context);
+  if (points.some(p=>identityCheck(p).warning)) return {conflict:true,label:"Check identification"};
+  const segments=buildJourney({data:card.data,icao:card.icao,session:t,replay:{points}});
+  const labels=new Set();
+  for (const s of segments) {
+    if (s.leg?.rotor) labels.add((s.leg.confidence==="Ground transition"?"":"Est. ")+s.leg.kind.replace("Helicopter ",""));
+    if (s.film) labels.add("Flight");
+  }
+  const reason=points.length<2?"Single report":segments.some(s=>s.gap)?"Coverage gap or uncertain report":
+    points.every(p=>p.ground)?"Ground reports only":"Insufficient movement evidence";
+  if (labels.size && !segments.some(s=>s.leg?.rotor) && points.some(p=>p.ground))
+    labels.add("Ground transition unsupported");
+  return {playable:!!labels.size,label:labels.size?[...labels].join(" · "):"Track only · "+reason};
 }
 
 export function openLibrary(card, action, filter=null) {
@@ -79,7 +161,10 @@ export function openLibrary(card, action, filter=null) {
         <div class="clip-filters rotor-tools">
           <button class="rotor-filter" aria-pressed="false">Helicopters</button>
           <button data-demo="out">Demo takeoff</button><button data-demo="in">Demo landing</button>
-        </div><div class="rotor-demo"></div>`}
+        </div><div class="rotor-demo"></div>
+        <div class="rotor-centre" hidden><select aria-label="Helicopter replays">
+          <option value="all">All matching IDs</option><option value="play">Playable only</option>
+          <option value="review">Check identification</option></select><small></small></div>`}
       ${filter?`<button class="clear-history" type="button">${esc(filter.label)} · Clear filter ×</button>`:""}
       <div class="library-results"></div><small role="status"></small></div>`;
   card.shadowRoot.append(dialog);
@@ -89,6 +174,7 @@ export function openLibrary(card, action, filter=null) {
   dialog.querySelector(".dismiss").onclick = () => dialog.close();
   let selected, tracks, pending = false;
   dialog.addEventListener("close", () => {
+    dialog.querySelector(".rotor-demo")?.stopDemo?.();
     if (!dialog.isConnected) return;
     dialog.remove();
     if (selected?.save) return openFavourites(card,selected.save,openLibrary);
@@ -109,8 +195,42 @@ export function openLibrary(card, action, filter=null) {
   const date=dialog.querySelector("select");
   if (date) date.onchange=draw;
   const rotorFilter=dialog.querySelector(".rotor-filter");
+  const centre=dialog.querySelector(".rotor-centre"),mode=centre?.querySelector("select");
+  if (mode) mode.onchange=draw;
+  const summaries=new Map();
+  let checking=false;
+  async function inspectVisits() {
+    if (checking || !tracks || centre.hidden) return;
+    checking=true;
+    try {
+      while (dialog.open && !centre.hidden) {
+        const batch=tracks.filter(t=>!t.expired && helicopter(archiveIdentity(card,t)) &&
+          !identityCheck(archiveIdentity(card,t)).warning && summaries.get(t.key)?.track!==t).slice(0,24);
+        if (!batch.length) break;
+        let visits;
+        try {
+          const keys=batch.filter(t=>!t.points && t.count>1).map(t=>t.key);
+          if (keys.length) ({visits}=await card._hass.callWS({...command,visits:keys}));
+        } catch { /* Show the track link even if the preview is unavailable. */ }
+        if (!dialog.open) return;
+        for (const t of batch) {
+          const summary=t.count===1?{label:"Track only · Single report"}:sceneSummary(card,t,t.points||visits?.[t.key]);
+          summaries.set(t.key,{track:t,...summary});
+        }
+        draw();
+      }
+    } finally {checking=false;}
+  }
+  dialog.oncancel=e=>{
+    if (dialog.classList.contains("demo-full")) {
+      e.preventDefault();
+      dialog.querySelector(".demo-expand").click();
+    }
+  };
   if (rotorFilter) rotorFilter.onclick=()=>{
     rotorFilter.setAttribute("aria-pressed",String(rotorFilter.getAttribute("aria-pressed")!=="true"));
+    centre.hidden=rotorFilter.getAttribute("aria-pressed")!=="true";
+    dialog.classList.toggle("rotor-open",!centre.hidden);
     draw();
   };
   for (const button of dialog.querySelectorAll("[data-demo]")) button.onclick=()=>{
@@ -138,13 +258,22 @@ export function openLibrary(card, action, filter=null) {
       // Keep the button under the pointer stable when a new radar report arrives.
       const existing=new Map([...list.children].map(row=>[row.firstElementChild.dataset.record,row]));
       const keys=filter?.keys && new Set(filter.keys);
+      let playable=0,conflicts=0;
       for (const t of tracks) {
         const rowData=archiveIdentity(card,t);
-        if (rotorFilter.getAttribute("aria-pressed")==="true" && !helicopter(rowData)) continue;
+        if (!centre.hidden && !helicopter(rowData)) continue;
         if (filter?.registration && normal(t.registration || "")!==normal(filter.registration)) continue;
         if (keys && !keys.has(t.key)) continue;
         if (date.value && (sastDate(t.start)>date.value || sastDate(t.end)<date.value)) continue;
         if (!normal([t.name,t.registration,t.type,t.booking,t.flight,sastDate(t.start),sastDate(t.end)].join(" ")).includes(term)) continue;
+        const identity=identityCheck(rowData);
+        const scene=summaries.get(t.key);
+        const conflict=identity.warning || scene?.conflict;
+        if (!centre.hidden) {
+          if (conflict) conflicts++;
+          else if (scene?.playable && !t.expired) playable++;
+          if (!!conflict!==(mode.value==="review") || mode.value==="play" && (!scene?.playable || t.expired)) continue;
+        }
         let row=existing.get(t.key),button=row?.firstElementChild;
         if (!button) {
           button=document.createElement("button");
@@ -165,8 +294,8 @@ export function openLibrary(card, action, filter=null) {
           star.textContent="☆";
           if (!star.parentNode) row.append(star);
         } else row.children[1]?.remove();
-        const identity=identityCheck(rowData);
         const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,rowData.type,t.registration].filter(Boolean).join(" · "))}</small>
+          ${centre.hidden?"":`<small class="scene-badge">${esc(conflict?"Check identification":scene?.label||"Checking reports…")}</small>`}
           <small class="${identity.warning?"amber":""}">ID confidence · ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
           <span><small>${sastDate(t.start)}${sastDate(t.start)!==sastDate(t.end)?" → "+sastDate(t.end):""}</small>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
@@ -174,6 +303,10 @@ export function openLibrary(card, action, filter=null) {
         if (html!==button.innerHTML) button.innerHTML=html;
       }
       for (const button of existing.values()) button.remove();
+      if (!centre.hidden) {
+        centre.querySelector("small").textContent=`${playable} playable · ${conflicts} to review`;
+        if (!checking) queueMicrotask(inspectVisits);
+      }
     }
     status.textContent = list.children.length ? "" : !search && !tracks.length ?
       "No recorded aircraft yet. History builds with radar updates." : "No matches";
@@ -209,7 +342,7 @@ export function openLibrary(card, action, filter=null) {
         if (!dialog.open) return;
         if (!track?.points?.length || track.key !== record) throw Error();
         selected = track;
-        if (rotorFilter.getAttribute("aria-pressed")==="true" && track.points.length>1)
+        if (!centre.hidden && mode.value!=="review" && track.points.length>1)
           selected={...track,startJourney:true};
         dialog.close();
       } catch { status.textContent = "Track unavailable or expired. Reopen history to refresh."; }
@@ -237,6 +370,8 @@ export function openLibrary(card, action, filter=null) {
         tracks=(tracks || []).map(t=>{
           const updated=fresh.get(t.key);
           fresh.delete(t.key);
+          if (updated && t.end===updated.end && t.count===updated.count && !t.expired &&
+              JSON.stringify(t)===JSON.stringify(updated)) return t;
           return updated || {...t,expired:true};
         });
         tracks.push(...fresh.values());

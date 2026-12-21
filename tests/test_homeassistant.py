@@ -114,6 +114,14 @@ async def test_history_access(hass, hass_ws_client):
             await client.send_json({**refresh, "id": 7})
             assert (await client.receive_json())["result"] == {"refreshed": False}
             poll.assert_not_called()
+        preview = {**command, "visits": [rows[0]["key"]]}
+        del preview["track"]
+        await client.send_json({**preview, "id": 8})
+        samples = (await client.receive_json())["result"]["visits"][rows[0]["key"]]
+        assert samples[0]["alt"] == 1200 and "station" not in samples[0]
+        with patch(f"{package}.watch_api.readable", return_value=False):
+            await client.send_json({**preview, "id": 9})
+            assert not (await client.receive_json())["success"]
         free.assert_called_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert not hass.data[f"{DOMAIN}.history"]

@@ -196,6 +196,9 @@ async def preview(hass, connection, msg):
         vol.Optional("follow"): vol.All(str, vol.Length(min=1, max=128)),
         vol.Optional("profile"): vol.All(str, vol.Length(min=1, max=32)),
         vol.Optional("track"): str,
+        vol.Optional("visits"): vol.All(
+            [vol.All(str, vol.Length(min=1, max=256))], vol.Length(min=1, max=24)
+        ),
         vol.Optional("day"): str,
         vol.Optional("from_minute"): vol.All(int, vol.Range(min=0, max=1439)),
         vol.Optional("until_minute"): vol.All(int, vol.Range(min=1, max=1440)),
@@ -232,6 +235,7 @@ def history(hass, connection, msg):
         minutes=minutes,
         interval=archive.interval,
         follow=msg.get("follow"),
+        visits=msg.get("visits"),
         profile=msg.get("profile"),
         include_weather=bool(
             code == source and readable(hass, connection.user, code, "temperature")

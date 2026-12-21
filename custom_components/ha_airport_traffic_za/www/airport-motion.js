@@ -1,5 +1,5 @@
 // Purely visual transitions. Never append synthetic points to a recording.
-import { animateRotor, helicopter, rotorLeg } from "./rotor.js";
+import { animateRotor, helicopter, rotorLeg, rotorAt } from "./rotor.js";
 import { animateScenery, runwayEnd, runwayScene, engineVoice, scenery, livery } from "./cinema.js";
 import { extendedEvidence } from "./approach.js";
 import runways from "./runways.js";
@@ -12,7 +12,10 @@ import { traceCurve, approachPlan, approachProgress, rollout, flightCurve, anima
 
 // A ground transition or a classified final is required. Losing a signal alone is never a landing.
 export function runwayLeg(card,a,b) {
-  if (helicopter(a) || helicopter(b)) return rotorLeg(card,a,b);
+  if (helicopter(a) || helicopter(b)) {
+    const track=card.session?.tracks?.get(a?.trackKey);
+    return rotorLeg(card,a,b,track?.[a?.position-1],track?.[b?.position+1]);
+  }
   const takeoff=b?.event==="departure" && !b.ground && (!a || a.ground);
   const landing=a?.approach && !a.ground && (b?.event==="arrival" && b.ground ||
     !b && ["Probable landing","Possible landing"].includes(a.outcome));
@@ -143,7 +146,7 @@ function profile(type,airline) {
     <path d="M-8 -3L-20 -5L-23 -10H-25L-24 -3L-8 1Q-4 6 9 4Q15 3 10 -3Q6 -7 -5 -6Z"/>
     <path d="M3 -5Q9 -5 11 1H4Z" fill="#102639"/>
     <path d="M-6 3L-7 7M6 3L7 7M-11 7H10L13 5M0 -6V-10" fill="none" stroke="#cbe1f1" stroke-width="1.3"/>
-    <g transform="translate(0 -10) scale(1 .105)">
+    <g class="rotor-disc" transform="translate(0 -10) scale(1 .105)">
       <ellipse rx="21" ry="21" opacity=".18" fill="#e6f9ff"/>
       <path class="main-rotor" d="M-21 -1H21V1H-21ZM-1 -21H1V21H-1Z" fill="#f5fcff"/>
     </g>
@@ -233,6 +236,7 @@ function rotorStrip(m,card) {
   const label=m.p.name||m.p.callsign||card?.session?.name||m.p.registration||m.p.id;
   const pad=m.rotor==="out" || m.rotor==="in";
   return `<div class="roll-strip rotor-strip" data-rotor="${m.rotor}" data-roll="${m.takeoff?"out":"in"}"
+    ${m.frames?'data-poses="'+esc(JSON.stringify(m.frames))+'"':""}
     data-slot="${m.slot||0}" data-slots="${m.slots||1}">
     <small>Illustration · ${esc(label)} · ${esc(m.kind)} · ${esc(m.confidence)}</small>
     <svg viewBox="80 0 160 64" role="img" aria-label="Illustrated ${esc(m.kind)}">
@@ -709,8 +713,9 @@ export function runwayClips(card,frames) {
     // Preserve the neutral, warning-labelled schematic for a provider
     // event with conflicting identity. Never promote it to a rotor clip.
     if (helicopter(p) && !identityCheck(p).warning) {
-      const prior=frames[index-1]?.planes.find(q=>q.trackKey===p.trackKey);
-      const leg=!frame.gap && rotorLeg(card,prior,p);
+      const track=card.session.tracks?.get(p.trackKey);
+      const leg=!frame.gap && (track?rotorAt(card,track,p.position-1):
+        rotorLeg(card,frames[index-1]?.planes.find(q=>q.trackKey===p.trackKey),p));
       if (leg) clips.push({...leg,index,p,station:frame.station,leg:{...leg,station:frame.station,source:p}});
       continue;
     }

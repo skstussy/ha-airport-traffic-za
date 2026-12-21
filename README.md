@@ -24,6 +24,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.45.0
+
+- **Remote helicopter movements** can use three consecutive reports to illustrate a wider transition. The estimated scene requires ground contact reported by the feed and a compatible change in altitude and speed.
+- **Journey Director** now shows airborne helicopter turns, climbs and descents with animated rotors, moving scenery and synchronised instruments.
+- **Flight history → Helicopters** shows playable scenes, separates identification conflicts and adds fullscreen demo playback with pause, seek and loop.
+- **Airport TV → Helicopters only** follows live helicopters and plays recorded helicopter scenes during quiet periods.
+- **Follow** adds new reports to manual journeys without moving a paused cursor. Choose **Watch landing** when the latest transition qualifies.
+
+Gap controls, duration rounding, historical contact messages, rotor clearance, demo scrolling and conflicting identification labels have been improved.
+
+Native Home Assistant themes and Midnight remain available. No additional provider polling, paid service or configuration change is required. [Read the v0.45.0 guide](docs/guide.md#new-controls-in-0450).
+
 ## What’s new in 0.44.0
 
 - **Helicopter operations** use consecutive radar reports to recognise ground transitions away from runways. Low climbs, descents and possible hovers have their own labels.
