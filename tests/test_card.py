@@ -2696,9 +2696,9 @@ def test_airport_activity_replay(browser, width):
     page.locator(".record").wait_for()
     page.locator("dialog input").fill("SA327")
     assert "Final approach" in page.locator(".record").inner_text()
-    page.locator("dialog select").select_option("2026-12-15")
+    page.get_by_label("Filter by SAST date").select_option("2026-12-15")
     assert not page.locator(".record").count()
-    page.locator("dialog select").select_option("2026-12-16")
+    page.get_by_label("Filter by SAST date").select_option("2026-12-16")
     assert page.locator(".record").count() == 1
     page.locator("dialog .dismiss").click()
     page.locator('[data-action="activity"]').click()
