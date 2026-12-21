@@ -63,7 +63,14 @@ export const neutral = "M0-10A10 10 0 1 0 0 10A10 10 0 1 0 0-10 M0-6A6 6 0 1 1 0
 export function jet(angle, size = 20, type) {
   if (!trackKnown(angle))
     return `<svg class="icon" role="img" aria-label="Track unknown" viewBox="-17 -17 34 34" width="${size}" height="${size}"><path d="${neutral}" fill-rule="evenodd" fill="currentColor"/></svg>`;
-  const plane = aircraftIcon(type)[2];
+  const [family,,plane] = aircraftIcon(type);
+  if (family==="Helicopter") return `<svg class="icon" role="img" aria-label="Helicopter · Track ${Math.round(angle)}°" viewBox="0 0 32 32" width="${size}" height="${size}">
+    <g fill="currentColor">
+      <path d="M4 14L3 9H6L8 14L14 15L17 12H23Q28 12 31 20Q31 23 26 23H19L13 18Z"/>
+      <path d="M18 14H21V18H17ZM23 14Q26 14 28 19H23Z" fill="var(--surface,#091626)"/>
+    </g>
+    <path d="M10 9H31M21 9V12M18 22L17 26M26 22L27 26M15 26H29L31 25M1 12L7 18M1 18L7 12" stroke="currentColor" stroke-width="2" fill="none"/>
+  </svg>`;
   return `<svg class="icon" aria-hidden="true" viewBox="-17 -17 34 34" width="${size}" height="${size}"><path d="${plane}" fill="currentColor" transform="rotate(${Number(angle) || 0})"/></svg>`;
 }
 export const flag = `<svg class="flag" aria-label="South Africa" role="img" viewBox="0 0 30 20"><path fill="#ed4a46" d="M0 0h30v10H0z"/><path fill="#375cc7" d="M0 10h30v10H0z"/><path d="M0 0 15 10 0 20M15 10H30" fill="#131b23" stroke="#fff" stroke-width="10"/><path d="M0 0 15 10 0 20" fill="#141a20" stroke="#ffbe43" stroke-width="10" stroke-linejoin="bevel"/><path d="M0 0 15 10 0 20M15 10H30" stroke="#129c66" stroke-width="6" fill="none"/></svg>`;
@@ -88,15 +95,21 @@ export function illustration(kind,type,name) {
   if (!name || kind==="Aircraft" || kind==="Military aircraft") return jet(0,42,type);
   const heli=kind==="Helicopter",prop=["Light aircraft","Turboprop","Twin turboprop"].includes(kind);
   const wide=kind==="Wide-body";
-  const path=heli?"M10 17L55 21Q81 15 92 25Q104 37 86 39H67L50 27L12 21L5 28L9 9Z":
-    prop?"M7 10L15 12L22 25L54 23L65 14H77L84 23L101 25V35L75 37L13 30Z":
+  if (heli) return `<svg viewBox="0 0 112 50" role="img" aria-label="${esc(name)} · Helicopter illustration" width="96">
+    <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+      <path d="M29 6H109M69 6V16M54 45H91Q97 45 99 42M62 36L59 45M85 37L88 45"/>
+      <circle cx="11" cy="20" r="9"/><path d="M6 15L16 25M6 25L16 15"/>
+    </g>
+    <path fill="currentColor" d="M11 20L9 7H14L21 19L48 21L55 14H79Q92 14 98 30Q101 39 84 39H63Q52 38 47 29Z"/>
+    <path fill="var(--surface,#0a1423)" d="M60 18H71V29H58ZM74 18H81Q91 20 94 31H75Z"/>
+  </svg>`;
+  const path=prop?"M7 10L15 12L22 25L54 23L65 14H77L84 23L101 25V35L75 37L13 30Z":
     `M4 5H13L28 20H83Q92 20 98 26Q115 30 102 35H35L12 29Z`;
-  const cabin=heli?"M75 22L86 23L93 31H76Z":prop?"M67 16H76L81 24H65Z":"M87 23L94 26H86Z";
+  const cabin=prop?"M67 16H76L81 24H65Z":"M87 23L94 26H86Z";
   return `<svg viewBox="0 0 112 50" role="img" aria-label="${esc(name)} · ${kind} illustration" width="96">
     <path fill="currentColor" d="${path}"/>
     <path d="${cabin}" fill="var(--surface,#0a1423)"/>
-    ${heli?'<path stroke="currentColor" stroke-width="2" d="M72 22V9M31 9H110M62 44H96L100 41M70 37V44M86 37V44"/><circle cx="10" cy="18" r="9" fill="none" stroke="currentColor"/>':
-    prop?'<path stroke="currentColor" stroke-width="2" d="M104 16V44M48 14H85M53 14L65 32"/>' :
+    ${prop?'<path stroke="currentColor" stroke-width="2" d="M104 16V44M48 14H85M53 14L65 32"/>' :
     `<path d="M33 26H82${wide?"M33 30H82":""}" stroke="var(--surface,#0a1423)" stroke-width="2" stroke-dasharray="2 3"/>
      <path d="M66 30L37 43H27L48 30Z" fill="var(--sky)"/><rect x="53" y="35" width="17" height="8" rx="3" fill="currentColor"/>`}
   </svg>`;

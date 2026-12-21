@@ -8,7 +8,7 @@ import { archiveIdentity, applyArchiveTypes } from "./identification.js";
 import { identityCheck } from "./tracking.js";
 import { animateStrips, rollStrip } from "./airport-motion.js";
 import { helicopter, rotorLeg, rotorPhase } from "./rotor.js";
-import { buildJourney } from "./journey.js";
+import { buildJourney, sceneCategory } from "./journey.js";
 import { showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
@@ -146,7 +146,7 @@ function sceneSummary(card,t,rows) {
     points.every(p=>p.ground)?"Ground reports only":"Insufficient movement evidence";
   if (labels.size && !segments.some(s=>s.leg?.rotor) && points.some(p=>p.ground))
     labels.add("Ground transition unsupported");
-  return {playable:!!labels.size,label:labels.size?[...labels].join(" · "):"Track only · "+reason};
+  return {categories:new Set(segments.map(sceneCategory).filter(Boolean)),playable:!!labels.size,label:labels.size?[...labels].join(" · "):"Track only · "+reason};
 }
 
 export function openLibrary(card, action, filter=null) {
@@ -176,7 +176,8 @@ export function openLibrary(card, action, filter=null) {
         </div><div class="rotor-demo"></div>
         <div class="rotor-centre" hidden><select aria-label="Helicopter replays">
           <option value="all">All matching IDs</option><option value="play">Playable only</option>
-          <option value="review">Check identification</option></select><small></small></div>`}
+          <option value="review">Check identification</option></select><small></small>
+          <div class="rotor-highlights clip-filters" aria-label="Helicopter highlights"></div></div>`}
       ${filter?`<button class="clear-history" type="button">${esc(filter.label)} · Clear filter ×</button>`:""}
       <div class="library-results"></div><small role="status"></small></div>`;
   card.shadowRoot.append(dialog);
@@ -208,7 +209,22 @@ export function openLibrary(card, action, filter=null) {
   if (date) date.onchange=draw;
   const rotorFilter=dialog.querySelector(".rotor-filter");
   const centre=dialog.querySelector(".rotor-centre"),mode=centre?.querySelector("select");
-  if (mode) mode.onchange=draw;
+  let highlight="";
+  const highlights=centre?.querySelector(".rotor-highlights");
+  if (mode) {
+    mode.onchange=()=>{highlight="";draw();};
+    for (const name of ["Landing","Takeoff","Hover","Flight"]) {
+      const button=document.createElement("button");
+      button.dataset.scene=name;
+      button.onclick=()=>{
+        highlight=highlight===name?"":name;
+        mode.value="play";
+        list.scrollTop=0;
+        draw();
+      };
+      highlights.append(button);
+    }
+  }
   const summaries=new Map();
   let checking=false;
   async function inspectVisits() {
@@ -271,6 +287,7 @@ export function openLibrary(card, action, filter=null) {
       const existing=new Map([...list.children].map(row=>[row.firstElementChild.dataset.record,row]));
       const keys=filter?.keys && new Set(filter.keys);
       let playable=0,conflicts=0;
+      const counts=new Map();
       for (const t of tracks) {
         const rowData=archiveIdentity(card,t);
         if (!centre.hidden && !helicopter(rowData)) continue;
@@ -283,7 +300,11 @@ export function openLibrary(card, action, filter=null) {
         const conflict=identity.warning || scene?.conflict;
         if (!centre.hidden) {
           if (conflict) conflicts++;
-          else if (scene?.playable && !t.expired) playable++;
+          else if (scene?.playable && !t.expired) {
+            playable++;
+            for (const name of scene.categories) counts.set(name,(counts.get(name)||0)+1);
+          }
+          if (highlight && !scene?.categories?.has(highlight)) continue;
           if (!!conflict!==(mode.value==="review") || mode.value==="play" && (!scene?.playable || t.expired)) continue;
         }
         let row=existing.get(t.key),button=row?.firstElementChild;
@@ -306,16 +327,24 @@ export function openLibrary(card, action, filter=null) {
           star.textContent="☆";
           if (!star.parentNode) row.append(star);
         } else row.children[1]?.remove();
+        const playScene=!centre.hidden && highlight;
+        button.dataset.highlight=playScene||"";
         const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,rowData.type,t.registration].filter(Boolean).join(" · "))}</small>
           ${centre.hidden?"":`<small class="scene-badge">${esc(conflict?"Check identification":scene?.label||"Checking reports…")}</small>`}
           <small class="${identity.warning?"amber":""}">ID confidence · ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
           <span><small>${sastDate(t.start)}${sastDate(t.start)!==sastDate(t.end)?" → "+sastDate(t.end):""}</small>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
-          <small>${t.expired?"Expired":t.count > 1 ? "Replay · " + t.count + " reports" : "View · 1 report"}</small></span>`;
+          <small>${t.expired?"Expired":playScene?"▶ Play "+playScene.toLowerCase():t.count > 1 ? "Replay · " + t.count + " reports" : "View · 1 report"}</small></span>`;
         if (html!==button.innerHTML) button.innerHTML=html;
       }
       for (const button of existing.values()) button.remove();
       if (!centre.hidden) {
+        for (const button of highlights.children) {
+          const name=button.dataset.scene,count=counts.get(name)||0;
+          button.textContent=name+" · "+count;
+          button.setAttribute("aria-pressed",String(highlight===name));
+          button.disabled=!count && highlight!==name;
+        }
         centre.querySelector("small").textContent=`${playable} playable · ${conflicts} to review`;
         if (!checking) queueMicrotask(inspectVisits);
       }
@@ -329,7 +358,7 @@ export function openLibrary(card, action, filter=null) {
   list.onclick = async e => {
     const button = e.target.closest("button");
     if (!button || pending) return;
-    const {code,pin,record} = button.dataset;
+    const {code,pin,record,highlight:scene} = button.dataset;
     if (button.dataset.saveRecord) {
       const t=tracks.find(t=>t.key===button.dataset.saveRecord);
       if (!t) return;
@@ -355,7 +384,7 @@ export function openLibrary(card, action, filter=null) {
         if (!track?.points?.length || track.key !== record) throw Error();
         selected = track;
         if (!centre.hidden && mode.value!=="review" && track.points.length>1)
-          selected={...track,startJourney:true};
+          selected={...track,startJourney:true,highlight:scene};
         dialog.close();
       } catch { status.textContent = "Track unavailable or expired. Reopen history to refresh."; }
       finally { pending = false; }

@@ -5175,6 +5175,16 @@ def test_helicopter_journey_and_discovery(browser, width):
     assert loc(".record").count() == 1
     assert "takeoff" in loc(".scene-badge").inner_text()
     assert "landing" in loc(".scene-badge").inner_text()
+    assert loc("[data-scene=Landing]").inner_text() == "Landing · 1"
+    assert loc("[data-scene=Takeoff]").inner_text() == "Takeoff · 1"
+    assert loc("[data-scene=Flight]").inner_text() == "Flight · 1"
+    assert loc("[data-scene=Hover]").is_disabled()
+    loc("[data-scene=Landing]").click()
+    assert "Play landing" in loc(".record").inner_text()
+    loc(".library-body input[type=search]").fill("missing")
+    assert loc("[data-scene=Landing]").inner_text() == "Landing · 0"
+    assert not loc(".record").count()
+    loc(".library-body input[type=search]").fill("")
     loc(".rotor-centre select").select_option("review")
     assert "SFR123" in loc(".record").inner_text()
     loc(".rotor-centre select").select_option("play")
@@ -5201,6 +5211,16 @@ def test_helicopter_journey_and_discovery(browser, width):
             assert stage.locator("> svg").evaluate("e=>e.viewBox.baseVal.width<=100")
         loc(".demo-close").click()
         assert not loc(".rotor-demo svg").count()
+    loc("[data-scene=Landing]").click()
+    loc(".record").click()
+    loc(".journey-player").first.wait_for()
+    assert page.evaluate("card.replay.journey.slot===2 && card.replay.journey.auto")
+    assert loc(".rotor-strip").first.get_attribute("data-rotor") == "in"
+    loc("[data-action=journey-evidence]").first.click()
+    assert "Ground · 0 kt" in loc(".journey-evidence").first.inner_text()
+    loc("[data-action=live-follow]").first.click()
+    loc("[data-action=flight-history]").click()
+    loc(".rotor-filter").click()
     loc(".record").click()
     loc(".journey-player").first.wait_for()
     assert page.evaluate(
@@ -5224,6 +5244,8 @@ def test_helicopter_journey_and_discovery(browser, width):
     assert loc(".journey-stage .rotor-strip").get_attribute("data-rotor") == "in"
     loc("[data-journey]").first.fill("180")
     assert "Reported" in loc("[data-journey-phase]").first.inner_text()
+    assert "Ground" in loc("[data-journey-phase]").first.inner_text()
+    assert "Ground" in loc(".flight-scales").first.text_content()
     assert loc("[data-deck-motion]").first.is_hidden()
     loc("[data-action=live-follow]").first.click()
     page.evaluate("showScans()")
@@ -5269,6 +5291,13 @@ def test_rotor_tv_and_live_only_queue(browser):
         if program != "Live only":
             loc(".tv-stage .main-rotor").wait_for()
             assert "Helicopter" in loc(".tv-queue").inner_text()
+            assert loc(".tv-stage").evaluate("""e=>{
+              const stage=e.getBoundingClientRect();
+              const board=e.parentElement.getBoundingClientRect();
+              const radar=e.closest(".plot").querySelector(".map").getBoundingClientRect();
+              return stage.top>=Math.max(radar.bottom,board.bottom) &&
+                radar.left>=board.right && stage.bottom<=innerHeight-32;
+            }""")
             loc("[data-action=tv-next]").click()
             assert loc(".tv-stage .rotor-strip").get_attribute("data-rotor") == "in"
         else:
@@ -5355,9 +5384,19 @@ def test_remote_helicopter_and_live_journey(browser):
     rail = page.locator("[data-journey]").first
     assert float(rail.input_value()) == 75
     page.clock.fast_forward(210000)
+    paused = rail.get_attribute("max")
+    rail.fill(paused)
     page.evaluate("report(18.2,0,0)")
     assert page.evaluate("check()")
-    assert float(rail.input_value()) == 75
+    assert rail.input_value() == paused
+    assert page.locator(".chapters [aria-pressed=true]").first.get_attribute("data-slot") == "0"
+    assert "Landing replay available" in page.locator(".landing-cue").first.inner_text()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(18.2,0,0)")
+    assert rail.input_value() == paused
+    page.get_by_text("Latest report", exact=True).first.click()
+    assert not page.get_by_text("Latest report", exact=True).count()
+    assert "new live report" not in page.locator(".journey-contact").first.inner_text()
     assert float(rail.get_attribute("max")) >= 420
     assert not page.evaluate("card.replay.playing")
     page.locator('[data-action="watch-landing"]').first.click()
@@ -5365,5 +5404,20 @@ def test_remote_helicopter_and_live_journey(browser):
     assert "Estimated transition" in page.locator(".journey-body").first.inner_text()
     rail.fill("320")
     assert "ft MSL" not in page.locator("[data-journey-phase]").first.inner_text()
+    assert "Landing replay available" not in page.locator(".landing-cue").first.inner_text()
+    page.locator("[data-action=journey-evidence]").first.click()
+    evidence = page.locator(".journey-evidence").first.inner_text()
+    assert "1750 ft MSL" in evidence and "925 ft MSL" in evidence
+    assert "Ground · 0 kt" in evidence and "Pad elevation unknown" in evidence
+    assert page.evaluate(
+        """async path=>{
+      const {rotorSetting}=await import(path+"/rotor.js");
+      const at=(lat,lon)=>rotorSetting({data:{centre:[lat,lon]}},{site:{x:0,y:5}});
+      return at(-33.95,18.42)==="Coastal" && at(-26.21,28.03)==="Urban" &&
+        at(-33.85,22.35)==="Mountain" && at(-29.4,22.1)==="Countryside" &&
+        rotorSetting(card,{site:{x:1,y:0}})==="Airport";
+    }""",
+        CARD_PATH,
+    )
     assert not errors
     page.close()

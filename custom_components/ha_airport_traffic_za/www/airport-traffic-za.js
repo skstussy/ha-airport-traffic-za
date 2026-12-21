@@ -526,7 +526,7 @@ class AirportTrafficZA extends HTMLElement {
           else startFollow(this, el.dataset.plane);
         } else if (action==="journey-cue" && this.replay?.journey) {
           replayAction(this,"seek-journey",Number(el.dataset.second));
-        } else if (["journey","journey-layout","watch-landing","auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
+        } else if (["journey","journey-layout","journey-evidence","watch-landing","auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);

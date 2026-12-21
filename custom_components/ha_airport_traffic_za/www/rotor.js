@@ -1,5 +1,6 @@
 // Rotorcraft clips require adjacent reports from the same visit.
 // The landing site, timing and intermediate poses are illustrations.
+import geography from "./map.js";
 import { aircraftIcon, identityCheck } from "./tracking.js";
 
 export const helicopter=p=>aircraftIcon(p?.aircraft_type||p?.type)[0]==="Helicopter";
@@ -81,7 +82,7 @@ export function rotorLeg(card,a,b,previous,next) {
   const kind=({out:"Helicopter takeoff",in:"Helicopter landing",rise:"Climb from low hover",
     sink:"Descent to low hover",hover:"Possible hover"})[mode];
   const steps=poses[mode].map(([t,x,h])=>[t,{x:a.x+(b.x-a.x)*x,y:a.y+(b.y-a.y)*x},.7+.4*h]);
-  return {rotor:mode,p:high,takeoff:out,kind,end:"",entry:0,angle,steps,base,
+  return {rotor:mode,site:low,p:high,takeoff:out,kind,end:"",entry:0,angle,steps,base,
     model:{seconds:ground?11:7},confidence:estimated?"Estimated transition":ground?"Ground transition":"Estimated",
     reason:estimated?"Remote ground report · Speed and altitude trend · Site and timing estimated":
       ground?"Ground and airborne reports · Site and timing illustrated":"Low and slow near airport · No ground contact inferred"};
@@ -104,7 +105,7 @@ export function airScene(a,b,steps) {
     const x=100+120*travel,h=.68+rise*(t-.5)*.42;
     return [t,x,43-24*h,Math.max(-7,Math.min(7,bank*.23-rise*3)),bank];
   });
-  return {p:a,rotor:"flight",kind,frames,takeoff:rise>0,confidence:"Simulated",
+  return {p:a,site:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},rotor:"flight",kind,frames,takeoff:rise>0,confidence:"Simulated",
     reason:"Between airborne reports · Relative height and bank illustrated"};
 }
 
@@ -125,6 +126,31 @@ export function rotorSample(leg,a,b,i,u) {
   const speed=leg.p.speed==null?null:(a.speed||0)*(1-fraction)+(b.speed||0)*fraction;
   return {alt:leg.base==null?null:altitude,speed,
     track:leg.angle,bank:0,vertical};
+}
+
+// Use the ground/low fix for a transition and the midpoint for flight.
+// The bundled map is coarse. These are scenery cues, never site identification.
+export function rotorSetting(card,{site}) {
+  const [lat,lon]=card?.data?.centre||[];
+  if (!site || Math.hypot(site.x,site.y)<4) return "Airport";
+  if (![lat,lon,site.x,site.y].every(Number.isFinite)) return "Countryside";
+  const east=111.32*Math.cos(lat*Math.PI/180);
+  const x=lon+site.x/east,y=lat+site.y/111.32;
+  for (const ring of geography.land) {
+    for (let i=1;i<ring.length;i++) {
+      const [ax,ay]=ring[i-1],[bx,by]=ring[i];
+      if (y<Math.min(ay,by)-.05 || y>Math.max(ay,by)+.05) continue;
+      const dx=(bx-ax)*east,dy=(by-ay)*111.32,px=(x-ax)*east,py=(y-ay)*111.32;
+      const t=Math.max(0,Math.min(1,(px*dx+py*dy)/(dx*dx+dy*dy||1)));
+      if (Math.hypot(px-t*dx,py-t*dy)<4.5) return "Coastal";
+    }
+  }
+  if (geography.places.some(([a,b])=>Math.hypot((a-x)*east,(b-y)*111.32)<10)) return "Urban";
+  // Approximate mountain belts around the Cape, Outeniqua and escarpment.
+  if (x>18.28 && x<19.45 && y< -33.5 && (x<18.47 || x>18.83) ||
+      x>21 && x<23.6 && y> -33.96 && y< -33.62 ||
+      x>30.25 && x<31 && y< -24 && y> -25.9) return "Mountain";
+  return "Countryside";
 }
 
 export function animateRotor(el,opts) {

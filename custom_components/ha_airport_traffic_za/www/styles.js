@@ -604,7 +604,19 @@ main.expanded{display:block}
 .rotor-demo .roll-strip>svg{max-height:210px}
 .rotor-demo .roll-strip small{display:block;line-height:1.5}
 .library-dialog:has(.rotor-demo:not(:empty)),.library-dialog.rotor-open{overflow:auto;overscroll-behavior:contain}
-.library-dialog:has(.rotor-demo:not(:empty)) .library-results,.library-dialog.rotor-open .library-results{max-height:none;overflow:visible}
+.library-dialog:has(.rotor-demo:not(:empty)) .library-results{max-height:none;overflow:visible}
+.rotor-highlights{flex:1 0 100%;gap:4px}
+.rotor-highlights button{padding:5px 8px;font-size:12px}
+.rotor-highlights button:disabled{opacity:.5}
+.rotor-highlights button[aria-pressed=true]{color:var(--mint);border-color:currentColor;background:var(--active,#17414c)}
+.record[data-highlight]:not([data-highlight=""]) span:last-child small:last-child{color:var(--mint);font-weight:600}
+/* Keep search, date and scene filters above a separate scrolling result list. */
+@media(min-height:530px){
+  .library-dialog.rotor-open[open]:has(.rotor-demo:empty){display:flex;flex-direction:column;overflow:hidden}
+  .library-dialog.rotor-open:has(.rotor-demo:empty) .library-body{display:flex;flex-direction:column;min-height:0;overflow:auto}
+  .rotor-open .library-body>:not(.library-results){flex:none}
+  .rotor-open .library-results{min-height:85px;scrollbar-gutter:stable}
+}
 .demo-panel{display:grid;gap:6px;padding:8px 0;text-align:center}
 .demo-panel .clip-filters{justify-content:center;flex-wrap:wrap}
 .library-body .demo-panel input{padding:0;margin:0;accent-color:var(--mint)}
@@ -643,6 +655,11 @@ main.expanded{display:block}
 .replay-planes b,.airport-replay>b{color:var(--mint)}
 .flight-guidance [data-fix-heading][hidden]{display:none!important}
 .cockpit-panel .journey-body [data-journey-clock]{display:none}
+.journey-evidence{margin:5px auto;max-width:420px}
+.journey-evidence>div{text-align:left;padding:8px 12px;background:var(--raised,#132538);border-radius:8px;line-height:1.45;font-variant-numeric:tabular-nums}
+.journey-evidence b,.landing-cue{color:var(--mint)}
+.landing-cue{font-size:11px;white-space:normal}
+.journey-body .rotor-strip>svg{max-height:clamp(110px,20dvh,180px)}
 .journey-rail{min-width:0;width:100%}
 .chapter-bar{display:flex;margin:0 7px 2px;height:5px;border-radius:3px;background:var(--line)}
 .chapter-bar i{box-sizing:border-box;background:var(--mint);border-inline-start:2px solid var(--text,#fff)}
@@ -680,7 +697,7 @@ main.expanded{display:block}
   .compact-follow>.journey-player{order:-1}
   .compact-follow .journey-body .roll-strip{margin:3px 0;padding:2px}
   .compact-follow .journey-body .roll-strip small{display:none}
-  .compact-follow .journey-body .roll-strip>svg{max-height:58px}
+  .compact-follow .journey-body .roll-strip>svg{max-height:clamp(94px,18dvh,156px)}
   .compact-follow .journey-body .flight-profile{margin:3px 0}
 }
 .compact-follow .journey-body .flight-profile svg{max-height:78px}
@@ -1212,26 +1229,16 @@ main.expanded{display:block}
 .tv-stage .runway-reason,.tv-inbound:empty{display:none}
 @media(max-width:760px),(max-height:560px){.director-box .inset-label{display:none}}
 .tv-inbound{color:var(--mint);font-variant-numeric:tabular-nums}
-@media(min-width:1000px) and (min-height:620px){
- :host([airport-tv]) .plot:has([data-broadcast=Cinema] .tv-stage) .map.map{width:min(33vw,41dvh);height:29dvh}
- :host([airport-tv]) .plot.plot .director-box[data-broadcast=Cinema]:has(.tv-stage){width:calc(100% - min(33vw,41dvh) - 64px)}
-}
 .tv-stage .auto-cut{position:relative;display:grid;grid-template-columns:100%}
 .tv-stage .auto-cut>svg{grid-area:2 / 1}
-:host([airport-tv]) [data-broadcast=Cinema] .tv-stage .roll-strip.auto-cut{display:grid;grid-template-rows:auto minmax(0,1fr)}
-:host([airport-tv]) [data-broadcast=Cinema] .tv-stage .auto-cut>svg{height:100%}
-:host([airport-tv]) .plot:has(.tv-stage) .map{height:calc(100% - min(18.4vw,29.2dvh,310px) - 122px)}
 :host([airport-tv]) .tv-info [data-tv-clock]{font:600 clamp(14px,1.5vw,24px) ui-monospace,monospace;letter-spacing:.05em}
 :host([airport-tv]) .director-box .director-flight{font-weight:650;color:var(--ink,#edf6ff)}
 @media(max-width:760px){
   .tv-caption strong{margin:0}
   .tv-stage .tv-caption{gap:3px 7px;font-size:11px}
-  :host([airport-tv]) .plot:has(.tv-stage) .director-box{max-height:38dvh}
 }
 @media(max-height:560px) and (min-aspect-ratio:4/3){
   :host([airport-tv]) .plot .director-box{max-width:39%;left:5px;top:5px;max-height:94%}
-  :host([airport-tv]) .plot:has(.tv-stage) .map{width:57%;margin-left:43%;height:calc(100% - 11vw - 109px)}
-  .tv-stage{width:54vw;left:auto;right:5px;bottom:4px;transform:none}
   .tv-stage .tv-caption{font-size:10px;gap:2px 6px}
 }
 .tv-transport{display:flex;align-items:center;gap:3px;flex-wrap:wrap;color:var(--sub);font-size:11px}
@@ -1262,28 +1269,53 @@ main.expanded{display:block}
  [data-tv-copy]{display:none}
  :host([airport-tv]) .tv-crawl{overflow:auto}
 }
-@media(min-height:601px){
-[data-broadcast="Radar focus"] .tv-stage{width:min(70vw,90dvh)}
-:host([airport-tv]) .plot:has([data-broadcast="Radar focus"] .tv-stage) .map{height:calc(100% - min(14vw,18dvh) - 124px)}
-[data-broadcast="Runway focus"] .tv-stage{width:min(98vw,210dvh)}
-:host([airport-tv]) .plot:has([data-broadcast="Runway focus"] .tv-stage) .map{height:calc(100% - min(19.6vw,42dvh) - 124px)}
-}
 .tv-info{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:3px;flex:1 0 100%;color:var(--ink,#e1efff);font-size:clamp(11px,1.1vw,15px);border-top:1px solid var(--line);padding-top:5px;overflow-wrap:anywhere}
 .tv-board{font:600 1em ui-monospace,monospace;color:var(--mint);letter-spacing:.03em}
 .tv-board:empty{display:none}
+/* Reserve separate rectangles for the programme, radar and director.
+   Fixed scene height includes the caption, independent of the SVG ratio. */
+:host([airport-tv]) .plot:has(.tv-stage){
+  --show-height:40dvh;--board-width:min(40vw,460px);--board-height:calc(100dvh - var(--show-height) - 52px)
+}
+:host([airport-tv]) .plot:has([data-broadcast="Radar focus"] .tv-stage){--show-height:31dvh}
+:host([airport-tv]) .plot:has([data-broadcast="Runway focus"] .tv-stage){--show-height:49dvh}
+:host([airport-tv]) .plot:has(.tv-stage) .director-box{
+  box-sizing:border-box;top:7px;left:8px;max-width:none;width:var(--board-width);max-height:var(--board-height)
+}
+:host([airport-tv]) .plot:has(.tv-stage) .map.map{
+  position:absolute;top:7px;left:calc(var(--board-width) + 16px);width:calc(100% - var(--board-width) - 22px);
+  height:var(--board-height);margin:0
+}
+:host([airport-tv]) .director-box .tv-stage{
+  display:flex;flex-direction:column;box-sizing:border-box;left:1vw;right:auto;width:98vw;transform:none;height:var(--show-height)
+}
+:host([airport-tv]) .director-box .tv-stage .roll-strip{
+  display:grid;grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr);min-height:0;flex:1
+}
+:host([airport-tv]) .director-box .tv-stage .roll-strip>svg{height:100%;grid-area:2/1;min-height:0}
 @media(min-width:761px) and (min-height:561px){
-  :host([airport-tv]) .plot:has([data-broadcast=Cinema] .tv-stage) .map{
-    position:fixed;top:12px;right:12px;left:auto;bottom:auto;width:min(31vw,27dvh);height:min(31vw,27dvh);
-    border:1px solid var(--line);border-radius:12px;background:var(--surface,#091626);z-index:5;margin:0
+  :host([airport-tv]) .plot:has([data-broadcast=Cinema] .tv-stage){
+    --board-width:calc(100vw - min(31vw,27dvh) - 28px);--show-height:calc(68dvh - 38px)
   }
-  :host([airport-tv]) [data-broadcast=Cinema] .tv-stage{
-    width:calc(100vw - 20px);height:calc(68dvh - 38px);display:flex;flex-direction:column
+  :host([airport-tv]) .plot:has([data-broadcast=Cinema] .tv-stage) .map.map{
+    border:1px solid var(--line);border-radius:12px;background:var(--surface,#091626)
   }
-  :host([airport-tv]) [data-broadcast=Cinema] .tv-stage .roll-strip{flex:1;min-height:0;display:flex;flex-direction:column}
-  :host([airport-tv]) [data-broadcast=Cinema] .tv-stage .roll-strip>svg{flex:1;min-height:0}
-  :host([airport-tv]) .plot .director-box[data-broadcast=Cinema]:has(.tv-stage){width:calc(100% - 31dvh - 64px);max-width:none;max-height:calc(31dvh - 36px)}
   [data-broadcast=Cinema]:has(.tv-stage) .tv-info{grid-template-columns:auto 1fr 1fr;gap:4px 16px}
   [data-broadcast=Cinema]:has(.tv-stage) :is([data-tv-next],[data-tv-recent]){display:none}
+}
+@media(max-width:620px) and (min-height:561px){
+  :host([airport-tv]) .plot:has(.tv-stage){--board-width:calc(100vw - 16px);--board-height:25dvh}
+  :host([airport-tv]) .plot:has(.tv-stage) .map.map{
+    left:0;width:100%;top:26dvh;height:calc(74dvh - var(--show-height) - 40px)
+  }
+  :host([airport-tv]) .plot:has([data-broadcast="Runway focus"] .tv-stage){--show-height:42dvh}
+}
+@media(max-height:560px){
+  :host([airport-tv]) .plot:has(.tv-stage){--board-height:calc(100dvh - 48px)}
+  :host([airport-tv]) .plot:has(.tv-stage) .map.map{height:calc(var(--board-height) - var(--show-height) - 6px)}
+  :host([airport-tv]) .director-box .tv-stage{left:auto;right:4px;width:calc(100vw - var(--board-width) - 20px)}
+  :host([airport-tv]) .tv-stage .tv-caption{font-size:10px;gap:1px 5px;padding:2px}
+  :host([airport-tv]) .tv-stage .roll-strip small{font-size:10px;padding:1px}
 }
 .tv-info b{color:var(--sky)}
 .tv-info div{white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.4}

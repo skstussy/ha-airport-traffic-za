@@ -468,6 +468,7 @@ export function replayAction(card, action, index) {
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
   if (!card.session.airport && (action==="journey" || action==="watch-landing" || r.journey)) {
     journeyAction(card,action,index);
+    if (action==="watch-landing") save(card);
     return;
   }
   if (r.queue) {
@@ -640,7 +641,7 @@ export function animateReplay(card, scale) {
 export function sampleLabel(fix) {
   if (fix.planes) return clock(fix.time,true)+" SAST · "+fix.planes.length+" aircraft";
   return clock(fix.time, true) + " SAST · " + (fix.uncertain ? "Uncertain" :
-    num(fix.alt, " ft") + " · " + num(fix.speed, " kt"));
+    (fix.ground?"Ground":num(fix.alt, " ft")) + " · " + num(fix.speed, " kt"));
 }
 
 export function timeline(card, compact = false) {
@@ -1332,7 +1333,7 @@ function profileChart(points,index) {
   const fix=points[index];
   let legend="",lines="";
   for (const [key,name,unit,colour] of fields) {
-    const valid=p=>!p.uncertain && Number.isFinite(p[key]);
+    const valid=p=>!p.uncertain && !(key==="alt" && p.ground) && Number.isFinite(p[key]);
     const values=points.filter(valid).map(p=>p[key]);
     if (!values.length) continue;
     const lo=Math.min(...values),hi=Math.max(...values);
@@ -1344,7 +1345,7 @@ function profileChart(points,index) {
       lines+=`<circle cx="${x(i)}" cy="${y}" r="${index===i?2.7:1.3}" fill="${colour}" />`;
     });
     lines+=`<path d="${path}" fill="none" stroke="${colour}" stroke-width="1.4"/>`;
-    legend+=`<span><i style="background:${colour}"></i>${name} ${valid(fix)?num(fix[key],unit):"—"}</span>`;
+    legend+=`<span><i style="background:${colour}"></i>${name} ${key==="alt" && fix.ground?"Ground":valid(fix)?num(fix[key],unit):"—"}</span>`;
   }
   if (!legend) return "";
   const phases=points.map((p,i)=>{
@@ -1625,7 +1626,7 @@ function deckMotion(card,p,sample) {
   const aligned=!!root.querySelector(".runway-bug");
   const track=sample?.track??p.track;
   const diff=((track-p.track+540)%360)-180;
-  const svg=flightScales(moving?{...p,...sample,track}:p,heading+(moving?diff:0),aligned);
+  const svg=flightScales(moving?{...p,...sample,track,ground:false}:p,heading+(moving?diff:0),aligned);
   // Keep the gauge mounted during pointer, scroll and focus interactions.
   const gauge=root.querySelector(".flight-scales");
   gauge.setAttribute("aria-label",moving?"Estimated ground speed, track and altitude":"Ground speed, true track and reported altitude");
@@ -1811,7 +1812,7 @@ export function followPanel(card, p, home) {
     ${provenance(card,points)}${contactNote(card,last)}${saveRecorded(card)}
     ${landingPanel(card)}
     ${last.ground?strip(card,points):`<div class="instruments">
-      ${metric("Altitude",num(last.alt," ft"))}
+      ${metric("Altitude",last.ground?"Ground":num(last.alt," ft"))}
       ${metric("Ground speed",num(last.speed," kt"))}
       ${metric("Track",trackKnown(last.track)?`<i class="track-arrow" style="transform:rotate(${last.track}deg)">↑</i> ${course(last)}`:"—")}
       ${metric("Instant vertical speed",(Number.isFinite(last.vertical)?last.vertical>0?"↗ ":last.vertical<0?"↘ ":"":"")+num(last.vertical," ft/min"))}

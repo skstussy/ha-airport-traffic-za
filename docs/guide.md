@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.45.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.46.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,28 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## New controls in 0.46.0
+
+### Jump straight to a helicopter scene
+
+Open **Flight history → Helicopters**. Each of **Landing**, **Takeoff**, **Hover** and **Flight** counts playable visits matching your search and SAST date. A single visit can appear in several categories. Hover includes possible hovers and low hover transitions. Select a category and tap a result such as **Play landing** to begin at its first qualifying scene. Journey Director starts in Auto. Tap the category again to return to all playable visits.
+
+If the counts are zero, wait for the local history check or try **Demo landing**. During longer visits, use the chapters to revisit a particular phase. The demo is synthetic and stays outside your history.
+
+### Inspect a replay
+
+Choose **Replay evidence** in a journey to see the reported times, altitudes, ground speeds and distance between fixes. A remote estimated transition also shows the supporting third report. A ground flag does not establish elevation. Hover, touchdown timing, rotor movement and landing sites are illustrations. Gaps and uncertain reports can prevent a scene.
+
+The radar symbol faces the reported track. The helicopter pictogram in the list identifies the aircraft class. Airport, coastal, urban, mountain and countryside backgrounds use a nearby fix or the leg midpoint, the bundled coastline and towns, and approximate regional mountain belts. Scenery is illustrative and cannot identify an actual helipad.
+
+### Catch up with a landing
+
+During **Follow**, the in-app **Landing replay available** message appears for a supported arrival. **Watch landing** plays the latest qualifying arrival from the current Follow buffer, even after subsequent taxi reports. It leaves ongoing radar collection active. **Latest report** catches up on the journey timeline. **Go live** returns to tracking. No notification service or early scans are required.
+
+### Watch Airport TV
+
+**Split**, **Radar focus**, **Runway focus** and **Cinema** adapt to available screen space. On a phone, rotate to landscape for a separate flight board beside the radar and animation. Scroll the flight board to see additional controls on small screens.
 
 ## New controls in 0.45.0
 

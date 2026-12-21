@@ -24,6 +24,18 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.46.0
+
+- **Helicopter highlights** in Flight history count visits with a landing, takeoff, hover or airborne scene. Choose a category and open a visit to start at that event.
+- **Airport TV** gives the radar, flight board and film separate space, including on phones in portrait and landscape.
+- **Helicopter graphics** feature a new radar silhouette, side icons, a glazed cabin, skids and animated main and tail rotors. Illustrated scenery changes with the reported location using bundled maps and regional cues.
+- **Follow** shows an in-app landing replay alert. **Watch landing** stays available after later ground reports while the supporting observations remain in the session.
+- **Replay evidence** in Journey Director shows the source observations, confidence and what was illustrated or why a scene was skipped.
+
+Catching up clears the new-report message. Chapter highlights stay aligned at report boundaries. Gap guidance now covers airborne helicopter scenes. Ground reports use a Ground label, history keeps filters accessible and compact playback has more room.
+
+Native Home Assistant themes and Midnight remain available. No additional radar requests, paid services or configuration changes are required. [Read the v0.46.0 guide](docs/guide.md#new-controls-in-0460).
+
 ## What’s new in 0.45.0
 
 - **Remote helicopter movements** can use three consecutive reports to illustrate a wider transition. The estimated scene requires ground contact reported by the feed and a compatible change in altitude and speed.

@@ -70,7 +70,7 @@ export function flightScales(p,heading,aligned) {
       ${a%15===0?`<text x="${x}" y="14">${({0:"N",90:"E",180:"S",270:"W"})[degrees]||degrees}</text>`:""}`);
   }
   return `<svg class="flight-scales" viewBox="0 0 290 82" role="img" aria-label="Ground speed, true track and reported altitude">
-    <g fill="currentColor">${tape(30,p.speed,10,"KT GS")}${tape(260,p.alt,100,"FT ALT")}
+    <g fill="currentColor">${tape(30,p.speed,10,"KT GS")}${p.ground?'<text x="260" y="38" fill="var(--mint)" font-weight="bold">Ground</text>':tape(260,p.alt,100,"FT ALT")}
       ${markings.join("")}<path d="M145 24l-5 9h10Z" fill="var(--mint)"/>
       <text x="145" y="49" font-weight="bold" font-size="12">${valid(track)?String(Math.round(track)%360).padStart(3,"0")+"° TRK":"No track"}</text>
       ${aligned?`<g class="runway-bug"><path d="M${145-heading*2.1} 31v-12" stroke="var(--amber)" stroke-width="3"/>

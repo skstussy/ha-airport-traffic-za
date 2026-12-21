@@ -2,15 +2,19 @@ import { modelName } from "./aircraft.js";
 
 // Static silhouettes, facing north in the same coordinate system as the radar.
 // Only identify specialised aircraft when the type itself is distinctive.
+// North-facing cabin, glass cut-out, swept rotor tips, hub and tailplane.
+// Use a single path so the dial and every projected marker share the silhouette.
+const rotorBody="M0 -13Q4 -13 5 -8L10 -13L12 -11L6 -5L14 2L12 4L5 -2Q4 2 1.8 3L1.3 10L6 11V13H1L0 16L-1 13H-6V11L-1.3 10L-1.8 3Q-4 2 -5 -2L-12 4L-14 2L-6 -5L-12 -11L-10 -13L-5 -8Q-4 -13 0 -13Z "+
+  "M-3 -8Q0 -9 3 -8Q0 -14 -3 -8Z M-1.5 -5A1.5 1.5 0 1 0 1.5 -5A1.5 1.5 0 1 0 -1.5 -5";
 const shapes = [
   ["Turboprop", /^(PC12|PC6T|C208|TBM[789]|P46T|P46M|KODI)$/,
     "M-1-14H1V-12H9V-11H2L3-5L15-2V1H3L1 10L6 12V14H-6V12L-1 10L-3 1H-15V-2L-3-5L-2-11H-9V-12H-1Z"],
   ["Twin turboprop", /^(AT[47].|DH8.|DHC6|B190|BE20|BE9L|B350|JS[34].|SF34|C408)$/,
     "M0-15Q3-14 2-4L7-3V-8H4V-9H12V-8H9V-3L16-1V2H10L9 5H7L6 2H2L1 10L6 12V14H-6V12L-1 10L-2 2H-6L-7 5H-9L-10 2H-16V-1L-9-3V-8H-12V-9H-4V-8H-7V-3L-2-4Q-3-14 0-15Z"],
   ["Helicopter", /^(R22|R44|R66|B06|B47|B505|CABR)$/,
-    "M-2-1Q-6-10 0-11Q6-10 2-1L1 11H5V13H1L0 16L-1 13H-4V11H-1Z M-15-5H15V-3H-15Z M-6-8H-5V1H-6Z M5-8H6V1H5Z"],
+    rotorBody],
   ["Helicopter", /^(EC..|H1[346][05]|AS3.|AS5.|A109|A119|A139|A169|B2(06|12|22|30)|B4(07|12|29)|UH1.|UH1|S76|S92|MD52|H500|BK17|GAZL|H125|H160|S350)$/,
-    "M-1 1 Q-6 0 -4 -8 Q0 -16 4 -8 Q6 0 1 1 L1 10 H5 V12 H1 L0 15 L-1 12 H-5 V10 H-1Z M-12 -5 H12 V-3 H-12Z M-8 -14 L9 5 L7 6 L-10 -13Z"],
+    rotorBody+" M-7 -2H-5V5H-7Z M5 -2H7V5H5Z"],
   ["Light aircraft", /^(BE55|BE58|DA42|DA62|PA34|PA44|C310|C340|C402|C414|C421)$/,
     "M0-13Q2-12 2-6L6-5V-10H9V-5L15-3V0H9L8 3H7L6 0H2L1 9L7 11V13H-7V11L-1 9L-2 0H-6L-7 3H-8L-9 0H-15V-3L-9-5V-10H-6V-5L-2-6Q-2-12 0-13Z"],
   ["Light aircraft", /^(C1(20|40|50|52|62|70|72|75|77|80|82|85|88)|C2(06|07|10)|P28.|PA(18|22|24|28|32|34|44|46)|C(310|340|402|414|421)|P32.|M20.|DV20|DA(20|40|42|62)|SR2[02]|SLG.|SLH4|SVNH|JAB.|RV[0-9A-Z]{1,2}|BE(33|36|55|58)|PIVI|SAV.)$/,

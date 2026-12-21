@@ -182,7 +182,25 @@ const profiles={
   FAMG:["coast",1,3],FAMM:["plain",2,5],FAMU:["bush",1,3],FAPH:["bush",2,4],
   FASS:["ridge",1,3],FAUT:["ridge",2,5]
 };
-export function scenery(night,icao) {
+export function scenery(night,icao,setting="Airport") {
+  if (setting!=="Airport") {
+    const far=night?"#182e49":"#60869a",near=night?"#112339":"#38576c";
+    const city=()=>Array.from({length:44},(_,i)=>{
+      const h=5+(i*17%11)+(i%7===1?6:0);
+      return `<g transform="translate(${i*7.5} ${44-h})"><rect width="7.2" height="${h}" fill="${i%3?near:far}"/>
+        <path d="M1 2H6M1 4H6" stroke="${night?"#ffcf81":"#a8c4d0"}" stroke-dasharray="1 1" stroke-width=".8"/></g>`;
+    });
+    const coast=setting==="Coastal";
+    return `<g data-setting="${setting}">
+      <path fill="${far}" d="M0 40Q30 28 55 35T110 34T165 33T240 34T320 32V45H0Z"/>
+      ${setting==="Urban"?city().join(""):setting==="Mountain"?`<path fill="${far}" d="M0 40L48 12L62 19L73 15L94 27L131 9L150 23L174 14L190 23L227 13L240 26L270 15L320 32V45H0Z"/>
+        <path fill="${near}" d="M0 39L42 23L80 37L118 24L157 37L196 27L225 34L248 23L279 32L303 24L320 34V45H0Z"/>`:
+      coast?`<path fill="${night?"#134566":"#327f9b"}" d="M0 34H320V45H0Z"/>
+        <path d="M0 36H320M0 40H320M0 43H320" fill="none" stroke="#a8dbe6" opacity=".6" stroke-width=".5" stroke-dasharray="7 19 3 8 12 6"/>
+        <path d="M63 39h8l-2 1h-4ZM67 32v6h-4ZM161 37h6l-2 1h-3ZM247 39h8l-2 1h-4ZM251 32v6h-4Z" fill="#e3edf1"/>`:
+        `<path d="M0 40Q42 29 91 40T162 38T255 38T320 36V45H0Z" fill="${near}"/>`}
+    </g>`;
+  }
   const [region,bays,h]=profiles[icao]||["plain",2,4];
   const ridge={
     table:"0 37 36 27 51 15 66 29 81 23 89 10 98 11 135 10 146 23 155 19 164 11 180 27 209 36 257 29 320 40",

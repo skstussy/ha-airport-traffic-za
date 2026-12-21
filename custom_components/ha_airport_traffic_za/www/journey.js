@@ -126,16 +126,25 @@ export function extendJourney(card) {
   cue(card,target,slot>=0?t:(time-s.origin)/(1000*s.span),r.playing);
 }
 
+// Re-evaluate against the live buffer, even when replay is a frozen snapshot.
+// A subsequent taxi report must not bury a supported arrival.
+function latestLanding(card) {
+  const {session}=card;
+  if (card.director || session.archived || session.airport) return;
+  const points=session.points;
+  if (!points.some((p,i)=>i && p.ground && !points[i-1].ground)) return;
+  const segments=buildJourney({data:card.data,icao:card.icao,session,replay:{points}});
+  return segments.findLast(s=>s.index!==s.to && s.leg && !s.leg.takeoff &&
+    (s.leg.rotor?s.leg.rotor==="in":points[s.index].approach));
+}
+
 export function landingButton(card) {
-  if (card.director || card.session.archived) return "";
-  const points=card.replay?.points||card.session.points;
-  const i=points.length-2;
-  if (i<0) return "";
-  if (!points[i+1].ground || points[i].ground) return "";
-  const landing=helicopter(points[i])?rotorAt(card,points,i)?.rotor==="in":
-    points[i].approach && buildJourney({data:card.data,icao:card.icao,session:card.session,replay:{points}})
-      .some(s=>s.index===i && s.to===i+1 && s.leg && !s.leg.takeoff);
-  return landing?'<button data-action="watch-landing">Watch landing</button>':"";
+  const landing=latestLanding(card);
+  if (!landing) return "";
+  const fix=card.session.points[landing.to];
+  const fresh=fix.time!==card.session.watchedLanding;
+  return `<span class="landing-cue" role="status">${fresh?"Landing replay available · ":""}${clock(fix.time,true)} SAST
+    <button data-action="watch-landing">Watch landing</button></span>`;
 }
 
 function cue(card,slot,fraction,playing) {
@@ -144,6 +153,7 @@ function cue(card,slot,fraction,playing) {
   const segment=j.segments[j.slot];
   if (j.auto) autoLayout(j);
   j.fraction=clamp(fraction);
+  if (j.fraction===1 && j.slot===j.segments.length-1) j.added=0;
   r.index=j.fraction===1?segment.to:segment.index;
   r.playing=playing;
   r.duration=segment.ms/card.rate;
@@ -152,13 +162,15 @@ function cue(card,slot,fraction,playing) {
 
 export function journeyAction(card,action,value) {
   if (action==="watch-landing") {
-    if (!card.replay.journey) journeyAction(card,"journey");
+    const landing=latestLanding(card);
+    if (!landing) return;
+    const points=card.session.points.slice();
+    card.session.watchedLanding=points[landing.to].time;
+    card.replay={points,index:landing.index,playing:false};
+    journeyAction(card,"journey");
     const j=card.replay.journey;
-    const slot=j?.segments.findLastIndex(s=>s.leg && !s.leg.takeoff && (!s.leg.rotor || s.leg.rotor==="in"));
-    if (slot>=0) {
-      j.auto=true;
-      cue(card,slot,0,true);
-    }
+    j.auto=true;
+    cue(card,j.segments.findIndex(s=>s.index===landing.index && s.to===landing.to),0,true);
     return;
   }
   const r=card.replay,j=r.journey;
@@ -174,11 +186,18 @@ export function journeyAction(card,action,value) {
       const last=segments.at(-1);
       r.journey={segments,total:last.start+last.span,layout:"Cockpit",zoom:card.zoom,overview:r.overview};
       r.overview=false;
-      cue(card,0,0,true);
+      const highlight=card.session.highlight;
+      const slot=highlight?segments.findIndex(s=>sceneCategory(s)===highlight):-1;
+      if (slot>=0) r.journey.auto=true;
+      cue(card,Math.max(0,slot),0,true);
     }
     return;
   }
   const n=j.segments.length,t=journeyTime(r);
+  if (action==="journey-evidence") {
+    j.evidence=!j.evidence;
+    return;
+  }
   if (action==="journey-layout") {
     if (j.auto) {j.auto=false;j.layout="Cockpit";}
     else if (j.layout==="Cinema") {j.auto=true;autoLayout(j);}
@@ -239,9 +258,42 @@ function chapters(j) {
     const entry=s.leg?.entry||0;
     return phases.filter(([u])=>u>=entry).map(([u,name])=>{
       const time=s.start+s.span*(u-entry)/(1-entry);
-      return `<button data-action="journey-cue" data-second="${time}" class="${kind}" aria-pressed="false" title="${esc(s.label)}">${esc(name)}</button>`;
+      return `<button data-action="journey-cue" data-second="${time}" data-slot="${i}" class="${kind}" aria-pressed="false" title="${esc(s.label)}">${esc(name)}</button>`;
     }).join("");
   }).join("");
+}
+
+export function sceneCategory(s) {
+  if (s.film) return "Flight";
+  if (!s.leg?.rotor) return "";
+  return s.leg.rotor==="in"?"Landing":s.leg.rotor==="out"?"Takeoff":"Hover";
+}
+
+function evidence(r,s) {
+  const {journey:j,points}=r,leg=s.leg||s.film;
+  const a=points[s.index],b=points[s.to];
+  const fix=p=>[clock(p.time,true),p.ground?"Ground":Number.isFinite(p.alt)?Math.round(p.alt)+" ft MSL":"Altitude unavailable",
+    Number.isFinite(p.speed)?Math.round(p.speed)+" kt":"Speed unavailable"].join(" · ");
+  let reason;
+  if (s.gap) reason=a.uncertain || b.uncertain?"Uncertain report":b.break_reason==="restart"?"History restored after restart":
+    b.break_reason==="missing"?"Aircraft missing between scans":"Gap between reports";
+  else if ([a,b].some(p=>identityCheck(p).warning)) reason="Conflicting aircraft identification";
+  else if (a.maneuver || b.maneuver) reason="Manoeuvre flagged";
+  else if (leg) reason=leg.reason || "Runway alignment and movement evidence";
+  else if (a.ground!==b.ground) reason="Ground transition lacks a compatible speed, height or trend";
+  else reason=s.steps.length?"Path estimated between fixes":"Insufficient movement evidence";
+  const ids=[s.index,s.to];
+  if (leg?.confidence==="Estimated transition") ids.push(leg.takeoff?s.to+1:s.index-1);
+  const distance=Math.hypot(a.x-b.x,a.y-b.y);
+  return `<div class="journey-evidence">
+    <button data-action="journey-evidence" aria-expanded="${!!j.evidence}">Replay evidence ${j.evidence?"▴":"▾"}</button>
+    ${j.evidence?`<div><b>Recorded · SAST</b>
+      ${[...new Set(ids)].sort((x,y)=>x-y).map(i=>`<small>${i+1} · ${fix(points[i])}</small>`).join("")}
+      ${a!==b && Number.isFinite(distance)?`<small>Active pair · ${distance.toFixed(2)} km apart · ${duration(s.span)}</small>`:""}
+      <b>${esc(leg?.confidence || (s.steps.length?"Estimated path":"Reports only"))}</b>
+      <small>${esc(reason)}</small>
+      ${leg?`<small>Illustrated path and phase timing${leg.rotor && leg.base===null?" · Pad elevation unknown":""}</small>`:""}</div>`:""}
+  </div>`;
 }
 
 export function journeyControls(card,back,profile) {
@@ -264,11 +316,11 @@ export function journeyControls(card,back,profile) {
     <div class="journey-body"><b>${esc(s.label)}</b> · ${j.slot+1}/${j.segments.length}
     ${s.gap?`<small>${duration(s.span)} · ${clock(s.origin,true)} – ${clock(r.points[s.to].time,true)} SAST
       ${t<1?`<button data-action="journey-cue" data-second="${s.start+s.span}">Jump to next report</button>`:""}</small>`:""}
-    ${rotorMissing?"<small>No helicopter scene · Need consecutive reliable reports of a ground transition or low hover. Signal loss alone is insufficient.</small>":""}
+    ${rotorMissing?"<small>No helicopter scene · Flight needs consecutive reliable airborne reports. Landing needs a compatible ground report. Signal loss alone is insufficient.</small>":""}
     <small data-journey-clock>${clockLabel(s,t)}</small><small data-journey-phase></small>
     ${(s.leg || s.film) && (!card.cockpit || j.layout==="Cockpit")?rollStrip([s.leg||s.film],card):""}
     <small>Report ${r.index+1}/${r.points.length} · ${clock(r.points[r.index].time,true)} SAST · Tap graph dots to seek</small>
-    ${profile}</div></div>`;
+    ${evidence(r,s)}${profile}</div></div>`;
 }
 
 export function journeyStage(card) {
@@ -355,7 +407,7 @@ export function animateJourney(card,scale,deckMotion) {
     const entry=s.leg?.entry||0,pose=entry+(1-entry)*u+1e-9;
     if (update) {
       for (const row of root.querySelectorAll(".journey-player .chapters")) {
-        const current=[...row.children].findLast(el=>Number(el.dataset.second)<=s.start+s.span*u+.0001);
+        const current=[...row.children].findLast(el=>Number(el.dataset.slot)<=j.slot && Number(el.dataset.second)<=s.start+s.span*u+.0001);
         const old=row.querySelector('[aria-pressed="true"]');
         if (current && old!==current) {
           old?.setAttribute("aria-pressed","false");
@@ -371,7 +423,7 @@ export function animateJourney(card,scale,deckMotion) {
     const phase=s.film?s.film.kind:!s.leg?"":s.leg.rotor?rotorPhase(s.leg.rotor,u):s.leg.takeoff?(pose<.54?"Runway roll":pose<.7?"Lift-off":"Climb"):
       pose<.39?"Final":pose<.51?"Flare":pose<.57 && entry<.51?"Touchdown":"Rollout";
     const p=reported?r.points[u===1?s.to:s.index]:s.steps.length?sample(card,s,u):null;
-    const text=[reported?"Reported":p?"Simulated":"Recorded reports",phase,Number.isFinite(p?.alt)?Math.round(p.alt)+" ft MSL":"",
+    const text=[reported?"Reported":p?"Simulated":"Recorded reports",phase,p?.ground?"Ground":Number.isFinite(p?.alt)?Math.round(p.alt)+" ft MSL":"",
       Number.isFinite(p?.speed)?Math.round(p.speed)+" kt":""].filter(Boolean).join(" · ");
     if (update) for (const label of root.querySelectorAll("[data-journey-phase]"))
       if (label.textContent!==text) label.textContent=text;

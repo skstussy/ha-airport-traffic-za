@@ -232,7 +232,7 @@ export function animateDirector(card) {
   if (d.tv) tickBroadcast(card);
   const shot=JSON.stringify([card.follow,d.reason,d.inspect,d.tv,card.landing?.active,d.show?.index,d.show?.p.id]);
   if (shot!==d.shot && !card.motion.matches) {
-    card.shadowRoot.querySelector(".map")?.animate([{opacity:.72,scale:d.tv?(card.session?".95":"1.06"):"1"},{opacity:1,scale:"1"}],{duration:d.tv?850:380,easing:"ease-out"});
+    card.shadowRoot.querySelector(".map")?.animate([{opacity:.72,scale:d.tv && !box?.querySelector(".tv-stage")?(card.session?".95":"1.06"):"1"},{opacity:1,scale:"1"}],{duration:d.tv?850:380,easing:"ease-out"});
   }
   if (shot!==d.shot && d.tv && !card.motion.matches) {
     box?.querySelector(".tv-caption")?.animate([{opacity:.95,transform:"translateY(8px)"},{opacity:1,transform:"none"}],{duration:450,easing:"ease-out"});
