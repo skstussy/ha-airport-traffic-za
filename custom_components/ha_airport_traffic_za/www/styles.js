@@ -1115,7 +1115,7 @@ main.expanded{display:block}
 @container(max-width:580px){.director-box{top:47px;max-width:88%}.director-box small{font-size:10px}.director-box button{font-size:11px}}
 
 .roll-strip:has(.end-scene)>svg:first-of-type{display:none!important}
-.plot:has(.cinema-only) :is(.map,.radar-inset,.zoom){visibility:hidden}
+.plot:has(.cinema-only) :is(.map,.radar-inset,.zoom,.replay-mark){visibility:hidden}
 .plot:has(.cinema-only) .runway-inset.large-side.cinema-only{position:absolute;top:8%;bottom:auto;left:0;height:77%;background:var(--surface,#091626);padding:6px;border-radius:12px}
 @media(max-width:899px){
   .plot:has(.cinema-only) .runway-inset.large-side.cinema-only{top:5%;height:42%}
@@ -1136,7 +1136,7 @@ main.expanded{display:block}
 :host([airport-tv]) .tv-stage .roll-strip>svg{width:100%;max-height:none;height:auto;display:block}
 :host([airport-tv]) .tv-stage .roll-strip small{padding:4px 10px}
 .tv-stage .runway-reason{display:none}
-:host([airport-tv]) .plot:has(.tv-stage) .map{height:calc(100% - min(18.4vw,29.2dvh,310px) - 86px)}
+:host([airport-tv]) .plot:has(.tv-stage) .map{height:calc(100% - min(18.4vw,29.2dvh,310px) - 122px)}
 :host([airport-tv]) .tv-info [data-tv-clock]{font:600 clamp(14px,1.5vw,24px) ui-monospace,monospace;letter-spacing:.05em}
 :host([airport-tv]) .director-box .director-flight{font-weight:650;color:var(--ink,#edf6ff)}
 @media(max-width:760px){
@@ -1146,21 +1146,43 @@ main.expanded{display:block}
 }
 @media(max-height:560px) and (min-aspect-ratio:4/3){
   :host([airport-tv]) .plot .director-box{max-width:39%;left:5px;top:5px;max-height:94%}
-  :host([airport-tv]) .plot:has(.tv-stage) .map{width:57%;margin-left:43%;height:calc(100% - 11vw - 76px)}
+  :host([airport-tv]) .plot:has(.tv-stage) .map{width:57%;margin-left:43%;height:calc(100% - 11vw - 109px)}
   .tv-stage{width:54vw;left:auto;right:5px;bottom:4px;transform:none}
   .tv-stage .tv-caption{font-size:10px;gap:2px 6px}
 }
+.tv-transport{display:flex;align-items:center;gap:3px;flex-wrap:wrap;color:var(--sub);font-size:11px}
+.tv-transport button{border:1px solid var(--line);border-radius:5px}
+.tv-transport button:disabled{opacity:.48}
+:host([airport-tv]) .tv-stage{bottom:36px}
+:host([airport-tv]) .tv-crawl{display:block;position:fixed;inset:auto 0 0;width:100%;height:32px;box-sizing:border-box;line-height:31px;padding:0 12px;background:var(--surface,#091626);color:var(--ink,#def);border-top:1px solid var(--line);font-size:clamp(13px,1.1vw,21px);z-index:6}
+:host([airport-tv]) .tv-intermission b{font-size:1.18em;padding-block:7px}
+@media(prefers-reduced-motion:no-preference){
+ .director-box:has(.tv-intermission)>small,.tv-intermission b{animation:tv-reveal .75s ease-out both}
+ .tv-intermission b{animation-delay:.35s}
+ .cockpit-panel .bank-reference,.cockpit-panel .pitch-reference{transition:transform .14s linear}
+}
+@keyframes tv-reveal{from{opacity:0;transform:translateY(9px)}}
+@media(min-width:761px) and (min-height:561px){
+ :host([airport-tv]) .tv-caption{font-size:clamp(16px,1.45vw,26px)}
+ :host([airport-tv]) .tv-caption b{font-size:1.12em}
+}
 .tv-crawl{overflow:hidden;min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
-.tv-crawl span{display:inline-block;white-space:pre;animation:tv-crawl 38s linear infinite}
-@keyframes tv-crawl{0%,6%{transform:translateX(0)}95%,100%{transform:translateX(-100%)}}
-.tv-crawl:is(:hover,:focus-within){overflow:auto}
-.tv-crawl:is(:hover,:focus-within) span{animation:none}
-@media(prefers-reduced-motion:reduce){.tv-crawl span{animation:none}.tv-crawl{overflow:auto}}
+.tv-ribbon{display:inline-flex;white-space:pre;animation:tv-crawl 38s linear infinite}
+.tv-ribbon>span{min-width:100vw;box-sizing:border-box;padding-right:48px}
+@keyframes tv-crawl{to{transform:translateX(-50%)}}
+:host([airport-tv]) .tv-crawl:is(:hover,:focus-within){overflow:auto}
+.tv-crawl:is(:hover,:focus-within) .tv-ribbon{animation:none}
+.tv-crawl:is(:hover,:focus-within) [data-tv-copy]{display:none}
+@media(prefers-reduced-motion:reduce){
+ .tv-ribbon{animation:none}
+ [data-tv-copy]{display:none}
+ :host([airport-tv]) .tv-crawl{overflow:auto}
+}
 @media(min-height:601px){
 [data-broadcast="Radar focus"] .tv-stage{width:min(70vw,90dvh)}
-:host([airport-tv]) .plot:has([data-broadcast="Radar focus"] .tv-stage) .map{height:calc(100% - min(14vw,18dvh) - 92px)}
+:host([airport-tv]) .plot:has([data-broadcast="Radar focus"] .tv-stage) .map{height:calc(100% - min(14vw,18dvh) - 124px)}
 [data-broadcast="Runway focus"] .tv-stage{width:min(98vw,210dvh)}
-:host([airport-tv]) .plot:has([data-broadcast="Runway focus"] .tv-stage) .map{height:calc(100% - min(19.6vw,42dvh) - 92px)}
+:host([airport-tv]) .plot:has([data-broadcast="Runway focus"] .tv-stage) .map{height:calc(100% - min(19.6vw,42dvh) - 124px)}
 }
 .tv-info{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:3px;flex:1 0 100%;color:var(--ink,#e1efff);font-size:clamp(11px,1.1vw,15px);border-top:1px solid var(--line);padding-top:5px;overflow-wrap:anywhere}
 .tv-info b{color:var(--sky)}
@@ -1175,6 +1197,10 @@ main.expanded{display:block}
 :host([flight-deck]) .scope .plot .cockpit-panel .timeline{position:static;background:none;padding:3px 0}
 .deck-head{position:sticky;top:0;z-index:4;background:var(--surface,#091626);box-shadow:0 4px 8px #0002,0 -12px 0 var(--surface,#091626);border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:7px}
 .deck-head .follow-heading{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.deck-head .move-panel{position:static;max-height:none;margin:0;border:1px solid var(--line)}
+.cockpit-panel.minimal-deck :is(.deck-tools,.deck-time,.timeline,.instrument-body>details,.deck-estimate){display:none}
+.cockpit-panel .horizon-dial{transform:translate(46px,41px) scale(1.24) translate(-46px,-41px)}
+.deck-mode{background:var(--raised);border-radius:6px;padding:4px 7px;color:var(--mint)}
 .deck-head .instrument-toggle{margin:0 0 0 auto}
 .deck-time,.deck-tools{display:flex;justify-content:space-between;gap:3px 6px;flex-wrap:wrap;font-size:12px;color:var(--sky)}
 .deck-estimate:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;text-align:left;padding:5px 10px;border:1px solid var(--line);border-radius:8px;color:var(--amber);font-variant-numeric:tabular-nums}

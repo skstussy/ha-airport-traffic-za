@@ -122,7 +122,13 @@ export function animateScenery(el,steps,opts) {
     el.querySelector(".end-shadow").animate(frames.map(({offset,left,base,scale,alt})=>({
       offset,transform:`translate(${left+alt*.3}px,${base}px) scale(${scale})`,opacity:.64-alt*.03
     })),opts);
-    if (out) end.querySelector(".end-gear")?.animate([{opacity:1},{opacity:1,offset:.64},{opacity:0,offset:.78},{opacity:0}],opts);
+    end.querySelector(".end-gear")?.animate((out?[[0,1],[.64,1],[.73,.62],[.82,0],[1,0]]:
+      [[0,0],[.05,.28],[.19,1],[.51,1],[.53,.84],[.62,1],[1,1]])
+      .map(([offset,v])=>({offset,opacity:v,transform:"scaleY("+v+")"})),opts);
+    const plume=el.querySelector(".end-spray");
+    plume?.animate(frames.map(({offset,left,base,scale})=>({offset,
+      opacity:offset<.51 || offset>.87?0:.55*(.88-offset)/.37,
+      transform:`translate(${left}px,${base}px) scale(${scale*(1+offset)})`})),opts);
   }
   for (const mist of el.querySelectorAll(".strip-mist"))
     mist.animate([{opacity:.33},{opacity:.45},{opacity:.29}],opts);
@@ -161,16 +167,40 @@ export function animateScenery(el,steps,opts) {
 }
 
 // A distant terminal and near-field markers move at different speeds.
-export function scenery(night) {
+// Stylised regional skylines, independent of the radar geography.
+const profiles={
+  FACT:["table",3,7],FAOR:["city",5,10],FALE:["coast",4,9],FALA:["ridge",3,6],
+  FABL:["plain",2,4],FAPE:["coast",3,7],FAEL:["coast",2,6],FAGG:["peaks",2,5],
+  FAKN:["bush",4,5],FAKM:["plain",2,3],FAPM:["ridge",2,4],FAPP:["plain",3,4],
+  FAUP:["plain",3,3],FARB:["coast",2,4],FASZ:["bush",2,2],FAHT:["peaks",2,3],
+  FAMG:["coast",1,3],FAMM:["plain",2,5],FAMU:["bush",1,3],FAPH:["bush",2,4],
+  FASS:["ridge",1,3],FAUT:["ridge",2,5]
+};
+export function scenery(night,icao) {
+  const [region,bays,h]=profiles[icao]||["plain",2,4];
+  const ridge={
+    table:"0 37 36 27 51 15 66 29 81 23 89 10 98 11 135 10 146 23 155 19 164 11 180 27 209 36 257 29 320 40",
+    peaks:"0 32 18 22 41 28 72 11 94 21 103 18 132 33 169 21 192 27 226 13 239 21 257 16 307 33 320 28",
+    ridge:"0 33 29 23 48 27 74 19 135 35 190 25 221 31 269 18 312 31 320 30"
+  }[region]||"0 37 42 32 96 36 129 30 209 36 268 31 320 36";
+  const windows=Array.from({length:bays},(_,i)=>`<g transform="translate(${112+i*12} ${43-h})">
+    <path d="M0 0l6 -3 6 3v${h}H0Z"/><path d="M1 2H11" stroke="${night?"#ffcb81":"#b8d7f4"}" stroke-dasharray="2 1" stroke-width="1.3"/></g>`).join("");
+  const skyline=`<g class="local-skyline" data-region="${region}" fill="${night?"#102137":"#415e73"}">
+    <polygon points="0 44 ${ridge} 320 44" opacity=".78"/>
+    ${region==="coast"?'<path d="M0 32H320V41H0Z" fill="#58bbcb" opacity=".45"/><path d="M0 35h320" stroke="#abd5eb" stroke-dasharray="3 9 16 25"/>':""}
+    ${region==="city"?'<path d="M70 40V26h11v6h8V21h7v-7h1v7h4v12h8V19h10v8h7v-3h6v16ZM233 40V22h7v5h10v-8h4v11h16v10Z"/><path d="M72 31h45m116 -1h37" stroke="#ffc680" stroke-dasharray="2 3"/>':""}
+    ${region==="bush"?'<path d="M14 43v-9q-24 -2 0 -8q24 4 2 8v9M275 43V32q-22 -4 1 -9q25 7 2 9v11"/>':""}
+  </g>`;
   const lamps=night?"#ffd691":"#b5d6e4";
-  return `<g class="terminal" fill="${night?"#152741":"#516e83"}" stroke="#b3d5e2" stroke-width=".35">
+  return `${skyline}<g class="terminal" fill="${night?"#152741":"#516e83"}" stroke="#b3d5e2" stroke-width=".35">
+    ${windows}
     <path d="M-80 44v-9h21v-3h37v12M24 44v-7h16l8 -5h39l6 4h14v8M184 44V19h5v25M180 19l-3 -7h19l-3 7ZM186 12V5M219 44V33l25 -6 24 6v11M310 44V32h56v12H410V34H450V44"/>
     <path d="M28 39H104M50 35H83M222 36H264M314 36H361M415 38H446M-76 39H-29" stroke="${lamps}" stroke-width="1.6" stroke-dasharray="3 2"/>
     <path d="M180 14H193" stroke="${lamps}" stroke-width="2"/><circle cx="186" cy="5" r=".9" fill="#ff5b50"/>
   </g>`;
 }
 
-export function runwayEnd(m,sky,scene,close) {
+export function runwayEnd(m,sky,scene,close,icao,night) {
   const [base,accent]=livery(m.p.airline);
   const type=identityCheck(m.p).type,family=aircraftIcon(type)[0];
   const rotor=family==="Helicopter";
@@ -179,7 +209,7 @@ export function runwayEnd(m,sky,scene,close) {
   const engines=jet?(/^(A34.|A388|B74.)$/.test(type)?[11,21]:[10]):[];
   const axis=close?`translate(${m.takeoff?-34:34} 0)`:"";
   return `<svg class="end-scene" viewBox="0 0 320 64" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
-    ${sky}<path d="M0 27l32 -6 36 4 28 -5 49 8 58 -7 37 4 40 -7 40 7V64H0Z" fill="#274554"/>
+    ${sky}<g transform="scale(1 .69)">${scenery(night,icao)}</g><path d="M0 27l32 -6 36 4 28 -5 49 8 58 -7 37 4 40 -7 40 7V64H0Z" fill="#274554"/>
     <path d="M0 32H320" stroke="#ffda9d" stroke-dasharray="1 6"/>
     <g transform="${axis}">
     <path d="M154 29H166L249 65H71Z" fill="#414e62" stroke="#eaf3ff" stroke-width=".7"/>
@@ -187,6 +217,8 @@ export function runwayEnd(m,sky,scene,close) {
     <path d="M160 30V65" stroke="white" stroke-width="1.3" stroke-dasharray="1 2 2 3 3 4 5 6 9"/>
     <path d="M117 52l-8 9m19 -9 -6 9m17 -9 -4 9m68 -9 8 9m-19 -9 6 9m-17 -9 4 9" stroke="white" stroke-width="5"/>
     </g>
+    <path d="M144 41l-5 5m37 -5 5 5M150 36l-2 3m22 -3 2 3" stroke="white" stroke-width="2"/>
+    ${!m.takeoff && !rotor?'<path class="end-spray" d="M-3 0Q-26 -10 -21 -2L-7 0M3 0Q26 -10 21 -2L7 0" fill="#e5f4ff" opacity="0"/>':""}
     <ellipse class="end-shadow" rx="25" ry="2" fill="#06142b"/>
     <g class="end-aircraft" transform="translate(160 37)" stroke="#1b3756" stroke-width=".65">
       <g class="end-gear" stroke="#cfdeef"><path d="M-6 1V7M6 1V7M0 1V7" stroke-width="1.4"/>
@@ -205,7 +237,7 @@ export function runwayEnd(m,sky,scene,close) {
 }
 
 export function runwayScene(m) {
-  const w=m.station||m.p.station,age=m.p.time-Date.parse(w?.observed);
+  const w=m.station||m.p.station,age=(m.source?.time??m.p.time)-Date.parse(w?.observed);
   const wx=age>=0 && age<=5400000 && Array.isArray(w.phenomena)?w.phenomena:[];
   const rain=wx.some(code=>["rain","drizzle"].includes(code));
   const mist=wx.some(code=>["fog","mist"].includes(code));

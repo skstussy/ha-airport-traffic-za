@@ -132,7 +132,7 @@ export function clipPosition(r) {
 export function cue(r,rate,play,progress=clipPosition(r)) {
   r.progress=progress;
   r.playing=play;
-  r.duration=6400/rate*(r.slow?1.44:1);
+  r.duration=(r.queue?.[r.cursor]?.leg?.fixes?8500:6400)/rate*(r.slow?1.44:1);
   r.next=Date.now()+(1-elapsedFraction(r,progress))*r.duration;
 }
 
@@ -159,6 +159,7 @@ export function advanceMovement(r,rate) {
 }
 
 function phaseAt(clip,t) {
+  if (clip.leg?.taxi && t>.94) return "Taxi";
   if (clip.leg?.exit && t>.87) return "Runway exit";
   if (clip.takeoff) return t<.5?"Takeoff roll":t<.65?"Rotation":"Climb";
   return t<.34?"Approach":t<.47?"Flare":t<.57?"Touchdown":"Rollout";

@@ -538,11 +538,11 @@ export function animateReplay(card, scale) {
       const t=clipPosition(r);
       // Keep the compositor running smoothly without invalidating the
       // accessibility tree for every frame of a multi-clip playlist.
-      if (now-drawn>=100 || t>=1) {
+      if (now-drawn>=220 || t>=1) {
         updateProgress(card,t);
+        mixReplay(card,t);
         drawn=now;
       }
-      mixReplay(card,t);
       if (r.slow && r.playing && !document.hidden) for (const a of r.animations) {
         if (a.playState!=="paused") a.pause();
         a.currentTime=t*r.duration+a.effect.getTiming().delay;
@@ -558,15 +558,17 @@ export function animateReplay(card, scale) {
   const cursor=card.shadowRoot.querySelector(".profile-cursor");
   if (cursor) cursor.animate([{transform:"translateX(0)"},{transform:"translateX("+cursor.dataset.advance+"%)"}],{duration,fill:"forwards"});
   if (!card.smooth) return;
-  const steps=flightCurve(a,b);
+  const steps=flightCurve(a,b,r.points[r.index-1],r.points[r.index+2]);
   if (card.cockpit && r.playing && steps.length>2) {
     const start=performance.now();
     const tick=()=>{
       if (!card.isConnected || card.replay!==r || !r.playing || !card.cockpit || r.points[r.index]!==a) return;
       const t=Math.min(1,(performance.now()-start)/duration);
       const mix=k=>[a[k],b[k]].every(Number.isFinite)?a[k]+(b[k]-a[k])*t:null;
-      const [,,,track,bank]=steps[Math.round(t*(steps.length-1))];
-      deckMotion(card,a,{speed:mix("speed"),alt:mix("alt"),track:(track+360)%360,bank});
+      const pos=t*(steps.length-1),i=Math.min(steps.length-2,Math.floor(pos));
+      const read=k=>steps[i][k]+(steps[i+1][k]-steps[i][k])*(pos-i);
+      const track=read(3),bank=read(4);
+      deckMotion(card,a,{speed:mix("speed"),alt:mix("alt"),vertical:mix("vertical"),track:(track+360)%360,bank});
       if (t<1) card.tapeTimer=setTimeout(tick,100);
     };
     tick();
@@ -1158,14 +1160,14 @@ export function updateEstimate(card) {
   if (!reduced) {
     const last=card.lastProjection;
     if (last && last.id===card.follow && last.time<p.time &&
-        Date.now()-last.drawn<4000 && !p.gap && !p.maneuver) {
+        Date.now()-last.drawn<8000 && p.time-last.time<=330000 && !p.gap && !p.maneuver) {
       const sx=300+(last.x-card.view[0])*scale,sy=250-(last.y-card.view[1])*scale;
-      if (Math.hypot(sx-x,sy-y)<64) {
+      if (Math.hypot(sx-x,sy-y)<96) {
         const fade=marker.cloneNode(true);
         fade.setAttribute("class","prior-estimate");
         host.insertBefore(fade,marker);
         const anim=fade.animate([{transform:`translate(${sx}px,${sy}px)`,opacity:.7},
-          {transform:`translate(${x}px,${y}px)`,opacity:0}],{duration:520,fill:"both"});
+          {transform:`translate(${x}px,${y}px)`,opacity:0}],{duration:810,easing:"ease-out",fill:"both"});
         anim.onfinish=()=>fade.remove();
       }
     }
@@ -1543,33 +1545,49 @@ function deckMotion(card,p,sample) {
   const diff=((track-p.track+540)%360)-180;
   const svg=flightScales(moving?{...p,...sample,track}:p,heading+(moving?diff:0),aligned);
   root.querySelector(".flight-scales").outerHTML=moving?svg.replace("Ground speed, true track and reported altitude","Estimated ground speed, track and altitude"):svg;
+  const pitch=root.querySelector(".pitch-reference");
+  const path=moving?geometry(card,{...p,...sample}).angle:null;
+  const y=Number.isFinite(path)?Math.min(19,Math.max(-19,path*3)):Number(pitch.dataset.level);
+  pitch.setAttribute("transform","translate(0 "+y+")");
   const bank=moving?sample.bank||0:0;
   root.querySelector(".bank-reference").setAttribute("transform",`rotate(${-bank} 46 41)`);
   label.hidden=!moving;
   const nose=moving && !card.landing?.active?windHeading(card,{...p,...sample,track}):undefined;
-  label.textContent=moving?`Estimated tapes · Ground track · Bank ~${Math.abs(Math.round(bank))}° ${Math.abs(bank)<.5?"":bank>0?"right":"left"} · ${nose==null?"Heading unavailable":"Est. heading "+nose+"° true (surface wind)"}`:"";
+  label.textContent=moving?`Simulated · Estimated tapes · Ground track · Bank ~${Math.abs(Math.round(bank))}° ${Math.abs(bank)<.5?"":bank>0?"right":"left"} · ${nose==null?"Heading unavailable":"Est. heading "+nose+"° true (surface wind)"}`:"";
 }
 
 function refreshDeck(card) {
   const el=card.shadowRoot.querySelector(".deck-estimate");
   if (!el || card.replay) return;
-  const run=card.landing;
+  const run=card.landing,p=card.session.points.at(-1);
   let sample;
   if (run) {
     const {t,ft,speed}=landingSample(run);
-    if (t<1) sample={alt:ft,speed};
+    if (t<1) sample={alt:ft,speed,vertical:t<.39?p.vertical:t<.51?p.vertical*(.51-t)/.12:0};
   } else if (estimateText(card)) {
     const points=card.session.points;
     sample=trajectory(points,(Date.now()-points.at(-1).time)/1000);
   }
   el.hidden=!sample;
-  const p=card.session.points.at(-1);
-  deckMotion(card,p,run && sample?{...sample,alt:p.alt-run.height+sample.alt,track:run.leg.angle}:sample);
-  if (!sample) return;
+  deckMotion(card,p,run && sample?{...sample,alt:p.alt-run.height+sample.alt,track:(run.leg.angle+360)%360}:sample);
   const distance=card.shadowRoot.querySelector("[data-runway-distance]");
+  const marker=card.shadowRoot.querySelector(".glide-estimate");
+  if (!sample) {
+    if (distance) distance.textContent="";
+    marker?.setAttribute("visibility","hidden");
+    return;
+  }
   if (distance && run) {
-    const left=Math.max(0,run.leg.eta-Date.now());
-    distance.textContent=" · Est. "+(left*p.speed*1.852/3600000).toFixed(1)+" km remaining";
+    const g=geometry(card,p,run.leg.end);
+    const fraction=Math.max(0,1-landingSample(run).progress/.39);
+    const km=Math.max(0,g.km*fraction),delta=Math.round(sample.alt-50-km*171.95);
+    distance.textContent=` · Simulated ${km.toFixed(1)} km remaining · ${Math.round(sample.alt)} ft above field`+
+      (km>0?` · ${Math.abs(delta)} ft ${delta>=0?"above":"below"} 3°`:"");
+    if (marker) {
+      marker.setAttribute("visibility","visible");
+      marker.setAttribute("cx",268-km*16);
+      marker.setAttribute("cy",56-46*Math.min(1,sample.alt/3200));
+    }
   }
   for (const key of ["alt","speed"]) {
     const box=el.querySelector("[data-meter="+key+"]");
@@ -1588,6 +1606,7 @@ function deckPath(card,p) {
     <small>RWY ${esc(p.runway_hint)} · ${km.toFixed(1)} km to threshold at report · ${Math.round(progress*100)}%<span data-runway-distance></span></small>
     <svg viewBox="0 0 320 68" role="group" aria-label="Select reported height on final versus a three degree reference">
       <path d="M12 56H309M12 41H268M12 26H268M12 11H268" stroke="currentColor" opacity=".14"/>
+      <circle class="glide-estimate" visibility="hidden" r="5" fill="var(--amber)"/>
       <path d="M12 15.7L268 55.3" stroke="var(--amber)" stroke-dasharray="5 4"/>
       <path d="M268 57h40" stroke="currentColor" stroke-width="4"/>
       <path d="M${x} ${y}V56H12" stroke="var(--mint)" fill="none"/>
@@ -1607,9 +1626,10 @@ function deckPath(card,p) {
 function cockpitView(card,p,points,fix,age) {
   const r=card.replay;
   const model=[modelName(fix.type)||fix.type,card.session.registration].filter(Boolean).join(" · ");
-  return `<div class="scope-info compact-follow cockpit-panel">
+  const camera=!r && !card.lost && card.session.auto && card.options.runways && !card.landing && finalLeg(card);
+  return `<div class="scope-info compact-follow cockpit-panel${card.minimalDeck?" minimal-deck":""}">
     <div class="deck-head">
-      <div class="follow-heading"><b>${esc(fix.name||card.session.name)}</b>
+      <div class="follow-heading"><button class="deck-mode" data-action="minimal-deck" aria-pressed="${!!card.minimalDeck}">${card.minimalDeck?"Full deck":"Minimal"}</button><b>${esc(fix.name||card.session.name)}</b>
         ${r?"Replay · "+clock(fix.time,true)+" SAST":signalLabel(card)+" · "+age}${cockpitButton(card)}</div>
       ${!r?`<div class="deck-time"><span data-countdown>${signal(card)[2].replace("Next in","Radar in")}</span>
         ${card.boost && !card.lost?`<span data-boost-state>${esc(card.boost.status||"Checking free quota…")}</span>`:""}</div>`:""}
@@ -1617,7 +1637,9 @@ function cockpitView(card,p,points,fix,age) {
     </div>
     <div class="instrument-body">
       <small>${esc(phaseText(card,p))} · ${esc(model||"Unknown aircraft")}</small>
+      <small>${r?"Recorded values":"Reported values"}</small>
       ${strip(card,points)}
+      ${camera && camera.consistent?`<div class="deck-camera">${rollStrip([{...camera,kind:"Final · Reported position"}],card)}</div>`:""}
       ${!r?`<div class="deck-estimate" hidden><span>Estimated · ${card.landing?"Height above field":"Altitude"} &amp; speed</span>
         <div data-meter="alt"><b></b><i></i></div><div data-meter="speed"><b></b><i></i></div></div>`:""}
       ${!r && card.landing && !card.landing.active?`<div class="automatic-final">${rollStrip([{...card.landing.leg,kind:"Estimated final"}],card)}</div>`:""}

@@ -24,6 +24,16 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.40.0
+
+- **Flight simulation** follows curved paths through consecutive radar fixes, with progressive banking, aircraft-specific acceleration and braking, and a taxi extension when a second ground fix supports it.
+- **Airport TV** has Automatic, Live only and Highlights only programmes, a full-width ticker, rotating runway views and playback controls.
+- **Runway scenery** adds stylised airport skylines, including Table Mountain at Cape Town, more detailed airframes, moving gear and wet-runway spray.
+- **Follow** adds a Minimal deck, a larger moving horizon, separate reported and simulated values, and a moving height and distance marker on supported finals.
+- **Runway replays** lets you filter by movement type, review landing evidence and play supported approaches through rollout. A lost signal alone never confirms a landing.
+
+[Open the 0.40.0 guide](docs/guide.md#new-controls-in-0400).
+
 ## What’s new in 0.39.0
 
 - Follow smoother turns, acceleration and braking between reliable reports. A recorded ground fix can support an illustrated runway exit.

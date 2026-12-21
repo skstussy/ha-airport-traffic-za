@@ -93,7 +93,7 @@ export function positionPanel(card) {
   handle.textContent="⠿ Move";
   handle.title="Drag or use arrow keys · Double click or press Home to reset";
   handle.setAttribute("aria-label","Move panel");
-  panel.prepend(handle);
+  (panel.querySelector(".deck-head .follow-heading")||panel).prepend(handle);
   const positions=card.panelPositions??={};
   const width=()=>Math.max(0,plot.clientWidth-panel.offsetWidth-16);
   const height=()=>Math.max(0,plot.clientHeight-panel.offsetHeight-16);

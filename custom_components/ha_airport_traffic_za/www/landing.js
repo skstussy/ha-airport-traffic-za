@@ -11,28 +11,43 @@ export function bankAngle(speed,rate) {
   return Math.min(28,Math.max(-28,Math.atan(speed*.51444*rate*rad/9.81)/rad));
 }
 
-// Cubic position curve. Project both tangents onto the chord, limiting
-// sideways travel and keeping forward progress monotone at unequal speeds.
-export function flightCurve(a,b) {
+// Hermite segments share a velocity at ordinary fixes. Limit tangents on
+// sparse turns so the curve can't fold back along its own chord.
+export function flightCurve(a,b,previous,next) {
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),dt=(b.time-a.time)/1000;
   if (!len || dt<=0 || dt>330 || a.gap || b.gap || a.maneuver || b.maneuver ||
       a.uncertain || b.uncertain || !!a.ground!==!!b.ground ||
       len>dt*(a.ground?.055:.38)+.5) return [[0,a,1],[1,b,1]];
   const bearing=(Math.atan2(dx,dy)/rad+360)%360;
-  const tangent=p=>course(p.track) && Math.abs(turn(bearing,p.track))<=60?turn(bearing,p.track):0;
-  const start=tangent(a),end=tangent(b);
-  const ratio=[a.speed,b.speed].every(s=>Number.isFinite(s) && s>=0) && a.speed+b.speed?
-    Math.min(.95,Math.max(.05,a.speed/(a.speed+b.speed))):.5;
-  const vector=(angle,k)=>[dx*k+dy*k*Math.tan(angle*rad)*.65,dy*k-dx*k*Math.tan(angle*rad)*.65];
-  const v=vector(start,2*ratio),w=vector(end,2-2*ratio);
-  return Array.from({length:25},(_,i)=>{
+  const velocity=(p,left,right)=>{
+    const usable=left && right && !left.uncertain && !right.uncertain &&
+      !left.maneuver && !right.maneuver && !p.gap && !right.gap &&
+      !!left.ground===!!p.ground && !!right.ground===!!p.ground &&
+      p.time-left.time>0 && p.time-left.time<=330000 && right.time-p.time>0 && right.time-p.time<=330000;
+    const direction=course(p.track)?p.track:usable?
+      Math.atan2(right.x-left.x,right.y-left.y)/rad:bearing;
+    const angle=(bearing+Math.max(-82,Math.min(82,turn(bearing,direction))))*rad;
+    const measured=Number.isFinite(p.speed) && p.speed>=0?p.speed*.00051444:
+      usable?Math.hypot(right.x-left.x,right.y-left.y)*1000/(right.time-left.time):len/dt;
+    const size=Math.min(1.45*len,Math.max(.05*len,measured*dt));
+    return [Math.sin(angle)*size,Math.cos(angle)*size];
+  };
+  const v=velocity(a,previous,b),w=velocity(b,a,next);
+  const steps=Array.from({length:25},(_,i)=>{
     const t=i/24,u=1-t;
     const value=(d,j)=>d*t*t*(3-2*t)+v[j]*t*u*u-w[j]*t*t*u;
     const slope=(d,j)=>6*t*u*d+v[j]*u*(1-3*t)+w[j]*t*(3*t-2);
     const track=bearing+turn(bearing,Math.atan2(slope(dx,0),slope(dy,1))/rad);
-    const bank=a.ground?0:bankAngle(a.speed||0,(end-start)/dt)*4*t*u;
-    return [t,i===0?a:i===24?b:{x:a.x+value(dx,0),y:a.y+value(dy,1)},1,track,bank];
+    return [t,i===0?a:i===24?b:{x:a.x+value(dx,0),y:a.y+value(dy,1)},1,track,0];
   });
+  if (!a.ground) for (let i=1;i<24;i++) {
+    const t=i/24,l=Math.max(0,i-3),r=Math.min(24,i+3);
+    const rate=(steps[r][3]-steps[l][3])*24/((r-l)*dt);
+    const fallback=len/dt/.00051444;
+    const speed=(a.speed??fallback)*(1-t)+(b.speed??fallback)*t;
+    steps[i][4]=bankAngle(speed,rate)*Math.min(1,i/4,(24-i)/4);
+  }
+  return steps;
 }
 
 export function animateCourse(el,steps,opts) {

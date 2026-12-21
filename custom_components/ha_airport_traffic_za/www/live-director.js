@@ -1,6 +1,8 @@
 import { broadcast, tickBroadcast, stationId } from "./broadcast.js";
 import { landingStatus } from "./landing.js";
-const highlights=d=>d.idle || (d.tv && !d.idleConfigured);
+const programs=["Automatic","Live only","Highlights only"];
+const highlights=d=>d.tv?d.program!=="Live only":d.idle;
+const recorded=d=>d.tv && d.program==="Highlights only";
 // Session-only wall display. Selection uses the current radar snapshot and
 // the same bounded, local track history as manual Follow.
 import { favourite } from "./favourites.js";
@@ -22,7 +24,7 @@ function preferences(card) {
   let saved;
   try {saved=JSON.parse(localStorage.getItem(settingsKey(card)));} catch {}
   return {layout:layouts.includes(saved?.layout)?saved.layout:layouts[0],overlay:overlays.includes(saved?.overlay)?saved.overlay:overlays[0],priority:priorities.includes(saved?.priority)?saved.priority:priorities[0],
-    seconds:durations.includes(saved?.seconds)?saved.seconds:22,idleConfigured:typeof saved?.idle==="boolean",idle:saved?.idle===true,early:saved?.early===true};
+    seconds:durations.includes(saved?.seconds)?saved.seconds:22,program:programs.includes(saved?.program)?saved.program:saved?.idle===false?"Live only":"Automatic",idle:saved?.idle===true,early:saved?.early===true};
 }
 
 export function directorSettings(card) {
@@ -36,20 +38,21 @@ export function directorSettings(card) {
     <form class="clips-body">
       <label>Priority<select name="priority">${options(priorities,d.priority)}</select></label>
       <label>Seconds per flight<select name="seconds">${options(durations,d.seconds)}</select></label>
+      <label>Airport TV programme<select name="program">${options(programs,d.program)}</select></label>
       <label>Airport TV layout<select name="layout">${options(layouts,d.layout)}</select></label>
       <label>Airport TV overlay<select name="overlay">${options(overlays,d.overlay)}</select></label>
-      <label><input name="idle" type="checkbox" ${highlights(d)?"checked":""}> Show recorded highlights during quiet periods</label>
+      <label><input name="idle" type="checkbox" ${d.idle?"checked":""}> Director outside TV · Quiet highlights</label>
       ${card._hass.user?.is_admin && card.data.radar_interval_seconds===210 && card.data.free_airports===1 && card.data.radar_daily_limit===500?`<label><input name="early" type="checkbox" ${d.early?"checked":""}> Early scans on reliable descents · up to 3 per selection, spare free quota only</label>`:""}
-      <small>Tap an aircraft to inspect it for 30 seconds. Final approaches stay in view until the next report. Live traffic takes precedence over highlights. Preferences stay in this browser.</small>
+      <small>Tap an aircraft to inspect it for 30 seconds. Final approaches stay in view until the next report. Automatic TV returns to live traffic as soon as a reliable flight appears. Preferences stay in this browser.</small>
       <div class="clip-filters"><button class="watch">Apply</button></div>
     </form>`;
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
   dialog.querySelector("form").onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(e.target);
-    const prefs={layout:data.get("layout"),overlay:data.get("overlay"),priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
-    Object.assign(d,prefs,{idleConfigured:true,until:0,reselect:true,holdScans:false});
-    if (!d.early && card.boost?.automatic) card.boost=null;
+    const prefs={program:data.get("program"),layout:data.get("layout"),overlay:data.get("overlay"),priority:data.get("priority"),seconds:Number(data.get("seconds")),idle:data.has("idle"),early:data.has("early")};
+    Object.assign(d,prefs,{break:false,until:0,reselect:true,holdScans:false});
+    if ((!d.early || recorded(d)) && card.boost?.automatic) card.boost=null;
     try {localStorage.setItem(settingsKey(card),JSON.stringify(prefs));} catch {}
     dialog.close();
   };
@@ -137,6 +140,11 @@ export function directorBadge(card) {
     <button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${d.reason}</button>
     <button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>
     <button data-action="airport-tv" aria-pressed="${!!d.tv}" aria-label="Airport TV">${d.tv?"Exit TV":"TV"}</button>
+    ${d.tv && !d.inspect && (c || d.break || card.session)?`<div class="tv-transport">
+      <button data-action="tv-previous" ${!d.quiet && !d.more?"disabled":""}>‹ Previous</button>
+      <button data-action="tv-restart" ${!d.quiet?"disabled":""}>Replay clip</button>
+      <button data-action="tv-next" ${!d.quiet && !d.more?"disabled":""}>Next ›</button>
+      <span>${d.program}</span></div>`:""}
     ${d.inspect?'<button data-action="resume-director">Resume</button>':""}
     ${d.tv && card.session?`<small>${card.lost?"Signal lost":"Observed"} · ${clock(card.session.points.at(-1).time,true)} SAST</small>`:""}
     ${d.flight?`<small class="director-flight">${esc(d.flight)}</small>`:""}
@@ -231,7 +239,7 @@ export function directLive(card) {
     d.reselect=true;
     card.selected=null;
   }
-  if (card.online && card.lost && continuation(card) && now<card.landingStart+11000) {
+  if (!recorded(d) && !d.step && card.online && card.lost && continuation(card) && now<card.landingStart+11000) {
     const result=card.history.find(h=>h.id===card.session.id && Date.parse(h.observed)===card.session.points.at(-1).time);
     d.reason=(result?.outcome==="Probable landing"?"Probable":"Possible")+" landing · Illustrated";
     d.eta=null;
@@ -240,13 +248,16 @@ export function directLive(card) {
     d.until=card.landingStart+11000;
     return;
   }
-  const list=card.online?card.planes.map(p=>rank(card,p,now)).filter(Boolean)
+  const list=card.online && !recorded(d)?card.planes.map(p=>rank(card,p,now)).filter(Boolean)
     .sort((a,b)=>b.score-a.score):[];
   const current=list.find(c=>c.p.id===card.follow);
   let next=list[0];
   const stay=current && (current.final || !next.final && !d.reselect && now<d.until);
-  if (stay) next=current;
+  d.more=list.length>1;
+  if (d.step && current) next=list[(list.indexOf(current)+d.step+list.length)%list.length];
+  else if (stay) next=current;
   else if (current && !next.final && !d.reselect) next=list[(list.indexOf(current)+1)%list.length];
+  d.step=0;
   d.reselect=false;
   d.show=null;
   d.eta=null;
@@ -257,7 +268,8 @@ export function directLive(card) {
     card.zoom=1;
     card.selected=null;
     d.line=!card.online?"Waiting for radar":card.planes.length?"Waiting for a reliable approach or departure":"No aircraft in range";
-    if (highlights(d) && card.online) {
+    if (recorded(d)) d.line="Recorded highlights · Last 24h";
+    if (highlights(d) && (card.online || recorded(d))) {
       loadReel(card,d);
       d.reel=d.reel?.filter(c=>c.p.time>=now-86400000);
       if (d.reel?.length) {
@@ -265,6 +277,7 @@ export function directLive(card) {
           d.break=d.tv && d.played>=3;
           if (d.break) d.played=0;
           else {
+            if (d.tv) d.viewAngle=((d.viewAngle??-1)+1)%3;
             d.index=((d.index??-1)+1)%d.reel.length;
             d.played=(d.played||0)+1;
           }
@@ -274,6 +287,7 @@ export function directLive(card) {
         else d.show=d.reel[(d.index||0)%d.reel.length];
       } else d.line+=" · "+(d.note||"No local history");
     }
+    if (!highlights(d) || !d.reel?.length) d.break=false;
     d.quiet=true;
     if (!d.show && d.until<=now) d.until=now+22000;
     return;
@@ -287,7 +301,7 @@ export function directLive(card) {
     next.final?"Holding final":"Watching for next flight";
   const eta=Date.parse(next.p.calculated_eta);
   if (Number.isFinite(eta) && next.p.approach) d.eta=eta;
-  if (!stay || d.until<=now) d.until=now+d.seconds*1000;
+  if (!stay || current!==next || d.until<=now) d.until=now+d.seconds*1000;
   if (current!==next) {
     stopFollow(card);
     startFollow(card,next.p.id);

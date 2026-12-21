@@ -1,8 +1,50 @@
 import { clock, esc } from "./ui.js";
 
+import { geometry } from "./approach.js";
+
+// A transparent display ranking, never a calibrated probability or an event.
+export function landingEvidence(card,c) {
+  const confirmed=c.level==="Confirmed", probable=c.level==="Probable landing";
+  if (!confirmed && !probable && c.level!=="Possible landing") return "";
+  const p=c.inbound;
+  let score=confirmed?100:probable?60:20;
+  const clues=[];
+  let eta="";
+  if (p && card) {
+    const g=geometry(card,p);
+    const aligned=g.km>0 && g.km<=16 && Math.abs(g.offset)<=.4 && Math.abs(g.heading)<=10;
+    const descent=p.vertical< -100 && g.height>0 && g.angle>=-5 && g.angle<=-1;
+    if (p.paired) clues.push("successive descents");
+    if (aligned) clues.push("aligned");
+    if (descent) clues.push("descending");
+    if (!confirmed) score+=clues.length*10;
+    if (aligned && descent && p.speed>=55 && p.speed<=220 &&
+        Math.abs(g.deviation)<Math.max(180,42*g.km)) {
+      // A nominal 300 m beyond threshold at observed groundspeed.
+      const seconds=(g.km+.3)*3600/(p.speed*1.852);
+      const t=p.time+seconds*1000;
+      if (seconds<=240 && (!confirmed || t<=c.time)) eta=" · Est. touchdown "+clock(t,true)+" SAST";
+    }
+  }
+  return `<small>Landing evidence ${score}/100${clues.length?" · "+clues.join(", "):""}${eta}</small>`;
+}
+
+const group=c=>c.level==="Departure"?"Departures":c.level==="Confirmed"?"Landings":
+  ["Possible landing","Probable landing"].includes(c.level)?"Unconfirmed landings":"Other approaches";
+const review=(card,cases)=>cases.map(c=>`<button class="case-review" data-replay-at="${c.batch}" data-track="${esc(c.key)}" data-time="${c.time}">
+    <b>▷ ${clock(c.time,true)} · ${esc(c.name)}${c.end?" · RWY "+esc(c.end):""}</b>
+    <span>${esc(c.level)} · ${esc(c.reason)}</span>${landingEvidence(card,c)}</button>`).join("");
+export function movementLibrary(card,a,type) {
+  const cases=(a.cases||[]).filter(c=>type==="All movements" || group(c)===type);
+  return `<section class="day-board"><strong>${type} · ${cases.length} · SAST</strong>
+    <small>Latest 300 events per day. Select a sequence or inspect the closest radar scan.</small>
+    <small>Evidence score, not probability · Possible 20, probable 60, +10 per clue, ground confirmation 100. Only confirmed landings count as arrivals.</small>
+    ${review(card,cases)||"<small>No matching movements recorded.</small>"}</section>`;
+}
+
 // The bins count distinct aircraft per runway and hour, not touchdowns.
 // A single aircraft may appear in several bins.
-export function dailyOperations(a) {
+export function dailyOperations(a,card) {
   const rows=Object.entries(a.runway_hours||{}).sort();
   const peak=Math.max(1,...rows.flatMap(([,values])=>values));
   const ranking=(title,items)=> {
@@ -15,12 +57,10 @@ export function dailyOperations(a) {
     return `<button title="${tip}" aria-label="${tip}" data-hour-index="${i}" style="--intensity:${n?(.25+.75*n/peak):.08}"></button>`;
   }).join("")}</div>`).join("");
   const recent=a.alignment;
-  const cases=a.cases||[];
+  const cases=(a.cases||[]).slice(0,60);
   const hourly=(a.movements||[]).map(([arr,dep],i)=>arr+dep?
     `<button data-hour-index="${i}">${hours[i]}h · ↓ ${arr} ↑ ${dep}</button>`:"").join("");
-  const evidence=cases.map(c=>`<button class="case-review" data-replay-at="${c.batch}" data-track="${esc(c.key)}" data-time="${c.time}">
-    <b>▷ ${clock(c.time,true)} · ${esc(c.name)}${c.end?" · RWY "+esc(c.end):""}</b>
-    <span>${esc(c.level)} · ${esc(c.reason)}</span></button>`).join("");
+  const evidence=review(card,cases);
   return `<section class="day-board">
     <strong>Landing evidence</strong>
     <div>${a.arrivals} confirmed · ${a.estimates?.["Probable landing"]||0} probable · ${a.possible||0} possible</div>

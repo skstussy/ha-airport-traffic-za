@@ -105,13 +105,14 @@ export function approachDisplay(card,p) {
     <small>${label} · ${card.replay?"":`<span data-age="${p.time}">${ageLabel(p.time)}</span> · `}${confidence}</small>
     ${flightScales(p,heading,aligned)}
     <small class="amber" data-deck-motion hidden></small>
-    <svg viewBox="0 0 278 84" role="img" aria-label="Estimated flight path against a level reference, vertical speed and wind relative to track">
+    <svg viewBox="${card.cockpit?"-2 -7 280 96":"0 0 278 84"}" role="img" aria-label="Estimated flight path against a level reference, vertical speed and wind relative to track">
       <defs><clipPath id="horizon-mask"><circle cx="46" cy="41" r="37"/></clipPath></defs>
-      <g clip-path="url(#horizon-mask)">
+      <g class="horizon-dial" clip-path="url(#horizon-mask)">
         <path fill="#295976" d="M6 0H86V82H6Z"/>
-        <g class="bank-reference"><g transform="translate(0 ${y})"><path d="M6 41H86V103H6Z" fill="#604c3c"/>
-        <path d="M6 41H86M34 26H58M34 56H58" stroke="#fff" opacity=".8"/></g></g>
+        <g class="bank-reference"><g class="pitch-reference" data-level="${y}" transform="translate(0 ${y})"><path d="M-6 41H99V105H-6Z" fill="#604c3c"/>
+        <path d="M-6 41H99M34 26H58M34 56H58M40 34H52M40 48H52M39 19H53" stroke="#fff" opacity=".8"/></g></g>
         ${valid(angle)?'<path d="M20 40H38L46 45L54 40H72" stroke="#ffdc80" fill="none" stroke-width="3"/>':""}
+        <path d="M46 4v5m-18 1 2 4m34 -4 -2 4M14 23l4 2m60 -2 -4 2" stroke="white" stroke-width="1.5"/>
         <text x="46" y="67" fill="white">${valid(angle)?angle.toFixed(1)+"°":"—"}</text>
       </g>
       <g stroke="currentColor" opacity=".6"><path d="M105 9V75M100 9H110M100 25H110M97 42H113M100 59H110M100 75H110"/></g>

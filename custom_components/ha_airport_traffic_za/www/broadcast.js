@@ -48,10 +48,10 @@ export function stationId(p,caption) {
 export function broadcast(card) {
   card.director.schedule=schedule(card);
   const mode=card.director.overlay||"Weather and clock";
-  return `<section class="tv-info">
+  return `<section class="tv-info${card.director.break && card.director.quiet?" tv-intermission":""}">
     ${mode.includes("clock")?'<strong data-tv-clock></strong>':""}
     ${mode.startsWith("Weather")?'<b data-tv-wind></b>':""}
-    <aside class="tv-crawl" tabindex="0" aria-label="Upcoming flights in SAST"><span data-tv-ticker></span></aside>
+    <section class="tv-crawl" tabindex="0" aria-label="Upcoming flights in SAST"><span class="tv-ribbon"><span data-tv-ticker></span><span data-tv-copy aria-hidden="true"></span></span></section>
     <div data-tv-next></div><span data-tv-recent></span></section>`;
 }
 
@@ -70,19 +70,21 @@ export function tickBroadcast(card) {
   const upcoming=schedule.next.filter(f=>f.time>now);
   const ticker=box.querySelector("[data-tv-ticker]");
   const rows=upcoming.slice(0,12).map(f=>`${f.label}  ${f.name}  ${clock(f.time)} SAST`);
+  const recent=schedule.recent.filter(f=>f.time>now-10800000);
+  if (rows.length<4) rows.push(...recent.slice(0,4).map(r=>"Recent "+r.label));
   set("ticker",rows.join("     ✈     ") || card.director.stats || "Awaiting schedule");
   if (ticker) {
-    const scroll=ticker.scrollWidth>ticker.parentElement.clientWidth;
-    ticker.style.animationName=scroll?"":"none";
-    const duration=Math.max(14,rows.length*4);
-    if (!ticker.style.animationDelay) ticker.style.animationDelay="-"+(Math.floor(now/1000)%duration)+"s";
-    ticker.style.animationDuration=duration+"s";
+    const ribbon=ticker.parentElement;
+    set("copy",rows.length?ticker.textContent:"");
+    ribbon.style.animationName=rows.length?"":"none";
+    const duration=Math.max(20,rows.length*5);
+    if (!ribbon.style.animationDelay) ribbon.style.animationDelay="-"+(Math.floor(now/1000)%duration)+"s";
+    ribbon.style.animationDuration=duration+"s";
   }
   const flights=upcoming.slice(0,3);
   set("next",flights.length?flights.map(f=>{
     const s=Math.ceil((f.time-now)/1000);
     return `${f.label}  ${f.name}   ${countdown(s)}`;
   }).join("\n"):"Awaiting movement times");
-  const recent=schedule.recent.filter(f=>f.time>now-10800000);
   set("recent",recent.length?"Recent · "+recent[Math.floor(now/6000)%recent.length].label:"No recent reports");
 }

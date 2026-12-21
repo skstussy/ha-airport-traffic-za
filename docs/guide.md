@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.39.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.40.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,11 +81,33 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.40.0
+
+### Choose what Airport TV shows
+
+Start **Automatic airport director → TV → ⚙** and choose the **Airport TV programme**. **Automatic** prioritises eligible live aircraft and fills quiet periods with highlights from the last 24 hours. **Live only** stays on radar when traffic is quiet. **Highlights only** cycles through local recordings, with a weather and statistics break after every three clips. The separate quiet highlights checkbox controls Director outside TV. An earlier saved preference with quiet highlights off starts TV in Live only.
+
+**Previous** and **Next** switch between available flights. **Replay clip** restarts a recorded highlight. Live radar follows incoming reports. During highlights the camera cycles through side, runway end and approach views. During a supported live final it can move from radar to approach and then runway end. The bottom ticker includes upcoming and recent movements in SAST. Hover or focus to pause it, or use reduced motion for a stationary list.
+
+### Read the Follow instruments
+
+Open **Follow → Fullscreen cockpit → Minimal** for a compact view. **Full deck** brings back tools and charts. Drag **Move** in the sticky header or focus it and use the arrow keys. Press Home to reset its position.
+
+The reported strip stays on the latest observation. Animated tapes, bank, flight path and the amber marker are estimates. During an illustrated final the chart compares height above the field with a 3° reference starting 50 ft above the threshold. The camera can show a matched final when automatic framing and runways are enabled. **Illustrate final** controls simulated flare and rollout. A new climb or conflicting report cancels the illustration. Actual pitch, bank and gear position are unavailable.
+
+### Review a landing or departure
+
+Open **Runway replays**, choose a SAST date and filter the latest 300 recorded events for that day. **Landings** shows confirmed arrivals. **Unconfirmed landings** separates possible and probable outcomes. **Other approaches** includes possible missed approaches, go-arounds, repeated approaches and signal loss. A climb after approach can have several explanations.
+
+Select a row to play the supported sequence or open the closest scan. The map can include up to two earlier approach fixes. Only a measured exit followed by a suitable ground report can extend the illustrated taxi route. A gap, conflicting identity or implausible jump prevents interpolation. Scenery is stylised. Rain effects require a recent observation for the recorded time.
+
+The evidence score ranks the available clues. Possible landings start at 20, probable at 60. A descending pair on the same runway, close alignment and a plausible descent each add 10. A confirmed ground transition scores 100. The scale does not measure probability. Estimated touchdown assumes constant ground speed to 300 m beyond the threshold and is omitted when evidence is insufficient. Only recorded arrivals contribute to arrival counts and confirmed arrival alerts. These illustrations are for hobby viewing only.
+
 ## New controls in 0.39.0
 
 ### Watch Airport TV overnight
 
-Start **Automatic airport director**, select **TV**, then open the gear. Choose **Split**, **Radar focus** or **Runway focus** and enable recorded highlights during quiet periods. The card combines available local recordings from today and yesterday, limited to the past 24 hours. A restart or short retention period can leave fewer clips available. After three clips a brief summary shows counts from the available recordings. The weather overlay uses the latest airport report. Qualifying live traffic takes priority.
+Start **Automatic airport director**, select **TV**, then open the gear. Choose **Split**, **Radar focus** or **Runway focus** and choose the **Automatic** programme. The card combines available local recordings from today and yesterday, limited to the past 24 hours. A restart or short retention period can leave fewer clips available. After three clips a brief summary shows counts from the available recordings. The weather overlay uses the latest airport report. Qualifying live traffic takes priority.
 
 The ticker lists upcoming flights in SAST. Board times and estimated arrivals have separate labels. Hover or focus the ticker to stop scrolling. Reduced motion keeps it stationary.
 

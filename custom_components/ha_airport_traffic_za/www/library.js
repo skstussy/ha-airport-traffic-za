@@ -1,4 +1,4 @@
-import { dailyOperations } from "./operations.js";
+import { dailyOperations, movementLibrary } from "./operations.js";
 // Airport preferences stay in this browser. History queries use the local HA archive.
 import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
@@ -28,6 +28,7 @@ export function toolbar(card) {
     <button data-action="find-airport" title="Search and pin airports">☆ Airports</button>
     ${pins}
     <button data-action="activity">Activity</button>
+    <button data-action="movement-library">Runway replays</button>
     <button data-action="daily" title="Play the best supported movements recorded today">Today’s highlights</button>
     <button data-action="operations">Runways</button>
     ${card.preview?"":'<button data-action="spotting">Spotting</button>'}
@@ -43,6 +44,7 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
+  if (action==="movement-library") return openActivity(card,false,false,true);
   if (action==="daily") return openActivity(card,false,true);
   if (action==="activity" || action==="operations") return openActivity(card,action==="operations");
   const search = action === "find-airport";
@@ -330,7 +332,7 @@ function patterns(trend,week,report) {
     </details>`;
 }
 
-function activitySummary(a,trend,hours,week,report) {
+function activitySummary(a,trend,hours,week,report,card) {
   const peak=Math.max(...a.hourly);
   const hourly=trend?.at(-1)?.hourly;
   const missing=i=>hourly && hourly[i]==null && !a.hourly[i];
@@ -344,7 +346,7 @@ function activitySummary(a,trend,hours,week,report) {
     return v?`${num(v.value,unit)}<small>${esc(v.name)} · ${clock(v.time)}</small>`:"—";
   };
   return `<div class="activity-stats">${stat("Aircraft",a.aircraft)}${stat("Arrivals",a.arrivals)}${stat("Departures",a.departures)}</div>
-    ${dailyOperations(a)}
+    ${dailyOperations(a,card)}
     ${a.possible!=null?`<small>${a.arrivals} ground-confirmed arrivals · ${a.possible?`<button data-group="totals" data-label="Possible landings">${a.possible} possible landing${a.possible===1?"":"s"} ›</button>`:"0 possible landings"} · Unconfirmed excluded from arrivals</small>`:""}
     ${Object.entries(a.estimates||{}).filter(([,n])=>n).map(([label,n])=>`<button class="rank" data-group="totals" data-label="${esc(label)}">${esc(label)} · Unconfirmed <b>${n} ›</b></button>`).join("")}
     ${Object.keys(a.runways||{}).length?`<div class="runway-activity"><b>Runway estimates · Selected day</b>
@@ -372,8 +374,8 @@ function activitySummary(a,trend,hours,week,report) {
     <small>Unique aircraft from retained reports. Arrivals require ground confirmation. Departures include inferred climbs. Coverage may be incomplete.</small>`;
 }
 
-function openActivity(card,operations=false,daily=false) {
-  const heading=operations?"Runway operations":"Airport activity";
+function openActivity(card,operations=false,daily=false,library=false) {
+  const heading=library?"Runway replays":operations?"Runway operations":"Airport activity";
   const dialog=document.createElement("dialog");
   dialog.className="alerts library-dialog activity";
   dialog.setAttribute("aria-label",heading);
@@ -381,6 +383,9 @@ function openActivity(card,operations=false,daily=false) {
     <button class="dismiss" aria-label="Close">×</button></div>
     <div class="library-body">
       <select aria-label="Activity date in SAST">${dateChoices(card.preview?2:168)}</select>
+      ${library?`<select aria-label="Movement type" class="movement-type">
+        <option>All movements</option><option>Landings</option><option>Departures</option><option>Unconfirmed landings</option><option>Other approaches</option>
+      </select>`:""}
       <div class="activity-data"></div>
     </div>
     <div class="play-dock"><details><summary class="range-label">All day · Edit times (SAST)</summary>
@@ -406,9 +411,11 @@ function openActivity(card,operations=false,daily=false) {
       card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     } else {
       card.render();
-      card.shadowRoot.querySelector(operations?'[data-action="operations"]':'[data-action="activity"]')?.focus({preventScroll:true});
+      card.shadowRoot.querySelector(library?'[data-action="movement-library"]':operations?'[data-action="operations"]':'[data-action="activity"]')?.focus({preventScroll:true});
     }
   });
+  const type=dialog.querySelector(".movement-type");
+  if (type) type.onchange=()=>{if (activity) body.innerHTML=movementLibrary(card,activity,type.value);};
   async function refresh() {
     if (play.disabled) return;
     const token=++sequence;
@@ -422,7 +429,7 @@ function openActivity(card,operations=false,daily=false) {
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}
       const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.querySelector("summary").textContent));
       const scroll=dialog.querySelector(".library-body").scrollTop;
-      body.innerHTML=operations?operationsBoard(card,activity,date.value===sastDate(Date.now())):activitySummary(activity,trend,hours,result.week,result);
+      body.innerHTML=library?movementLibrary(card,activity,type.value):operations?operationsBoard(card,activity,date.value===sastDate(Date.now())):activitySummary(activity,trend,hours,result.week,result,card);
       markHour();
       body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.querySelector("summary").textContent));
       dialog.querySelector(".library-body").scrollTop=scroll;
@@ -430,7 +437,7 @@ function openActivity(card,operations=false,daily=false) {
       if (token===sequence) body.textContent="Activity unavailable. Check the radar connection.";
     }
   }
-  date.onchange=()=>{body.textContent="Loading…";status.textContent="";refresh();};
+  date.onchange=()=>{activity=null;body.textContent="Loading…";status.textContent="";refresh();};
   function markHour() {
     const start=from.valueAsNumber/60000,end=to.valueAsNumber/60000;
     const index=start%60===0 && end-start===59 ? start/60 : -1;

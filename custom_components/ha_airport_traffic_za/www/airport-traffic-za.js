@@ -311,11 +311,28 @@ class AirportTrafficZA extends HTMLElement {
           return;
         }
         if (action==="edit-type") return editType(this,el.dataset.plane);
+        if (action==="minimal-deck") {
+          this.minimalDeck=!this.minimalDeck;
+          return this.render();
+        }
+        if (this.director?.tv && ["tv-previous","tv-next","tv-restart"].includes(action)) {
+          const d=this.director,step=action==="tv-restart"?0:action==="tv-previous"?-1:1;
+          if (d.quiet && d.reel?.length) {
+            if (step) d.viewAngle=((d.viewAngle||0)+step+3)%3;
+            d.index=(d.index+step+d.reel.length)%d.reel.length;
+            d.break=false;
+            d.played=1;
+            d.until=Date.now()+8000;
+          } else d.step=step;
+          return this.render();
+        }
         if (action==="director-options") return directorSettings(this);
         if (action==="live-director") return toggleDirector(this);
         if (this.director && action==="airport-tv") {
           const d=this.director;
           d.tv=!d.tv;
+          d.viewAngle=undefined;
+          d.until=0;d.break=false;
           if (d.tv && !this.matches(":fullscreen,[wide-map]")) {
             d.tvEntered=true;
             return fullscreen(this);
@@ -465,7 +482,7 @@ class AirportTrafficZA extends HTMLElement {
           saveWeather(this);
         }
         if (action === "rain-loop") this.rainLoop = !this.rainLoop;
-        if (action === "find-airport" || action === "flight-history" || action==="activity" || action==="daily" || action==="operations") {
+        if (action === "find-airport" || action === "flight-history" || action==="movement-library" || action==="activity" || action==="daily" || action==="operations") {
           openLibrary(this,action);
           return;
         }

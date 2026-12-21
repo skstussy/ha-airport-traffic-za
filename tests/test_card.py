@@ -4085,6 +4085,13 @@ def test_extended_final_director(browser, width):
     page.clock.fast_forward(2200)
     assert height and height != loc("[data-meter=alt] b").inner_text()
     assert "Estimated tapes" in loc(".cockpit-panel [data-deck-motion]").inner_text()
+    assert "No track" not in loc(".cockpit-panel .flight-scales").text_content()
+    assert "km remaining" in loc("[data-runway-distance]").inner_text()
+    assert loc(".glide-estimate").is_visible()
+    loc("[data-action=minimal-deck]").click()
+    assert not loc(".cockpit-panel .deck-tools").is_visible()
+    loc("[data-action=minimal-deck]").click()
+    assert loc(".deck-head .move-panel").is_visible()
     assert loc(".deck-path [data-action=fix-pick]").count()
     assert loc("[data-section=secondary]").count()
     if width >= 900:
@@ -4163,6 +4170,13 @@ def test_empty_highlights_and_operation_replay(browser):
         snapshot(),
     )
     loc = page.locator
+    loc("[data-action=movement-library]").click()
+    loc(".movement-type").select_option("Landings")
+    loc(".day-board").wait_for(timeout=3500)
+    assert "No matching" in loc(".day-board").inner_text()
+    loc(".movement-type").select_option("Departures")
+    assert "TEST44" in loc(".case-review").inner_text()
+    loc(".library-dialog .dismiss").click()
     loc("[data-action=daily]").click()
     loc(".day-board").wait_for(timeout=3500)
     assert "Loading" not in loc(".activity-data").inner_text()
@@ -4225,7 +4239,25 @@ def test_quiet_director_preferences_and_return(browser):
     assert "Recorded highlight" in loc(".tv-caption").inner_text()
     assert not loc("[data-tv-clock],[data-tv-wind]").count()
     assert page.evaluate("!card.replay && !card.session")
+    ticker = loc(".tv-crawl").bounding_box()
+    assert ticker and ticker["width"] >= 1180 and ticker["y"] > loc(".tv-stage").bounding_box()["y"]
+    for action in ("tv-next", "tv-previous", "tv-restart"):
+        loc("[data-action=" + action + "]").click(timeout=3000)
+        assert page.evaluate("card.director.index===0 && !card.director.break")
+
+    def programme(name):
+        page.get_by_label("Director settings").click()
+        loc(".director-dialog select[name=program]").select_option(name)
+        loc(".director-dialog .watch").click()
+        loc(".director-dialog").wait_for(state="detached")
+
+    programme("Live only")
+    assert not loc(".quiet-reel").count()
+    programme("Highlights only")
     page.evaluate("report(true)")
+    assert loc(".quiet-reel").count()
+    assert page.evaluate("!card.session && !card.follow")
+    programme("Automatic")
     assert not loc(".quiet-reel").count()
     assert page.evaluate("card.follow==='ZS-FGB' && card.director.seconds===12")
     assert "SAA327" in loc(".director-box").inner_text()
@@ -4515,6 +4547,82 @@ def test_director_late_climb_and_runway_end(browser):
           curve[12][4]>0 && trajectory([a,b],25).track>25 && flightCurve(a,{...b,gap:true}).length===2;
     }""",
         CARD_PATH,
+    )
+    assert not errors
+    page.close()
+
+
+def test_ground_extension_and_rain(browser):
+    page, errors = open_dashboard(browser, 1280)
+    assert page.evaluate(
+        """async ([h,path])=>{
+      const {strip}=await import(path+"/runway-evidence.js");
+      const {showHistory}=await import(path+"/follow.js");
+      const card=document.querySelector("airport-traffic-za");
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+      const axis=strip(card,"01");
+      const points=[-.8,.7,.75].map((at,i)=>{
+        const time=Date.now()-(2-i)*90000;
+        const pos=axis.at(at);
+        if(i)pos.x+=.18*i;
+        const station={observed:new Date(time).toISOString(),phenomena:["rain"]};
+        return {time,station,planes:[{id:"a",key:"one",name:"TEST44",type:"B789",time,...pos,
+          track:i?65:345,speed:i?16:140,approach:!i,ground:!!i,alt:i?150:600,
+          runway_hint:"01",event:i===1?"arrival":null}]};
+      });
+      const show=()=>showHistory(card,{airport:true,id:"airport",name:"FACT",points,
+          target:{key:"one",batch:points[1].time,time:points[1].time}});
+      show();
+      const leg=card.replay.queue[0].leg;
+      if (!leg?.taxi || leg.steps.at(-1)[1].time!==points[2].time ||
+        !card.shadowRoot.querySelector(".wheel-spray")?.getAnimations().length ||
+        !card.shadowRoot.querySelector('.local-skyline[data-region="table"]')) return false;
+      points[2].gap=true;
+      show();
+      return !card.replay.queue[0].leg.taxi;
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    assert not errors
+    page.close()
+
+
+def test_turns_and_approach_sequences(browser):
+    page, errors = open_dashboard(browser, 1200)
+    assert page.evaluate(
+        """async ([h,path])=>{
+      const {flightCurve}=await import(path+"/landing.js");
+      const {landingEvidence}=await import(path+"/operations.js");
+      const {strip}=await import(path+"/runway-evidence.js");
+      const {showHistory}=await import(path+"/follow.js");
+      const card=document.querySelector("airport-traffic-za");
+      h.states["sensor.cpt_airborne"].attributes.airport_elevation_ft=151;
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+      const a={x:0,y:0,track:133,time:0,speed:175}, b={x:8,y:6,track:345,time:120000,speed:140};
+      const curve=flightCurve(a,b);
+      if (!curve.some(s=>s[4]<-1) || curve[24][4] || curve[0][4] ||
+          curve.some((s,i)=>i && Math.abs(s[3]-curve[i-1][3])>40))return false;
+      const axis=strip(card,"01");
+      const points=[13,8,3].map((km,i)=>{
+        const time=Date.now()-(2-i)*80000;
+        return {time,planes:[{id:"a",key:"one",name:"TEST44",type:"B789",time,
+          ...axis.at(-km/axis.len),track:345,speed:140,approach:true,vertical:-780,alt:200+km*172,
+          runway_hint:"01",outcome:i===2?"Probable landing":null}]};
+      });
+      const p=points[2].planes[0];
+      const label=landingEvidence(card,{level:p.outcome,inbound:{...p,paired:true}});
+      if(!label.includes("90/100") || !label.includes("Est. touchdown") ||
+        landingEvidence(card,{level:"Signal lost",inbound:p})) return false;
+      const show=()=>showHistory(card,{airport:true,id:"airport",name:"FACT",points,
+          target:{key:"one",batch:p.time,time:p.time}});
+      show();
+      const leg=card.replay.queue[0].leg;
+      if(leg.fixes!==3 || leg.steps[0][1].time!==points[0].time ||
+         !leg.steps.every((s,i)=>!i||s[0]>leg.steps[i-1][0]))return false;
+      points[2].gap=true;show();
+      return !card.replay.queue[0].leg;
+    }""",
+        [snapshot(), CARD_PATH],
     )
     assert not errors
     page.close()

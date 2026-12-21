@@ -457,6 +457,33 @@ def test_daily_runway_counts_and_change_evidence():
     assert len(a["groups"]["totals"]["RWY 19"]) == 3
 
 
+def test_approach_outcomes_are_separate_from_arrivals():
+    h = FlightHistory(1)
+    h.record([sample(id=i, approach="final", runway_hint="01") for i in "abcd"], 210, NOW)
+    now = NOW + timedelta(seconds=210)
+    h.record(
+        [
+            sample(210, id="a", altitude_ft=2100, vertical_fpm=450),
+            sample(210, id="b", maneuver="Possible go-around"),
+            sample(210, id="c", airport_event="arrival", ground=True),
+        ],
+        210,
+        now,
+        missing=[sample(id="d", outcome="Departed coverage")],
+    )
+    a = h.read(now=now, day="2026-12-19")["activity"]
+    by_level = {c["level"]: c for c in a["cases"]}
+    assert set(by_level) == {
+        "Confirmed",
+        "Possible go-around",
+        "Signal lost",
+        "Possible missed approach",
+    }
+    assert a["arrivals"] == 1
+    assert by_level["Confirmed"]["inbound"]["runway_hint"] == "01"
+    assert "inbound" not in by_level["Signal lost"]
+
+
 def test_airport_replay_reports_last_outcome_and_cloud_base():
     h = FlightHistory(1)
     h.record([sample(approach="likely", runway_hint="01")], 210, NOW)

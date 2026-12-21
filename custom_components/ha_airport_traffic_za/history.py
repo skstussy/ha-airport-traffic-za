@@ -92,6 +92,7 @@ def activity(samples):
     runway_signals = []
     operations = []
     cases = []
+    last_fix = {}
     active = None
     last_phase = {}
     repeats = set()
@@ -104,8 +105,19 @@ def activity(samples):
     totals = Counter()
     counts = Counter()
     for track, p in samples:
+        prior = last_fix.get(track["key"])
+        last_fix[track["key"]] = p
         if p["uncertain"]:
             continue
+        if prior and (
+            prior["uncertain"]
+            or prior.get("gap")
+            or p.get("gap")
+            or not 0 < p["time"] - prior["time"] <= 330000
+            or prior.get("maneuver")
+            or prior.get("ground")
+        ):
+            prior = None
         ident = track["id"]
         hour = datetime.fromtimestamp(p["batch"] / 1000, SAST).hour
         hours[hour].add(ident)
@@ -161,7 +173,51 @@ def activity(samples):
             and operations[-1][:4] == (p["time"], end, "approach", key)
         ):
             level, reason = "Repeated approach", "Approach after a climb"
+        elif (
+            prior
+            and prior.get("approach")
+            and not p.get("approach")
+            and not p.get("ground")
+            and (p.get("vertical") or 0) >= 300
+            and prior.get("alt") is not None
+            and p.get("alt") is not None
+            and p["alt"] > prior["alt"] + 100
+        ):
+            level, reason = (
+                "Possible missed approach",
+                "Climb after approach without a ground report",
+            )
+        elif (
+            p is track["points"][-1]
+            and p.get("approach")
+            and track.get("outcome") in ("Departed coverage", "Likely left coverage")
+        ):
+            level, reason = "Signal lost", "Approach ended without enough landing evidence"
         if level:
+            fix = prior if event == "arrival" else p
+            inbound = None
+            if (
+                level in ("Confirmed", "Probable landing", "Possible landing")
+                and fix
+                and fix.get("approach")
+                and not fix.get("gap")
+                and not fix.get("ground")
+                and not fix.get("maneuver")
+                and (not end or fix.get("runway_hint") == end)
+            ):
+                inbound = {
+                    k: fix.get(k)
+                    for k in ("time", "x", "y", "track", "speed", "vertical", "alt", "runway_hint")
+                }
+                inbound["paired"] = bool(
+                    prior
+                    and prior is not fix
+                    and prior.get("approach")
+                    and prior.get("runway_hint") == end
+                    and prior.get("alt") is not None
+                    and fix.get("alt") is not None
+                    and prior["alt"] > fix["alt"]
+                )
             cases.append(
                 {
                     "time": p["time"],
@@ -171,6 +227,7 @@ def activity(samples):
                     "name": track["name"],
                     "level": level,
                     "reason": reason,
+                    **({"inbound": inbound} if inbound else {}),
                 }
             )
         if p.get("maneuver"):
@@ -236,7 +293,7 @@ def activity(samples):
     ]
     cases.sort(key=lambda c: c["batch"], reverse=True)
     return {
-        "cases": cases[:60],
+        "cases": cases[:300],
         "alignment": active,
         "runways": dict(runway_counts),
         "runway_hours": {end: list(map(len, bins)) for end, bins in runway_hours.items()},
