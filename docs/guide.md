@@ -81,6 +81,34 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.42.0
+
+### Replay a complete visit
+
+Open **Flight history** and select a track with at least two reports. Choose **Play journey** in the replay controls. From an airport replay you can also inspect one aircraft and choose **Play journey** for the part in the selected recording.
+
+![Synthetic runway 01 landing in Journey mode, with a solid radar report and amber simulated position](journey42.png)
+
+The solid symbol marks a recorded report. The amber aircraft illustrates movement between compatible reports. A supported departure can start with the runway roll and lift-off, then join the recorded climb. A supported arrival can continue through the flare, touchdown and rollout. A probable or possible landing stays unconfirmed. A gap or uncertain position skips the intervening animation. Reduced motion keeps the reported fixes and readouts.
+
+Use **Pause** and the journey slider to inspect a moment, including a runway sequence. Each section occupies one step on the slider. The profile uses recorded time and independent scales for altitude, ground speed and vertical speed. Select a graph point or use the arrow keys on the graph to jump to a report. **Exit journey** returns to report playback. **Go live** returns to current traffic. Journey mode compresses time and leaves history, exports and movement totals unchanged.
+
+### Follow and Airport TV
+
+In **Follow**, enable **Estimated position** to see a hollow aircraft while the reading is fresh. The cockpit distinguishes simulated instruments from the reported strip. **Illustrate final → Auto cinema** puts the runway scene below the map. Tap **Minimal** to simplify the deck.
+
+Open **Automatic airport director → TV → ⚙** and choose **Auto** under **TV camera** for a changing view during takeoff and landing. Select a fixed camera to keep one view. Cinema on larger screens retains a live radar inset even during a recorded clip. The arrival countdown uses available approach estimates. TV moves on when a final expires. Manual Follow can keep watching for contact. The 24-hour summary lists unconfirmed landings separately.
+
+### Compare runway evidence
+
+Open **Runway replays** or **Runways** and expand **Runway performance** when landing records are available. In Runway replays, the day, search and movement filters apply to the summary. Each row shows confirmed, probable and possible landings, the share with a ground report and how many estimates have a later comparable report. Median speed and descent rate use the eligible approach fixes.
+
+Near-field comparisons use a later aligned report within 1 km of the threshold and 200 ft of field elevation. Ground comparisons use a subsequent ground report. Timing is the median absolute difference from the estimated touchdown time. The window count shows how often the near-field report fell inside the illustrated range. Ground reports can lag and neither comparison establishes the exact touchdown time.
+
+### Check aircraft identity
+
+A warning can come from any reliable report in a retained visit, even if the latest speed looks normal. Conflicting registrations and types also lower confidence. Inspect the warning before relying on a type or registration. Local type corrections stay in this browser. Spotting can show retained evidence while its linked history is available. An expired track cannot provide that evidence.
+
 ## New controls in 0.41.0
 
 ### Set up Cinema in Airport TV

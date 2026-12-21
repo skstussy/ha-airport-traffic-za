@@ -177,6 +177,7 @@ def open_dashboard(browser, width, *, requests=None):
             "airport-motion.js",
             "cinema.js",
             "landing.js",
+            "journey.js",
             "broadcast.js",
             "operations.js",
             "director.js",
@@ -3592,6 +3593,9 @@ def test_follow_distance_events_and_live_estimate(browser):
     assert page.locator(".predicted-aircraft").evaluate(
         "e=>e.getAnimations()[0].effect.getKeyframes().length>10"
     )
+    page.evaluate("card.setAttribute('wide-map','');card.cockpit=true;card.render()")
+    assert page.locator(".cockpit-panel .deck-rate").text_content() == "-720"
+    page.evaluate("card.removeAttribute('wide-map');card.cockpit=false;card.render()")
     page.clock.fast_forward(62000)
     assert not page.locator(".position-estimate circle").count()
     page.evaluate("""()=>{
@@ -4097,6 +4101,9 @@ def test_extended_final_director(browser, width):
     assert loc(".deck-head .move-panel").is_visible()
     loc("[data-action=auto-cinema]").click()
     assert loc(".landing-screen .runway-sock").is_visible()
+    assert loc(".landing-screen").evaluate(
+        "el=>el.getRootNode().querySelector('.map').getBoundingClientRect().bottom<=el.getBoundingClientRect().top+1"
+    )
     loc("[data-action=auto-cinema]").click()
     assert not loc(".landing-screen").count()
     assert loc(".deck-path [data-action=fix-pick]").count()
@@ -4280,6 +4287,7 @@ def test_quiet_director_preferences_and_return(browser):
     def programme(name):
         page.get_by_label("Director settings").click()
         loc(".director-dialog select[name=program]").select_option(name)
+        loc(".director-dialog select[name=camera]").select_option("Auto")
         loc(".director-dialog .watch").click()
         loc(".director-dialog").wait_for(state="detached")
 
@@ -4294,6 +4302,10 @@ def test_quiet_director_preferences_and_return(browser):
     assert page.evaluate("card.follow==='ZS-FGB' && card.director.seconds===12")
     assert "SAA327" in loc(".director-box").inner_text()
     assert loc(".tv-departure .roll-plane").count() == 1
+    assert loc(".tv-departure .auto-cut .end-scene").count() == 2
+    assert loc(".tv-departure .auto-cut .end-scene").first.evaluate(
+        "el=>el.getAnimations().some(a=>a.effect.getKeyframes().some(f=>f.opacity==='0'))"
+    )
     page.clock.fast_forward(10000)
     page.evaluate("card.tick()")
     assert not loc(".tv-stage").count()
@@ -4677,6 +4689,127 @@ def test_recorded_departure_turn_stops_at_gap(browser):
     }""",
         [snapshot(), CARD_PATH],
     )
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [350, 1280])
+def test_complete_journey_and_evidence(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """async ([h,path])=>{
+        const {showHistory}=await import(path+"/follow.js");
+        const {strip}=await import(path+"/runway-evidence.js");
+        const {runwayPerformance}=await import(path+"/operations.js");
+        const {trajectory}=await import(path+"/landing.js");
+        window.card=document.querySelector("airport-traffic-za");
+        h.states["sensor.cpt_airborne"].attributes.airport_elevation_ft=151;
+        card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<400?"ha":"midnight"});
+        card.hass=h;
+        const axis=strip(card,"01");
+        window.journeyTest=(out=false,gap=false,warn=false)=>{
+          const points=[13,8,3].map((km,i)=>({
+            name:"TEST42",type:warn?"PA18":"B738",time:Date.now()-(2-i)*80000,
+            ...axis.at(out?1+(16-km)/axis.len:-km/axis.len),track:345,speed:140,
+            approach:!out,vertical:out?1250:-780,alt:200+(out?16-km:km)*172,
+            event:out && i===0?"departure":null,runway_hint:"01",gap:gap && i===1
+          }));
+          window.visit={id:"a",name:"TEST42",registration:"ZS-XYZ",points,
+            identity_context:{peak:warn?315:165},outcome:out?null:"Probable landing"};
+          showHistory(card,visit);
+          window.saved=JSON.stringify(points);
+        };
+        journeyTest();
+        const [a,b]=visit.points;
+        const near={...b,...axis.at(0),alt:152,paired:true,earlier:a,time:a.time+179000};
+        window.stats=runwayPerformance(card,[
+          {end:"01",level:"Probable landing",inbound:near},
+          {end:"01",level:"Confirmed",inbound:b,time:b.time+146000},
+          {end:"19",level:"Possible landing"}]);
+        window.rate=trajectory([a,b],15).vertical;
+        }""",
+        [snapshot(), CARD_PATH],
+    )
+    assert page.evaluate(
+        "rate===-780 && stats.includes('Near-field') && stats.includes('Ground · Median') && stats.includes('2 runway ends')"
+    )
+    loc = page.locator
+    loc("[data-action=journey]").first.click()
+    assert loc(".journey-marker").count() == 1
+    assert loc(".journey-body [data-profile-chart]").first.is_visible()
+    loc("[data-journey]").first.fill("251")
+    assert "Unconfirmed" in loc(".journey-body").first.inner_text()
+    assert "Touchdown" in loc("[data-journey-phase]").first.inner_text()
+    assert loc(".trail").evaluate_all(
+        "els=>els.length>0 && els.every(el=>getComputedStyle(el).fill==='none')"
+    )
+    assert page.evaluate("!card.replay.playing && card.replay.index===2")
+    assert loc(".journey-body .roll-plane").first.is_visible()
+    assert loc(".journey-body").first.evaluate("e=>e.scrollWidth<=e.clientWidth+2")
+    loc("[data-action=play-follow]").first.click()
+    page.clock.fast_forward(6500)
+    assert page.evaluate("!card.replay.playing && JSON.stringify(visit.points)===saved")
+    loc(".journey-body [data-profile-chart]").first.press("Home")
+    assert page.evaluate("card.replay.index===0")
+    loc("[data-action=journey]").first.click()
+    assert not loc(".journey-marker").count()
+    page.evaluate("journeyTest(true)")
+    loc("[data-action=journey]").first.click()
+    assert "Departure" in loc(".journey-body").first.inner_text()
+    loc("[data-journey]").first.fill("60")
+    assert "Lift-off" in loc("[data-journey-phase]").first.inner_text()
+    page.evaluate("journeyTest(false,true)")
+    loc("[data-action=journey]").first.click()
+    assert not loc(".journey-marker").count()
+    assert "Coverage gap" in loc(".journey-body").first.inner_text()
+    page.evaluate("journeyTest(false,false,true)")
+    loc("[data-action=journey]").first.click()
+    assert page.evaluate("card.replay.journey.segments.every(s=>!s.leg)")
+    assert "Earlier in this visit" in loc(".tracker").inner_text()
+    loc("[data-action=live-follow]").first.click()
+    assert not page.evaluate("card.session")
+    assert not errors
+    page.close()
+
+
+def test_tv_auto_cameras_and_stale_final(browser):
+    page, errors = open_dashboard(browser, 1350)
+    page.set_viewport_size({"width": 1350, "height": 580})
+    page.evaluate(
+        """async ([h,path])=>{
+        window.card=document.querySelector("airport-traffic-za");
+        const {strip}=await import(path+"/runway-evidence.js");
+        const a=h.states["sensor.cpt_airborne"].attributes;
+        a.airport_elevation_ft=151;
+        const axis=strip({icao:"FACT",data:a},"01");
+        const pos=axis.at(-2/axis.len);
+        window.radar=()=>{
+          a.updated=new Date().toISOString();
+          const p={...a.aircraft[0],approach:"final",runway_hint:"01",track:345,vertical_fpm:-780,
+            altitude_ft:550,speed_kt:140,east_km:pos.x,north_km:pos.y,observed:a.updated};
+          card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...h.states["sensor.cpt_airborne"],
+            attributes:{...a,aircraft:[p]}}}};
+        };
+        card.setConfig({entity:"sensor.cpt_airborne"});radar();
+        card.setAttribute("wide-map","");card.render();
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    page.get_by_label("Automatic airport director").click()
+    page.get_by_label("Airport TV", exact=True).click()
+    page.get_by_label("Director settings").click()
+    assert page.locator(".director-dialog .watch").evaluate(
+        "e=>e.getBoundingClientRect().bottom<=innerHeight"
+    )
+    page.locator(".director-dialog select[name=program]").select_option("Live only")
+    page.locator(".director-dialog .watch").click()
+    assert page.evaluate("!!card.follow")
+    assert "Next estimated arrival" in page.locator("[data-tv-inbound]").inner_text()
+    page.clock.fast_forward(60000)
+    page.evaluate("card.tick()")
+    assert not page.evaluate("card.follow")
+    page.evaluate("radar()")
+    assert page.evaluate("!!card.follow")
     assert not errors
     page.close()
 

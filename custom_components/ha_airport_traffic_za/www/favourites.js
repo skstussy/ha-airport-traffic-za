@@ -1,5 +1,11 @@
 import {modelName} from "./aircraft.js";
-import {aircraftIcon} from "./tracking.js";
+import {aircraftIcon,identityCheck} from "./tracking.js";
+import {archiveIdentity} from "./identification.js";
+
+function confidence(row) {
+  const id=identityCheck(row);
+  return `<small class="${id.warning?"amber":""}">ID confidence · ${id.confidence}${id.warning?" · ⚠ "+esc(id.warning):""}${row.corrected?" · Local type":""}</small>`;
+}
 import {clock, esc, illustration} from "./ui.js";
 
 const normal = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
@@ -106,6 +112,7 @@ function bindCollection(spotter,rows,icao) {
     list.innerHTML=matches.slice(0,limit).map(v=>`<div class="visit">
       <b>${esc(visitLabel(v))} · ${esc(v.icao)}</b>${first.get(v.id)===v.first?' · <span class="mint">First sighting</span>':' · <span class="amber">Returning</span>'}
       <small>${esc([v.callsign,v.aircraft_type,v.airline].filter(Boolean).join(" · "))} · ${stamp(v.first)}${v.last===v.first?"":" → "+(stamp(v.last).slice(0,10)===stamp(v.first).slice(0,10)?clock(v.last,true):stamp(v.last))}</small>
+      ${confidence(v)}
       ${v.icao===icao && v.track?`<button data-visit="${esc(v.track)}">${v.count>1?"Replay":"View position"} ›</button>`:""}
     </div>`).join("") || "<small>No matching visits</small>";
     more.hidden=matches.length<=limit;
@@ -247,10 +254,10 @@ function bindDiscovery(dialog,data,request) {
       (!maker || manufacturer(r.aircraft_type)===maker) && (!type || (r.aircraft_type||"Unknown")===type) &&
       (!highlight || (highlight==="new"?isNew(r):highlight==="return"?r.visits>1:isRare(r))));
     panel.querySelector(".discovered").innerHTML=`<small>${selected.length} matching aircraft</small>${selected.slice(0,limit).map(r=>{
-      const type=r.aircraft_type,name=modelName(type)||type||"Unidentified";
+      const type=identityCheck(r).type,name=modelName(type)||type||"Unidentified";
       return `<article class="${isNew(r)?"new-visitor":""}">${type?illustration(aircraftIcon(type)[0],type,name):""}
         <b>${esc(visitLabel(r))}</b><small>${esc(name)} · ${esc(r.airline||"Unknown airline")}</small>
-        <small>First seen ${stamp(r.first).slice(0,16)} SAST</small>
+        ${confidence(r)}<small>First seen ${stamp(r.first).slice(0,16)} SAST</small>
         <small>${r.visits} visit${r.visits===1?"":"s"} · ${stamp(r.last).slice(5,16)}</small>
         <strong>${[isNew(r)&&"New today",r.visits>1&&"Returning",isRare(r)&&"Locally rare"].filter(Boolean).join(" · ")}</strong></article>`;
     }).join("")}${selected.length>limit?'<button data-more-discoveries>Show more discoveries</button>':""}`;
@@ -403,6 +410,7 @@ export function openFavourites(card,plane,openHistory,gallery=false) {
       items=data.favourites;
       card.stars=items.filter(item=>!item.manual);
       if (data.discovery && !card.preview) {
+        data.discovery.aircraft=data.discovery.aircraft.map(r=>archiveIdentity(card,r));
         const host=dialog.querySelector(".autolog");
         const open=host.querySelector("details")?.open;
         const filters=[...host.querySelectorAll("[data-discover]")].map(el=>el.value);
@@ -415,7 +423,7 @@ export function openFavourites(card,plane,openHistory,gallery=false) {
         bindDiscovery(dialog,data,request);
         if (gallery) dialog.querySelector(".library-body").scrollTop=top;
       }
-      const rows=logRows(items);
+      const rows=logRows(items).map(r=>archiveIdentity(card,r));
       const spotter=dialog.querySelector(".spotter");
       spotter.innerHTML=logbook(rows,card.preview?null:data.local_types,card.icao);
       bindCollection(spotter,rows,card.icao);

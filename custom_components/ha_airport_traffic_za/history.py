@@ -779,6 +779,8 @@ class FlightHistory:
         types = defaultdict(set)
         addresses = defaultdict(set)
         peaks = {}
+        rates = {}
+        visit_types = defaultdict(set)
         for t in self.tracks.values():
             reg = t.get("registration")
             if reg:
@@ -786,14 +788,20 @@ class FlightHistory:
             for p in t["points"]:
                 if p.get("uncertain"):
                     continue
-                if reg and p.get("type"):
-                    types[reg].add(p["type"])
+                if p.get("type"):
+                    visit_types[t["key"]].add(p["type"])
+                    if reg:
+                        types[reg].add(p["type"])
+                if not p.get("ground") and isinstance(p.get("vertical"), (int, float)):
+                    rates[t["key"]] = max(rates.get(t["key"], 0), abs(p["vertical"]))
                 if not p.get("ground") and isinstance(p.get("speed"), (int, float)):
                     peaks[t["key"]] = max(peaks.get(t["key"], 0), p["speed"])
         return {
             t["key"]: {
                 "peak": peaks.get(t["key"]),
-                "type_changed": len(types[t.get("registration")]) > 1,
+                "rate": rates.get(t["key"]),
+                "type_changed": len(visit_types[t["key"]]) > 1
+                or len(types[t.get("registration")]) > 1,
                 "registration_changed": len(addresses[t["id"]]) > 1,
             }
             for t in self.tracks.values()
@@ -1029,6 +1037,8 @@ class FlightHistory:
                 if key
                 else next((t for t in reversed(self.tracks.values()) if t["id"] == follow), None)
             )
+            if track:
+                track = {**track, "identity_context": self.identity_context()[track["key"]]}
             if track and include_weather:
                 track = {
                     **track,
@@ -1109,19 +1119,21 @@ class FlightHistory:
                     )
                 return {"frames": frames}
             trend = self.trends(start, interval, now)
+            context = self.identity_context()
+            daily = activity(
+                (t, p) for t in self.tracks.values() for p in t["points"] if lo <= p["batch"] < hi
+            )
+            for case in daily["cases"]:
+                case["identity_context"] = context[case["key"]]
             return {
                 "trend": trend,
                 "same_day": self.compare(start, now, 1),
                 "same_week": self.compare(start, now, 7) if self.window > 7 * DAY else None,
                 "week": self.week(start),
-                "activity": activity(
-                    (t, p)
-                    for t in self.tracks.values()
-                    for p in t["points"]
-                    if lo <= p["batch"] < hi
-                ),
+                "activity": daily,
             }
         rows = []
+        context = self.identity_context()
         for track in self.tracks.values():
             points = track["points"]
             rows.append(
@@ -1133,6 +1145,7 @@ class FlightHistory:
                     "flight": track.get("flight_number"),
                     "booking": track.get("booking_code"),
                     "type": points[-1]["type"],
+                    "identity_context": context[track["key"]],
                     "speed": points[-1].get("speed"),
                     "vertical": points[-1].get("vertical"),
                     "ground": points[-1].get("ground"),

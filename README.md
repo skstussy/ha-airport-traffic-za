@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.42.0
+
+- **Complete journey replay** links the recorded flight path, altitude and speed chart, and runway animation. Open **Flight history**, select a flight with two or more reports and choose **Play journey**.
+- **Flight simulation** eases turns and camera corrections, keeps long replay legs in view and shows vertical speed alongside estimated altitude and speed.
+- **Airport TV** switches camera angles during a movement. The director shows report age, counts down to estimated arrivals, retires stale finals and separates probable and possible landings in the 24-hour summary.
+- **Aircraft identification** carries evidence of conflicting types, registrations and implausible speeds into history, Follow, replays, TV and spotting while the visit is retained.
+- **Runway performance** groups landing evidence by runway end, including ground coverage, median approach speed and descent rate, and timing differences to later radar reports.
+
+Curved trails no longer fill in black. The simulated vertical-speed indicator follows the estimated descent. Auto cinema has a dedicated band below the radar, Minimal gives landing labels more room, TV stops holding stale approaches and the director’s Apply button stays accessible on short screens.
+
+Native Home Assistant appearance and Midnight remain available. The new features use existing local history and radar updates without additional polling, subscriptions or API keys.
+
+[Using the new controls](docs/guide.md#new-controls-in-0420) · [Journey replay preview](docs/journey42.png)
+
 ## What’s new in 0.41.0
 
 - **Flight simulation** slows aircraft progressively on final, eases bank through turns and draws curved trails along the same path as the aircraft. Fresh reports correct the estimate.

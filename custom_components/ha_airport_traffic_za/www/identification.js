@@ -37,10 +37,17 @@ export function identify(card,planes) {
   });
 }
 
-export function applyArchiveTypes(card,points,registration) {
+export function archiveIdentity(card,row) {
+  const type=overrides(card).get(normal(row.registration));
+  return type?{...row,aircraft_type:type,type,corrected:true}:row;
+}
+
+export function applyArchiveTypes(card,points,registration,context) {
   const saved=overrides(card);
   let warning;
   for (const p of points) {
+    if (context) p.identity_context=context;
+    p.registration ||= registration;
     const type=saved.get(normal(p.registration||registration));
     if (type) {
       p.reportedType??=p.type;

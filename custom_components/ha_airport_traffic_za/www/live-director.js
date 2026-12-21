@@ -1,5 +1,5 @@
 import { broadcast, tickBroadcast, stationId } from "./broadcast.js";
-import { landingStatus } from "./landing.js";
+import { landingStatus, approachPlan } from "./landing.js";
 const programs=["Automatic","Live only","Highlights only"];
 const highlights=d=>d.tv?d.program!=="Live only":d.idle;
 const recorded=d=>d.tv && d.program==="Highlights only";
@@ -48,7 +48,7 @@ export function directorSettings(card) {
       <label>Airport TV overlay<select name="overlay">${options(overlays,d.overlay)}</select></label>
       <label><input name="idle" type="checkbox" ${d.idle?"checked":""}> Director outside TV · Quiet highlights</label>
       ${card._hass.user?.is_admin && card.data.radar_interval_seconds===210 && card.data.free_airports===1 && card.data.radar_daily_limit===500?`<label><input name="early" type="checkbox" ${d.early?"checked":""}> Early scans on reliable descents · up to 3 per selection, spare free quota only</label>`:""}
-      <small>Tap an aircraft to inspect it for 30 seconds. Final approaches stay in view until the next report. Automatic TV returns to live traffic as soon as a reliable flight appears. Preferences stay in this browser.</small>
+      <small>Tap an aircraft to inspect it for 30 seconds. Final approaches expire shortly after the estimated landing. Auto switches cameras during each flight. Automatic TV returns to live traffic as soon as a reliable flight appears. Preferences stay in this browser.</small>
       <div class="clip-filters"><button class="watch">Apply</button></div>
     </form>`;
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
@@ -93,7 +93,9 @@ async function loadReel(card,d) {
     const clips=runwayClips(archive,snapshots);
     d.reel=pickHighlights(card,clips).filter(c=>!identityCheck(c.p).warning);
     const count=(n,unit)=>n+" "+unit+(n===1?"":"s");
-    d.stats=`Last 24h · ${count(snapshots.length,"scan")} · ${count(clips.filter(c=>c.takeoff).length,"departure")} · ${count(clips.filter(c=>c.kind==="Landing").length,"observed arrival")}${parts.some(p=>p.status==="rejected")?" · Partial history":""}`;
+    const probable=clips.filter(c=>c.kind==="Probable landing").length;
+    const possible=clips.filter(c=>c.kind==="Possible landing").length;
+    d.stats=`Last 24h · ${count(snapshots.length,"scan")} · ${count(clips.filter(c=>c.takeoff).length,"departure")} · ${count(clips.filter(c=>c.kind==="Landing").length,"observed arrival")} · ${probable} probable · ${possible} possible${parts.some(p=>p.status==="rejected")?" · Partial history":""}`;
     d.note=d.reel.length?"":"No supported clips in 24h";
   } catch {
     if (card.director!==d || d.loaded!==stamp) return;
@@ -107,7 +109,8 @@ async function loadReel(card,d) {
 
 function flightLine(card,p) {
   if (!p) return "";
-  const info=[p.callsign||p.id,p.airline,p.registration,modelName(p.aircraft_type)||p.aircraft_type];
+  const id=identityCheck(p);
+  const info=[p.callsign||p.id,p.airline,p.registration,id.warning?"⚠ "+id.warning:modelName(id.type)||id.type];
   const key=p.approach?"arrivals":"departures";
   const rows=(card.timing?.[key]||[]).filter(f=>f.id===p.id && !f.cancelled &&
     (!f.registration || p.registration===f.registration) && (!f.callsign || p.callsign===f.callsign) &&
@@ -156,12 +159,12 @@ export function directorBadge(card) {
       <button data-action="tv-next" ${!d.quiet && !d.more?"disabled":""}>Next ›</button>
       <span>${d.program}</span></div>`:""}
     ${d.inspect?'<button data-action="resume-director">Resume</button>':""}
-    ${d.tv && card.session?`<small>${card.lost?"Signal lost":"Observed"} · ${clock(card.session.points.at(-1).time,true)} SAST</small>`:""}
+    ${d.tv && card.session?`<small>${card.lost?"Signal lost":"Observed"} · ${clock(fix.time,true)} SAST · <span data-fix-age="${fix.time}"></span></small>`:""}
     ${d.flight?`<small class="director-flight">${esc(d.flight)}</small>`:""}
     <small>${ended?"":esc(d.line)}${d.eta && !elapsed && !ended?` · Est. arrival <span data-touchdown="${d.eta}">${clock(d.eta,true)}</span>`:""}</small>
     ${d.tv?landingStatus(card):""}
     ${d.tv && fix && !stage?stationId(fix,ended || card.lost?"Last radar fix · "+clock(fix.time,true):"Live radar · "+reason):""}
-    ${d.tv && d.layout==="Cinema" && c?'<small>Inset · Live radar</small>':""}
+    ${d.tv && d.layout==="Cinema" && c?'<small class="inset-label">Inset · Live radar</small>':""}
     ${d.tv?broadcast(card):""}
     ${d.early && card.boost?.automatic?'<small data-boost-state>Early scans · Checking quota</small>':""}
     ${stage?`<div class="tv-stage ${c?"quiet-reel":takeoff?"tv-departure":"tv-final"}">
@@ -221,6 +224,19 @@ function rank(card,p,now,counts) {
       ![p.east_km,p.north_km,p.altitude_ft].every(Number.isFinite) ||
       !(age>=-10000 && age<((card.data.radar_interval_seconds||210)+150)*1000)) return;
   const final=p.approach==="final";
+  // A close final can be over well before a free-tier radar refresh.
+  // Only retire this observation. A fresh fix is independently eligible.
+  let expires=Date.parse(p.observed)+(card.data.radar_interval_seconds||210)*1000;
+  if (final && card.director.tv) {
+    const axis=strip(card,p.runway_hint),pos={x:p.east_km,y:p.north_km};
+    const km=axis && -axis.along(pos)*axis.len;
+    if (axis && km>=-.6 && km<=16 && axis.offset(pos)<.85 && Number.isFinite(p.track) && p.speed_kt>=35 &&
+        p.speed_kt<=250 && p.vertical_fpm<0 && Math.abs((p.track-axis.angle+540)%360-180)<16) {
+      const plan=approachPlan({...p,time:Date.parse(p.observed),speed:p.speed_kt},Math.max(0,km));
+      expires=plan.eta+Math.max(16,plan.margin)*1000;
+    } else expires=Math.min(expires,Date.parse(p.observed)+90000);
+    if (now>=expires) return;
+  }
   const outbound=p.airport_event==="departure" || /taking off|initial climb/i.test(phase(p));
   if (!p.approach && !outbound) return;
   const star=favourite(card,p);
@@ -232,7 +248,7 @@ function rank(card,p,now,counts) {
   const prefer=card.director.priority;
   const priority=prefer==="Arrivals"?p.approach:prefer==="Departures"?outbound:
     prefer==="Wide-bodies"?heavy:prefer==="Favourites"?star:false;
-  return {p,score:score+(priority?45:0),final,outbound,reason:(star?"★ ":"")+(heavy?"Heavy · ":"")+
+  return {p,expires:final?expires:Infinity,score:score+(priority?45:0),final,outbound,reason:(star?"★ ":"")+(heavy?"Heavy · ":"")+
     (final?"Final":outbound?"Departure":"Approach")};
 }
 
@@ -294,7 +310,6 @@ export function directLive(card) {
           d.break=d.tv && d.played>=3;
           if (d.break) d.played=0;
           else {
-            if (d.tv) d.viewAngle=((d.viewAngle??-1)+1)%3;
             d.index=((d.index??-1)+1)%d.reel.length;
             d.played=(d.played||0)+1;
           }
@@ -319,6 +334,7 @@ export function directLive(card) {
   const eta=Date.parse(next.p.calculated_eta);
   if (Number.isFinite(eta) && next.p.approach) d.eta=eta;
   if (!stay || current!==next || d.until<=now) d.until=now+d.seconds*1000;
+  d.until=Math.min(d.until,next.expires);
   if (current!==next) {
     stopFollow(card);
     startFollow(card,next.p.id);

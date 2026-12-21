@@ -180,8 +180,11 @@ export function trajectory(points,seconds) {
     !prev.maneuver && !prev.ground && course(prev.track) && course(p.track) && Math.abs(turn(prev.track,p.track))<=45?
     Math.max(-.25,Math.min(.25,turn(prev.track,p.track)/span)):0;
   const delta=rate*accelerating;
-  return {speed,distance,alt,track:course(p.track)?(p.track+delta+360)%360:null,
-    drift:delta*(1-.5*accelerating/Math.max(.01,seconds)),bank:bankAngle(speed,seconds<30?rate:0)};
+  // Ease into the measured turn and roll out before the heading is frozen.
+  const u=Math.min(1,accelerating/5,(30-accelerating)/5);
+  const ease=u*u*(3-2*u);
+  return {speed,distance,alt,vertical:alt===null?null:p.vertical,track:course(p.track)?(p.track+delta+360)%360:null,
+    drift:delta*(1-.5*accelerating/Math.max(.01,seconds)),bank:bankAngle(speed,rate)*ease};
 }
 
 export function landingStatus(card) {

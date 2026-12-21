@@ -103,9 +103,10 @@ export function mixReplay(card,t) {
 // The camera follows the same keyframes as the aircraft, so pausing or
 // dragging the timeline also freezes the scenery, precipitation and engines.
 export function animateScenery(el,steps,opts) {
-  const end=el.querySelector(".end-aircraft"),out=el.dataset.roll==="out";
-  if (end) {
-    const close=el.dataset.angle==="2";
+  const out=el.dataset.roll==="out";
+  for (const scene of el.querySelectorAll(".end-scene")) {
+    const end=scene.querySelector(".end-aircraft"),close=scene.dataset.close==="true";
+    if (el.closest("[data-broadcast=Cinema]")) scene.setAttribute("viewBox","64 0 192 64");
     // Camera at the far end for arrivals, behind the aircraft for departures.
     const frames=steps.map(([offset,x,y])=>{
       const t=Math.max(0,Math.min(1,(x-32)/(out?259:220)));
@@ -119,13 +120,13 @@ export function animateScenery(el,steps,opts) {
     end.animate(frames.map(({offset,left,base,scale,alt})=>({
       offset,transform:`translate(${left}px,${base-8*scale-alt}px) scale(${scale})`
     })),opts);
-    el.querySelector(".end-shadow").animate(frames.map(({offset,left,base,scale,alt})=>({
+    scene.querySelector(".end-shadow").animate(frames.map(({offset,left,base,scale,alt})=>({
       offset,transform:`translate(${left+alt*.3}px,${base}px) scale(${scale})`,opacity:.64-alt*.03
     })),opts);
     end.querySelector(".end-gear")?.animate((out?[[0,1],[.64,1],[.73,.62],[.82,0],[1,0]]:
       [[0,0],[.05,.28],[.19,1],[.51,1],[.53,.84],[.62,1],[1,1]])
       .map(([offset,v])=>({offset,opacity:v,transform:"scaleY("+v+")"})),opts);
-    const plume=el.querySelector(".end-spray");
+    const plume=scene.querySelector(".end-spray");
     plume?.animate(frames.map(({offset,left,base,scale})=>({offset,
       opacity:offset<.51 || offset>.87?0:.55*(.88-offset)/.37,
       transform:`translate(${left}px,${base}px) scale(${scale*(1+offset)})`})),opts);
@@ -216,7 +217,7 @@ export function runwayEnd(m,sky,scene,close,icao,night) {
   const jet=!rotor && !/Light|prop/.test(family);
   const engines=jet?(/^(A34.|A388|B74.)$/.test(type)?[11,21]:regional?[8]:[10]):[];
   const axis=close?`translate(${m.takeoff?-34:34} 0)`:"";
-  return `<svg class="end-scene" viewBox="0 0 320 64" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
+  return `<svg class="end-scene" data-close="${close}" viewBox="0 0 320 64" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
     ${sky}<g transform="scale(1 .69)">${scenery(night,icao)}</g><path d="M0 27l32 -6 36 4 28 -5 49 8 58 -7 37 4 40 -7 40 7V64H0Z" fill="#274554"/>
     <path d="M0 32H320" stroke="#ffda9d" stroke-dasharray="1 6"/>
     <g transform="${axis}">

@@ -46,6 +46,10 @@ export function readingWarning(p) {
   const evidence=p.identity_context;
   if (evidence?.registration_changed) return "Registration differs across retained visits";
   if (evidence?.type_changed) return "Aircraft type differs for this registration";
+  if (evidence?.rate>Math.abs(p.vertical_fpm??p.vertical??0)) {
+    const warning=readingWarning({...p,identity_context:null,vertical_fpm:evidence.rate,ground:false});
+    if (warning) return warning+" · Earlier in this visit";
+  }
   if (evidence?.peak>(p.speed_kt??p.speed??0)) {
     const warning=readingWarning({...p,identity_context:null,speed_kt:evidence.peak,ground:false});
     if (warning) return warning+" · Earlier in this visit";
@@ -75,7 +79,7 @@ export function readingWarning(p) {
 export function identityCheck(p) {
   const warning=readingWarning(p)||p.warning;
   const type=p.aircraft_type||p.type;
-  const confidence=warning?"Low":!type?"Unknown":p.registration && modelName(type)?"Reported type and registration":"Partial";
+  const confidence=warning?"Low":p.corrected?"Local override":!type?"Unknown":p.registration && modelName(type)?"Reported type and registration":"Partial";
   return {warning,confidence,type:warning?null:type};
 }
 

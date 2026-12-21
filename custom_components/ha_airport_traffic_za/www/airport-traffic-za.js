@@ -10,7 +10,7 @@ import { ageLabel, changes, displayName } from "./aircraft.js";
 import { basemap, grid, targets, runwayActivity } from "./scope.js";
 import { fullscreen, navigation, positionPanel, resetView, scrollPositions } from "./navigation.js";
 import {
-  showHistory, updateEstimate, rememberFlight, downloadTrack, animateReplay, airportTrails, exitMarker, switchReplay, compactFollow, miniPanel, followPanel, followTrail, pathOverview, predictionNote, projectionSeconds, replayAction, seekChart,
+  showHistory, settleCamera, updateEstimate, rememberFlight, downloadTrack, animateReplay, airportTrails, exitMarker, switchReplay, compactFollow, miniPanel, followPanel, followTrail, pathOverview, predictionNote, projectionSeconds, replayAction, seekChart,
   replayFrame, sampleLabel, setZoom, startFollow, stopFollow, tickFollow, tickReplay, timeline, updateFollow,
 } from "./follow.js";
 import { radarAge, searchFlights, categories, classify, palette } from "./tracking.js";
@@ -129,7 +129,7 @@ class AirportTrafficZA extends HTMLElement {
     // Keep the native range input attached while the pointer is down. A drag
     // back to its starting value need not generate a change event.
     this.shadowRoot.addEventListener("pointerdown", ({target}) => {
-      if (target.matches("[data-timeline],[data-opacity],[data-clip-position]")) this.scrubbing = true;
+      if (target.matches("[data-timeline],[data-journey],[data-opacity],[data-clip-position]")) this.scrubbing = true;
     });
     for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
       this.shadowRoot.addEventListener(event, () => {
@@ -142,6 +142,12 @@ class AirportTrafficZA extends HTMLElement {
     }
     bindDividers(this);
     this.shadowRoot.addEventListener("change", ({ target }) => {
+      if (target.matches("[data-journey]")) {
+        this.scrubbing=false;
+        replayAction(this,"seek-journey",target.valueAsNumber);
+        this.render();
+        return;
+      }
       if (target.matches("[data-clip-position]")) {
         this.scrubbing=false;
         seekClip(this,target);
@@ -396,7 +402,10 @@ class AirportTrafficZA extends HTMLElement {
         if (action==="star-flight" || action==="favourites" || action==="spotting") {
           const frame=el.dataset.plane && replayFrame(this);
           const p=el.dataset.plane && (frame?.traffic || (frame?[frame]:[...this.planes,...this.history])).find(p=>p.id===el.dataset.plane);
-          if (frame) this.replay.playing=false;
+          if (this.replay?.journey && this.replay.playing) {
+            replayAction(this,"play-follow");
+            this.render();
+          } else if (frame) this.replay.playing=false;
           const track=frame && this.session?.archived && !this.session.airport && this.session.key?this.session:null;
           openFavourites(this,p && track?{...p,record:{key:track.key,start:track.points[0].time,end:track.points.at(-1).time}}:p,openLibrary,action==="spotting");
           return;
@@ -513,7 +522,7 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) { rememberFlight(this); resetView(this); }
           else startFollow(this, el.dataset.plane);
-        } else if (["auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
+        } else if (["journey","auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
@@ -1423,6 +1432,7 @@ class AirportTrafficZA extends HTMLElement {
     const deck=root.querySelector(".cockpit-panel"),optionsRow=root.querySelector(".play-options");
     if (deck) deck.scrollTop=this.minimalDeck?0:deckScroll;
     if (optionsRow) optionsRow.scrollLeft=optionScroll;
+    settleCamera(this,scale);
     animateReplay(this, scale);
     if (this.lost || this.follow) animateContinuation(this,scale);
     updateEstimate(this);
@@ -1448,7 +1458,7 @@ class AirportTrafficZA extends HTMLElement {
     if (searching || focus?.isConnected) return;
     if (focus?.matches(".name select")) {
       root.querySelector(".name select")?.focus({preventScroll:true});
-    } else if (focus?.matches("[data-timeline],[data-clip-position]")) {
+    } else if (focus?.matches("[data-timeline],[data-journey],[data-clip-position]")) {
       root.querySelector(".timeline input")?.focus({preventScroll:true});
     } else if (focus?.matches(".search input")) {
       const input = root.querySelector(".search input");

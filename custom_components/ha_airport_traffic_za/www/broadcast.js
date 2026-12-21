@@ -1,3 +1,4 @@
+import { identityCheck } from "./tracking.js";
 import { livery } from "./cinema.js";
 import { modelName } from "./aircraft.js";
 
@@ -20,13 +21,13 @@ function schedule(card) {
     }
   }
   for (const p of card.online?card.planes:[]) {
-    if (!p.approach || p.uncertain || p.maneuver) continue;
+    if (!p.approach || p.uncertain || p.maneuver || identityCheck(p).warning) continue;
     const time=p.id===card.follow && card.director.eta || Date.parse(p.calculated_eta);
     const name=p.callsign||p.registration||p.id;
     if (!name || !(time>Date.now())) continue;
     const match=next.findIndex(f=>f.label.startsWith("ARR") && (f.name===name || p.id && p.id===f.id));
     if (match!==-1) next.splice(match,1);
-    next.push({name,time,label:"ARR est."});
+    next.push({name,time,label:"ARR est.",approach:true});
   }
   return {next:next.sort((a,b)=>a.time-b.time),recent:recent.sort((a,b)=>b.time-a.time)};
 }
@@ -39,7 +40,8 @@ export function countdown(seconds) {
 
 export function stationId(p,caption) {
   const [base,accent]=livery(p.airline);
-  const info=[p.airline,modelName(p.type)||p.type,p.registration,p.origin && p.destination?p.origin+" → "+p.destination:p.route_match].filter(Boolean).join(" · ");
+  const id=identityCheck(p);
+  const info=[p.airline,modelName(id.type)||id.type,p.registration,id.warning?"⚠ "+id.warning:"ID · "+id.confidence,p.origin && p.destination?p.origin+" → "+p.destination:p.route_match].filter(Boolean).join(" · ");
   return `<div class="tv-caption" style="--tail:${base};--stripe:${accent}">
     <b>${esc(p.name||p.callsign||p.id)}</b><span>${esc(info||"Aircraft details unavailable")}</span>
     <strong>${esc(caption)}</strong></div>`;
@@ -52,6 +54,7 @@ export function broadcast(card) {
     ${mode.includes("clock")?'<strong data-tv-clock></strong>':""}
     ${mode.startsWith("Weather")?'<b data-tv-wind></b>':""}
     <section class="tv-crawl" tabindex="0" aria-label="Upcoming flights in SAST"><span class="tv-ribbon"><span data-tv-ticker></span><span data-tv-copy aria-hidden="true"></span></span></section>
+    <strong class="tv-inbound" data-tv-inbound></strong>
     <div class="tv-board" aria-label="Flight board in SAST"></div><div data-tv-next></div><span data-tv-recent></span></section>`;
 }
 
@@ -68,6 +71,10 @@ export function tickBroadcast(card) {
   set("wind",w?[card.icao,stale?"Last weather":"Weather",clock(w.observed),w.category||w.sky,
     num(w.temperature_c," °C"),"Wind "+(Number.isFinite(w.wind)?w.wind+"° ":"")+num(w.speed_kt," kt")].filter(Boolean).join(" · "):card.icao+" · Weather unavailable");
   const upcoming=schedule.next.filter(f=>f.time>now);
+  const inbound=upcoming.find(f=>f.approach);
+  set("inbound",inbound?"Next estimated arrival · "+inbound.name+" · "+countdown(Math.ceil((inbound.time-now)/1000)):"");
+  const age=box.closest(".director-box").querySelector("[data-fix-age]");
+  if (age) age.textContent=countdown(Math.max(0,Math.floor((now-Number(age.dataset.fixAge))/1000)))+" ago";
   const ticker=box.querySelector("[data-tv-ticker]");
   const rows=upcoming.slice(0,12).map(f=>`${f.label}  ${f.name}  ${clock(f.time)} SAST`);
   const recent=schedule.recent.filter(f=>f.time>now-10800000);
@@ -94,10 +101,10 @@ export function tickBroadcast(card) {
     if (lines && !card.motion?.matches)
       board.animate([{opacity:.45,transform:"translateY(3px)"},{opacity:1,transform:"none"}],{duration:400});
   }
-  const flights=upcoming.slice(0,3);
+  const flights=upcoming.filter(f=>f!==inbound || upcoming.length>=3).slice(0,3);
   set("next",flights.length?flights.map(f=>{
     const s=Math.ceil((f.time-now)/1000);
     return `${f.label}  ${f.name}   ${countdown(s)}`;
-  }).join("\n"):"Awaiting movement times");
+  }).join("\n"):inbound?"":"Awaiting movement times");
   set("recent",recent.length?"Recent · "+recent[Math.floor(now/6000)%recent.length].label:"No recent reports");
 }

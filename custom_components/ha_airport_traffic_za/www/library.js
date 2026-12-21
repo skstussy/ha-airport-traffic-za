@@ -4,6 +4,7 @@ import { airports, chooseAirport, provinces } from "./airports.js";
 import { clock, esc, icon, num } from "./ui.js";
 import { openFavourites } from "./favourites.js";
 import { operationsBoard } from "./weather.js";
+import { archiveIdentity } from "./identification.js";
 import { identityCheck } from "./tracking.js";
 import { showHistory } from "./follow.js";
 
@@ -134,7 +135,7 @@ export function openLibrary(card, action, filter=null) {
           star.textContent="☆";
           if (!star.parentNode) row.append(star);
         } else row.children[1]?.remove();
-        const identity=identityCheck(t);
+        const identity=identityCheck(archiveIdentity(card,t));
         const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,t.type,t.registration].filter(Boolean).join(" · "))}</small>
           <small class="${identity.warning?"amber":""}">ID confidence · ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
@@ -426,6 +427,13 @@ function openActivity(card,operations=false,daily=false,library=false) {
       if (!dialog.open || token!==sequence) return;
       const {hours,trend}=result;
       activity=result.activity;
+      if (activity?.cases) activity.cases=activity.cases.map(c=>{
+        const row=archiveIdentity(card,c);
+        if (!row.corrected || !row.inbound) return row;
+        const inbound={...row.inbound,type:row.type};
+        if (inbound.earlier) inbound.earlier={...inbound.earlier,type:row.type};
+        return {...row,inbound};
+      });
       weekly=result.week?.groups;
       const day=date.value;
       if (hours) {date.innerHTML=dateChoices(hours);date.value=day;}

@@ -10,7 +10,7 @@ import { strip, matchRunway } from "./runway-evidence.js";
 import { traceCurve, approachPlan, approachProgress, rollout, flightCurve, animateCourse } from "./landing.js";
 
 // A ground transition or a classified final is required. Losing a signal alone is never a landing.
-function runwayLeg(card,a,b) {
+export function runwayLeg(card,a,b) {
   const takeoff=b?.event==="departure" && !b.ground && (!a || a.ground);
   const landing=a?.approach && !a.ground && (b?.event==="arrival" && b.ground ||
     !b && ["Probable landing","Possible landing"].includes(a.outcome));
@@ -203,12 +203,13 @@ export function rollStrip(plans,card) {
     const perspective=card?.replay?.queue?card.replay.perspective:card?.director?.tv;
     const tv=card?.director?.tv && card.director;
     const fixed=["Side","Runway end","Approach"].indexOf(tv?.camera);
-    const angle=fixed>=0?fixed:card?.replay?.queue?card.replay.endView||0:
-      !card?.director?.tv?0:card.director.show?card.director.viewAngle||0:
+    const cuts=tv && fixed<0 && !card.motion?.matches;
+    const angle=cuts?(m.takeoff?1:2):fixed>=0?fixed:card?.replay?.queue?card.replay.endView||0:
+      !card?.director?.tv?0:
       m.takeoff?1:card.landing?.active?1:2;
     const cinema=tv?.layout==="Cinema" && !card.motion?.matches;
     const track=cinema || card?.replay?.queue && (card.replay.cinema || card.replay.sideTrack || card.replay.cameraMode==="Director");
-    return `<div class="roll-strip" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
+    return `<div class="roll-strip${cuts?" auto-cut":""}" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
     <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.climb||m.leg?.climb?" · Recorded climb":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
     <svg viewBox="${cinema?"80 0 160 64":"0 0 320 64"}" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · schematic">
       <svg width="320" height="64" overflow="hidden">${sky}${scenery(night,card?.icao)}
@@ -244,6 +245,7 @@ export function rollStrip(plans,card) {
       ${!m.takeoff && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<ellipse class="tyre-mist" rx="6" ry="2.5" fill="#fff" opacity="0"/><g class="tyre-smoke" fill="#dce8f4" opacity="0"><ellipse rx="8" ry="2"/><ellipse cx="-5" cy="-2" rx="4" ry="3"/></g>':""}
       ${profile(identityCheck(m.p).type,m.p.airline)}</g>${scene.mist}${scene.rain}</svg></svg>
     ${angle?runwayEnd(m,sky,scene,angle===2,card?.icao,night):""}
+    ${cuts?runwayEnd(m,sky,scene,angle!==2,card?.icao,night):""}
     ${m.confidence?`<small class="runway-reason">${esc(m.confidence)} · ${esc(m.reason)}</small>`:""}</div>`;}).join("");
 }
 
@@ -499,6 +501,16 @@ export function animateStrips(root,base) {
       el.animate([{opacity:0},{opacity:1,offset:.02},{opacity:1,offset:.98},{opacity:0}],opts);
     }
     const out=el.dataset.roll==="out";
+    // Both cameras share one timeline, including time already played
+    // when a radar refresh or a settings change rebuilds the stage.
+    if (el.classList.contains("auto-cut")) {
+      const [end,finish]=el.querySelectorAll(".end-scene");
+      const [first,last]=out?[.30,.73]:[.35,.80];
+      finish.animate([[0,0],[last,0],[last+.022,1],[1,1]]
+        .map(([offset,opacity])=>({offset,opacity})),opts);
+      end.animate([[0,1],[first,1],[first+.022,0],[1,0]]
+        .map(([offset,opacity])=>({offset,opacity})),opts);
+    }
     const plane=el.querySelector(".roll-plane");
     const flap=el.querySelector(".roll-flap"),spoiler=el.querySelector(".roll-spoiler");
     if (flap) {

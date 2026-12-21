@@ -1,6 +1,7 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
 import { traceCurve, approachPlan, flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
+import { animateJourney, journeyAction, journeyCentre, journeyControls } from "./journey.js";
 import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
 import { flightScales, approachDisplay, extendedEvidence, geometry } from "./approach.js";
@@ -42,6 +43,7 @@ export function stopFollow(card) {
   }
   card.cockpit=false;
   card.followReport=null;
+  card.cameraFrom=null;
   card.landing=null;
   card.estimatePosition=false;
   card.boost=null;
@@ -97,7 +99,7 @@ async function includeHistory(card,session) {
     live.break_reason=track.points[i].break_reason;
     live.station ||= track.points[i].station;
     session.points=[...older,...session.points].slice(-limit);
-    applyArchiveTypes(card,session.points,session.registration);
+    applyArchiveTypes(card,session.points,session.registration,track.identity_context);
     save(card);
     card.render();
   } catch { /* Older or unavailable integrations still have live Follow. */ }
@@ -175,7 +177,19 @@ function autoZoom(card, p) {
 
 function replayCentre(card,fix) {
   const r=card.replay;
-  if (!r.overview) return [fix.x,fix.y];
+  if (r.journey) return journeyCentre(card);
+  if (!r.overview) {
+    const next=r.points[r.index+1];
+    if (!r.playing || !card.smooth || !next || next.gap || fix.uncertain || next.uncertain)
+      return [fix.x,fix.y];
+    const span=Math.hypot(next.x-fix.x,next.y-fix.y);
+    // Fit both reports and the banked segment, including long base turns.
+    if (span*1.15>card.data.radius_km/card.zoom) {
+      card.zoom=Math.max(1,Math.min(card.zoom,card.data.radius_km/(span*.69)));
+      return [(fix.x+next.x)/2,(fix.y+next.y)/2];
+    }
+    return [fix.x,fix.y];
+  }
   const mid = values => (Math.min(...values)+Math.max(...values))/2;
   const x=mid(r.points.map(p=>p.x)), y=mid(r.points.map(p=>p.y));
   const radius=Math.max(1,...r.points.map(p=>Math.hypot(p.x-x,p.y-y)));
@@ -239,12 +253,17 @@ export function updateFollow(card) {
      p.runway_hint!==prev.runway_hint || !!p.approach!==prev.approach);
   if (valid) card.followReport=p;
   if (valid && (!prev || time > prev.time || revised)) {
+    if (prev && s.auto && !card.lost && !card.replay && !s.missed && !p.maneuver &&
+        !p.uncertain && !prev.uncertain && !prev.maneuver && time-prev.time<=330000 &&
+        !card.motion?.matches && !card.director) {
+      card.cameraFrom=card.view.slice();
+    }
     if (revised) s.points.pop();
     s.name = displayName(p);
     s.registration ||= p.registration;
     s.started ??= prev?.time ?? now;
     s.points.push({ time, maneuver:p.maneuver, runway_hint:p.runway_hint, station:stationAtFix(card.weather,time), x: p.east_km, y: p.north_km, alt: p.altitude_ft,
-      name: s.name, registration:p.registration, type:p.aircraft_type, corrected:p.corrected, reportedType:p.reportedType, visitWarning:p.visitWarning, airline: p.airline, vertical: p.vertical_fpm,
+      name: s.name, registration:p.registration, type:p.aircraft_type, corrected:p.corrected, reportedType:p.reportedType, visitWarning:p.visitWarning, identity_context:p.identity_context, airline: p.airline, vertical: p.vertical_fpm,
       ground: !!p.ground, phase: phase(p), approach: !!p.approach, final:p.approach==="final", likely:p.approach==="likely", event:p.airport_event,
       speed: p.speed_kt, track: p.track, uncertain: !!p.uncertain, warning: readingWarning(p),
       break_reason:s.missed?"missing":"delay",
@@ -351,7 +370,7 @@ export function showHistory(card, track, index=0) {
   card.lost = false;
   card.followDeadline = Infinity;
   card.zoom = 1;
-  if (!track.airport) applyArchiveTypes(card,track.points,track.registration);
+  if (!track.airport) applyArchiveTypes(card,track.points,track.registration,track.identity_context);
   if (!track.airport) for (const p of track.points) {
     p.phase=recordedPhase(p);
     p.warning = readingWarning({...p,registration:track.registration,callsign:track.name});
@@ -434,6 +453,10 @@ export function replayAction(card, action, index) {
   if (action === "skip-gaps") card.skipGaps = !card.skipGaps;
   if (["smooth","rate","timed","skip-gaps"].includes(action) && !card.replay) return;
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
+  if (card.session.archived && !card.session.airport && (action==="journey" || r.journey)) {
+    journeyAction(card,action,index);
+    return;
+  }
   if (r.queue) {
     if (action==="play-follow" && r.finished) selectMovement(r,0,true,card.rate);
     else {
@@ -512,7 +535,8 @@ export function tickReplay(card, now) {
       card.shadowRoot.querySelector("dialog[open]")) return;
   delete r.manualScan;
   delete r.hold;
-  if (r.queue) advanceMovement(r,card.rate);
+  if (r.journey) journeyAction(card,"advance");
+  else if (r.queue) advanceMovement(r,card.rate);
   else {
     r.index++;
     const loop=r.loop && card.session.airport;
@@ -533,6 +557,11 @@ export function animateReplay(card, scale) {
   cancelAnimationFrame(card.clipFrame);
   if (r) r.animations=[];
   mixReplay(card);
+  if (r?.journey && card.isConnected) {
+    if (r.playing) card.playTimer=setTimeout(()=>tickReplay(card,Date.now()),Math.max(1,Math.ceil(r.next-Date.now())));
+    animateJourney(card,scale,deckMotion);
+    return;
+  }
   if (!r || (!r.playing && !r.queue && r.hold==null) || !card.isConnected) return;
   const duration = r.queue?r.duration*(1-clipPosition(r)):
     r.hold!=null?r.duration*(1-r.hold):Math.max(1,r.next-Date.now());
@@ -607,6 +636,7 @@ export function timeline(card, compact = false) {
   const points = r?.points || card.session.points;
   const airport=card.session.airport;
   const back=card.session.parent?'<button data-action="back-replay">Back to airport replay</button>':"";
+  if (r?.journey) return journeyControls(card,back,profileChart(points,r.index));
   if (r?.queue) return `<div class="timeline queue-controls">
     <button data-action="play-follow">${r.playing?"Pause":r.finished?"Replay":"Play"}</button>
     <button data-action="rate" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
@@ -631,6 +661,7 @@ export function timeline(card, compact = false) {
     <button data-action="live-follow" ${r ? "" : "disabled"}>${r ? "Go live" : "Latest"}</button>
     <div class="play-options">
       ${back}
+      ${r && card.session.archived && !airport?'<button data-action="journey" title="Play the complete recorded visit with supported runway illustrations">Play journey</button>':""}
       <button data-action="previous" aria-label="Previous report" ${index === 0 ? "disabled" : ""}>◀</button>
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
       <button data-action="rate" title="Playback speed · 1× plays one ${card.timed ? "recorded minute" : "report"} per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
@@ -650,7 +681,7 @@ export function timeline(card, compact = false) {
 export function followTrail(card) {
   const r = card.replay;
   const points = r ? r.points.slice(0, r.index + 1) : card.session.points;
-  return trailPoints(points,!r || card.smooth);
+  return trailPoints(points,!r || r.journey || card.smooth);
 }
 
 function trailCurve(points,i) {
@@ -1135,6 +1166,19 @@ function estimateControl(card,compact=false) {
 }
 
 // Leave the observed aircraft and all recorded coordinates untouched.
+export function settleCamera(card,scale) {
+  const from=card.cameraFrom;
+  card.cameraFrom=null;
+  if (!from || !card.follow || card.replay || card.director || !card.session?.auto) return;
+  // Ease only the final part of a large reframe. Map and all observed
+  // symbols move together, regardless of the time since the previous scan.
+  const dx=(card.view[0]-from[0])*scale,dy=(from[1]-card.view[1])*scale;
+  const factor=Math.min(1,28/Math.max(1,Math.hypot(dx,dy)));
+  card.shadowRoot.querySelector(".map .world")?.animate([
+    {transform:`translate(${dx*factor}px,${dy*factor}px)`},{transform:"none"}
+  ],{duration:750,easing:"ease-out"});
+}
+
 export function updateEstimate(card) {
   if (card.cockpit) refreshDeck(card);
   const host=card.shadowRoot.querySelector(".position-estimate");
@@ -1178,6 +1222,10 @@ export function updateEstimate(card) {
         Date.now()-last.drawn<8000 && p.time-last.time<=330000 && !p.gap && !p.maneuver) {
       const sx=300+(last.x-card.view[0])*scale,sy=250-(last.y-card.view[1])*scale;
       if (Math.hypot(sx-x,sy-y)<96) {
+        // Blend the projected symbol into the new course. The solid fix
+        // is always drawn immediately at its actual reported position.
+        marker.animate([{translate:(sx-x)+"px "+(sy-y)+"px"},{translate:"0px 0px"}],
+          {duration:900,easing:"ease-out"});
         const fade=marker.cloneNode(true);
         fade.setAttribute("class","prior-estimate");
         host.insertBefore(fade,marker);
@@ -1197,6 +1245,9 @@ export function updateEstimate(card) {
   else {
     marker.animate(Array.from({length:31},(_,i)=>({transform:position(end*i/30)})),
       {duration:end*1000,delay:-age*1000,fill:"both"});
+    marker.querySelector("path").animate(Array.from({length:31},(_,i)=>({
+      transform:"rotate("+(p.track+((path(end*i/30).track-p.track+540)%360)-180)+"deg)"
+    })),{duration:end*1000,delay:-age*1000,fill:"both"});
     marker.animate([{opacity:.05},{opacity:1}],{duration:480});
   }
 }
@@ -1665,7 +1716,7 @@ function cockpitView(card,p,points,fix,age) {
       ${!card.minimalDeck && camera && camera.consistent?`<div class="deck-camera">${rollStrip([{...camera,kind:"Final · Reported position"}],card)}</div>`:""}
       ${!r?`<div class="deck-estimate" hidden><span>Estimated · ${card.landing?"Height above field":"Altitude"} &amp; speed</span>
         <div data-meter="alt"><b></b><i></i></div><div data-meter="speed"><b></b><i></i></div></div>`:""}
-      ${!r && !card.minimalDeck?`<button class="deck-mode" data-action="auto-cinema" aria-pressed="${!!card.autoCinema}" title="Enlarge supported illustrated finals over the radar">Auto cinema · ${card.autoCinema?"On":"Off"}</button>`:""}
+      ${!r && !card.minimalDeck?`<button class="deck-mode" data-action="auto-cinema" aria-pressed="${!!card.autoCinema}" title="Show the illustrated final below the radar">Auto cinema · ${card.autoCinema?"On":"Off"}</button>`:""}
       ${!r && card.landing && (card.minimalDeck?card.autoCinema && Date.now()<card.landing.start+card.landing.duration:!card.landing.active)?`<div class="automatic-final">${rollStrip([{...card.landing.leg,kind:"Estimated final"}],card)}</div>`:""}
       ${card.minimalDeck?landingStatus(card):landingPanel(card)}${card.minimalDeck && !fix.uncertain?approachDisplay(card,fix):gauges(card,fix)}
       ${card.minimalDeck?"":`${deckPath(card,fix)}${threshold(card,fix)}${airportProgress(card,fix)}

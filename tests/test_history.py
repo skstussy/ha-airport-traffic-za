@@ -116,6 +116,14 @@ def test_identity_and_route_evidence_stays_local_to_visit():
     h.record([b], 210, NOW + timedelta(seconds=210))
     displayed = h.with_identity([b])[0]
     assert displayed["identity_context"]["peak"] == 325 and "identity_context" not in b
+    now = NOW + timedelta(seconds=220)
+    row_data = h.read(now=now)["tracks"][0]
+    detail = h.read(row_data["key"], now)["track"]
+    assert (
+        detail["identity_context"] == row_data["identity_context"] == displayed["identity_context"]
+    )
+    assert "identity_context" not in h.tracks[row_data["key"]]
+    assert "identity_context" not in detail["points"][-1]
     row = {"id": b["id"], "callsign": "TEST1", "time": b["observed"], "origin": "LHR"}
 
     def frames():
@@ -372,7 +380,7 @@ def test_restart_gap_and_local_profile():
     resumed.record([sample(30)], 210, NOW + timedelta(seconds=30))
     track = resumed.read(follow="adc001", now=NOW + timedelta(seconds=30))["track"]
     assert track["points"][-1]["break_reason"] == "restart"
-    track["outcome"] = "Possible landing"
+    resumed.tracks[track["key"]]["outcome"] = "Possible landing"
     data = resumed.read(day="2026-12-19", now=NOW + timedelta(seconds=30))
     assert data["activity"]["possible"] == 1
     assert data["activity"]["arrivals"] == 0

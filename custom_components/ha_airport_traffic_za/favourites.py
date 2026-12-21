@@ -209,6 +209,7 @@ class Favourites:
                 by_aircraft.setdefault((visit["icao"], visit["id"]), []).append(visit)
         for code, archive in archives.items():
             archive.prune(now)
+            evidence = archive.identity_context()
             for track in archive.tracks.values():
                 for visit in by_aircraft.get((code, normal(track.get("id"))), []):
                     if (
@@ -223,7 +224,10 @@ class Favourites:
                     if any(visit["first"] <= p["time"] <= visit["last"] for p in points):
                         if points[-1]["time"] >= visit.get("track_end", 0):
                             visit.update(
-                                track=track["key"], track_end=points[-1]["time"], count=len(points)
+                                track=track["key"],
+                                track_end=points[-1]["time"],
+                                count=len(points),
+                                identity_context=evidence[track["key"]],
                             )
                 keys = {("registration", normal(track.get("registration")))}
                 keys.update(
@@ -367,13 +371,20 @@ class Favourites:
                 self.discoveries[user.id] = ports
             self.discovery_store.async_delay_save(lambda: deepcopy(self.discoveries), 1)
         state = ports.get(code, {})
+        # Decorate response copies only, matching the last retained sighting.
+        aircraft = {k: v.copy() for k, v in state.get("aircraft", {}).items()}
+        if aircraft and self.archive_for and (archive := self.archive_for(code)):
+            archive.prune(datetime.now(UTC))
+            evidence = archive.identity_context()
+            for track in archive.tracks.values():
+                row = aircraft.get(normal(track["id"]))
+                if row and any(abs(p.get("time", -10) - row["last"]) <= 1 for p in track["points"]):
+                    row["identity_context"] = evidence[track["key"]]
         return {
             "enabled": state.get("enabled", False),
             "rare_phone": state.get("rare_phone"),
             "rare_limit": state.get("rare_limit", 1),
-            "aircraft": sorted(
-                state.get("aircraft", {}).values(), key=lambda v: v["last"], reverse=True
-            ),
+            "aircraft": sorted(aircraft.values(), key=lambda v: v["last"], reverse=True),
         }
 
     async def discover(self, entry):
