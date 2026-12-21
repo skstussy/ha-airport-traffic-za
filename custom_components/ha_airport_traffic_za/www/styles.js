@@ -597,6 +597,11 @@ main.expanded{display:block}
 .library-dialog .alert-top{position:sticky;top:0;z-index:2;background:var(--raised,#10263a)}
 .history-date,.range-fields,.rank,.axis{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .history-date small{text-align:right}
+.rotor-tools{margin-top:8px}
+.rotor-demo:not(:empty)+.library-results{max-height:32dvh}
+.rotor-demo .roll-strip>svg{max-height:148px}
+.rotor-demo .roll-strip small{display:block;line-height:1.5}
+.library-dialog:has(.rotor-demo:not(:empty)) .library-body{min-height:0;overflow:auto}
 .library-dialog select{max-width:100%;font-size:13px}
 .activity select{width:100%}
 .activity-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
@@ -1073,6 +1078,14 @@ main.expanded{display:block}
 :host([scheme=light]) .roll-plane{fill:#dff5ff}
 .roll-plane{transform:translate(32px,43px)}
 .roll-shadow{transform:translate(32px,51px)}
+.rotor-strip .roll-plane{transform:translate(160px,32px)}
+.rotor-strip .roll-shadow{transform:translate(160px,51px)}
+.rotor-strip[data-rotor=out] .roll-plane{transform:translate(100px,43px)}
+.rotor-strip[data-rotor=out] .roll-shadow{transform:translate(100px,51px)}
+.rotor-strip[data-rotor=in] .roll-plane{transform:translate(220px,43px)}
+.rotor-strip[data-rotor=in] .roll-shadow{transform:translate(220px,51px)}
+.rotor-strip[data-rotor=out] .rotor-camera{transform:translateX(60px)}
+.rotor-strip[data-rotor=in] .rotor-camera{transform:translateX(-60px)}
 .ops-visual{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,1fr);align-items:center;gap:10px}
 .ops-visual svg{max-height:325px}
 .ops-dist{display:grid;gap:6px}

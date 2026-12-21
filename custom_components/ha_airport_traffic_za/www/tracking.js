@@ -45,7 +45,8 @@ export function readingWarning(p) {
   if (p.visitWarning) return p.visitWarning;
   const evidence=p.identity_context;
   if (evidence?.registration_changed) return "Registration differs across retained visits";
-  if (evidence?.type_changed) return "Aircraft type differs for this registration";
+  if (evidence?.operator_conflict) return "Callsign and reported operator disagree";
+  if (evidence?.type_changed && !p.corrected) return "Aircraft type differs for this registration";
   if (evidence?.rate>Math.abs(p.vertical_fpm??p.vertical??0)) {
     const warning=readingWarning({...p,identity_context:null,vertical_fpm:evidence.rate,ground:false});
     if (warning) return warning+" · Earlier in this visit";
@@ -53,6 +54,10 @@ export function readingWarning(p) {
   if (evidence?.peak>(p.speed_kt??p.speed??0)) {
     const warning=readingWarning({...p,identity_context:null,speed_kt:evidence.peak,ground:false});
     if (warning) return warning+" · Earlier in this visit";
+  }
+  if (evidence && !p.corrected && evidence.registration_peak>Math.max(evidence.peak||0,p.speed_kt??p.speed??0)) {
+    const warning=readingWarning({...p,identity_context:null,speed_kt:evidence.registration_peak,ground:false});
+    if (warning) return warning+" · Same registration and type on another visit";
   }
   const speed=p.speed_kt??p.speed;
   const climb=p.vertical_fpm??p.vertical;
@@ -65,10 +70,14 @@ export function readingWarning(p) {
   const family=aircraftIcon(type)[0];
   if ((/^(R22|R44|R66)$/.test(type) && speed>185) ||
       (/^(PA18|C150|C152|C172|P28A)$/.test(type) && speed>230) ||
-      (family==="Helicopter" && speed>255) ||
+      (family==="Helicopter" && speed>210) ||
       (family==="Light aircraft" && speed>370) ||
       (family.toLowerCase().includes("turboprop") && speed>480))
     return "Check aircraft type and speed";
+  if (family==="Helicopter" && (evidence?.callsign_operator ||
+      /^(SFR|GBB|LNK|SAA|KEM|ETH|UAE|BAW|DLH|QTR|KLM|SWR|AFR|FA|4Z|SA|GE|5Z)[0-9]/.test(call) ||
+      /^(FlySafair|Airlink|South African Airways|LIFT|CemAir)$/i.test(p.airline||"")))
+    return "Helicopter type conflicts with airline identification";
   if (!p.ground && /^(R22|R44|C150|C152|C172)$/.test(type) && Math.abs(climb)>4500)
     return "Check aircraft type and vertical rate";
   if (/^Z[STU][A-Z]{3}$/.test(call) && reg && call !== reg)
@@ -156,6 +165,7 @@ export function classify(planes, timing, watches, colours) {
   return planes.map((p) => {
     const matches = services.filter((r) => r.id && r.id === p.id && r.callsign === p.callsign && !r.cancelled);
     const row = matches.length === 1 ? matches[0] : null;
+    // Keep reported categories searchable even when the map uses a neutral silhouette.
     const kind = aircraftIcon(p.aircraft_type)[0];
     const helicopter = kind === "Helicopter";
     const light = ["Light aircraft", "Business jet", "Turboprop"].includes(kind) || /^(BE20|BE9L|B350)$/.test(p.aircraft_type);

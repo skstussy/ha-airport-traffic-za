@@ -178,6 +178,7 @@ def open_dashboard(browser, width, *, requests=None):
             "cinema.js",
             "landing.js",
             "journey.js",
+            "rotor.js",
             "broadcast.js",
             "operations.js",
             "director.js",
@@ -3141,6 +3142,7 @@ def test_automatic_replay_and_restored_contact(browser):
     page.clock.fast_forward(210000)
     page.evaluate("report(true)")
     assert "Contact restored" in page.locator(".journey-contact").inner_text()
+    assert "1 new live report" in page.locator(".journey-contact").inner_text()
     assert page.evaluate("card.session.points.length===card.replay.points.length+1")
     page.locator("[data-action=live-follow]").click()
     assert page.evaluate("!card.replay && !card.lost && !!card.follow")
@@ -4284,6 +4286,16 @@ def test_quiet_director_preferences_and_return(browser):
       card.render();
     }""")
     assert "TEST02" in loc(".tv-queue").inner_text()
+    assert loc(".tv-stage .auto-cut").evaluate("""e=>{
+        const views=[...e.querySelectorAll(":scope > svg")];
+        return views.length===3 && [0,.3,.48,.73,.9].every(t=>{
+          for(const v of views)for(const a of v.getAnimations()){
+            a.pause();
+            a.currentTime=t*a.effect.getTiming().duration+a.effect.getTiming().delay;
+          }
+          return views.filter(v=>Number(getComputedStyle(v).opacity)>0).length===1;
+        })
+    }""")
     loc("[data-action=tv-next]").click()
     assert page.evaluate("card.director.until-Date.now()>9500")
     page.evaluate("card.director.reel.pop();card.director.index=0;card.render()")
@@ -4468,6 +4480,7 @@ def test_identity_conflict_in_follow(browser):
           return el.getAttribute("d")===aircraftIcon(null)[2] &&
             identityCheck({type:"C172",speed:260}).confidence==="Low" &&
             identityCheck({type:"C172",vertical:4800}).confidence==="Low" &&
+            identityCheck({type:"R44",speed:210,callsign:"FA203"}).type===null &&
             identityCheck({type:"R44",speed:95}).type==="R44";
         }""",
         CARD_PATH,
@@ -4790,6 +4803,9 @@ def test_complete_journey_and_evidence(browser, width):
     loc("[data-action=journey]").first.click()
     assert not loc(".journey-marker").count()
     assert "Coverage gap" in loc(".journey-body").first.inner_text()
+    assert "1m 20s" in loc(".journey-body").first.inner_text()
+    loc(".journey-body").first.get_by_text("Jump to next report").click()
+    assert page.evaluate("card.replay.index===1 && !card.replay.playing")
     page.evaluate("journeyTest(false,false,true)")
     loc("[data-action=journey]").first.click()
     assert page.evaluate("card.replay.journey.segments.every(s=>!s.leg)")
@@ -5103,5 +5119,149 @@ def test_fullscreen_view_and_early_refresh(browser):
     page.locator("[data-layout=weather]").click()
     assert page.evaluate("card.appearance.preset==='weather'")
     page.get_by_label("Exit fullscreen").click()
+    assert not errors
+    page.close()
+
+
+@pytest.mark.parametrize("width", [355, 1280])
+def test_helicopter_journey_and_discovery(browser, width):
+    page, errors = open_dashboard(browser, width)
+    page.evaluate(
+        """async ([h,path])=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const a=h.states["sensor.cpt_airborne"].attributes;
+      a.airport_elevation_ft=151;
+      const start=Date.now()-180000;
+      const fix={key:"rotor",id:"rotor",name:"ZSABC",type:"B06",registration:"ZS-ABC",track:90,y:1.7};
+      const ground={...fix,x:2,ground:true,speed:0,alt:0,time:start};
+      const air={...fix,x:3,ground:false,speed:52,vertical:300,alt:501,time:start+60000};
+      const points=[ground,air,{...air,x:3.6,vertical:-300,time:start+120000},{...ground,x:4,time:start+180000}];
+      window.rotorVisit={...fix,points,start,end:Date.now(),count:4};
+      window.scans=points.map(p=>({time:p.time,planes:[{...p}]}));
+      h.callWS=async msg=>msg.track?{track:structuredClone(rotorVisit)}:
+        msg.until_minute?{frames:structuredClone(scans)}:{tracks:[rotorVisit,{...rotorVisit,key:"jet",type:"B738"}]};
+      card.setConfig({entity:"sensor.cpt_airborne",appearance:innerWidth<500?"ha":"midnight"});
+      card.hass=h;
+      const {rotorLeg}=await import(path+"/rotor.js");
+      const {identityCheck,aircraftIcon}=await import(path+"/tracking.js");
+      const {showHistory}=await import(path+"/follow.js");
+      window.showScans=()=>showHistory(card,{airport:true,id:"radar",name:"FACT",points:structuredClone(scans)});
+      window.shape=aircraftIcon("B06")[2];
+      const hover={...ground,ground:false,speed:2,alt:183,vertical:0};
+      const check=(a,b)=>rotorLeg(card,a,b)?.rotor;
+      const low={...hover,time:start+120000};
+      if(check(hover,air)!=="rise" || check({...air,vertical:-275},low)!=="sink" ||
+         check(hover,low)!=="hover" || check(ground,{...air,gap:true}) ||
+         check(ground,{...air,uncertain:true}) || check(air,null) ||
+         check(ground,{...air,time:start+331000}) || check(ground,{...air,vertical:-300}) ||
+         check(ground,{...air,name:"SFR123"}) || check(ground,{...air,x:21}) ||
+         check({...hover,x:9},{...low,x:9}) || check({...ground,x:9},{...air,x:9,vertical:null})) throw Error("Invalid movement classification");
+      if(identityCheck({...air,identity_context:{registration_peak:340}}).type ||
+        identityCheck({...air,corrected:true,identity_context:{type_changed:true,registration_peak:340}}).type!=="B06")
+          throw Error("Invalid identity");
+    }""",
+        [snapshot(), CARD_PATH],
+    )
+    loc = page.locator
+    loc("[data-action=flight-history]").click()
+    assert loc(".record").count() == 2
+    loc(".rotor-filter").click()
+    assert loc(".record").count() == 1
+    for direction in ["out", "in"]:
+        loc(f"[data-demo={direction}]").click()
+        stage = loc(".rotor-demo .rotor-strip")
+        assert stage.get_attribute("data-rotor") == direction
+        assert stage.evaluate("e=>e.scrollWidth<=e.clientWidth+2")
+        assert stage.evaluate("""e=>[".main-rotor",".tail-rotor",".roll-plane",".roll-shadow",".rotor-camera"]
+          .every(s=>e.querySelector(s).getAnimations().length>0)""")
+        assert page.evaluate("!card.replay && !card.session")
+    loc(".record").click()
+    loc(".journey-player").first.wait_for()
+    assert page.evaluate(
+        "card.replay.journey.segments.map(s=>s.leg?.rotor||'-').join()==='out,-,in'"
+    )
+    page.evaluate("card.setAttribute('wide-map','');card.cockpit=true;card.render()")
+    loc(".chapters").get_by_text("Vertical lift", exact=True).click()
+    assert loc(".journey-marker path").get_attribute("d") == page.evaluate("shape")
+    assert loc(".dial-aircraft").first.get_attribute("d") == page.evaluate("shape")
+    loc("[data-journey]").first.fill("26")
+    assert "171 ft MSL" in loc("[data-journey-phase]").first.inner_text()
+    for _ in range(3):
+        loc("[data-action=journey-layout]").click()
+    assert page.evaluate("card.replay.journey.auto")
+    assert loc(".journey-stage .main-rotor").is_visible()
+    loc(".chapters").get_by_text("Vertical descent", exact=True).click()
+    assert "Vertical descent" in loc("[data-journey-phase]").first.inner_text()
+    assert loc(".journey-stage .rotor-strip").get_attribute("data-rotor") == "in"
+    loc("[data-journey]").first.fill("180")
+    assert "Reported" in loc("[data-journey-phase]").first.inner_text()
+    assert loc("[data-deck-motion]").first.is_hidden()
+    loc("[data-action=live-follow]").first.click()
+    page.evaluate("showScans()")
+    assert page.evaluate("card.session.clips.map(c=>c.rotor).join()==='out,in'")
+    loc("[data-action=runway-clips]").first.click()
+    loc(".playlists summary").click()
+    loc("[data-topic=Helicopters]").click()
+    assert loc(".runway-clips select option").count() == 2
+    loc(".runway-clips .watch").click()
+    loc(".runway-clips").wait_for(state="detached")
+    loc(".rotor-strip").first.wait_for()
+    assert loc(".rotor-strip").first.get_attribute("data-rotor") == "out"
+    assert not errors
+    page.close()
+
+
+def test_rotor_tv_and_live_only_queue(browser):
+    page, errors = open_dashboard(browser, 1200)
+    page.evaluate(
+        """h=>{
+      window.card=document.querySelector("airport-traffic-za");
+      const a=h.states["sensor.cpt_airborne"].attributes;
+      a.aircraft=[];a.airport_elevation_ft=151;
+      const ground={id:"a",key:"a",name:"ZSABC",type:"B06",ground:true,alt:151,x:2,y:1,speed:0};
+      const air={...ground,ground:false,alt:500,vertical:360,x:2.6,speed:40};
+      h.callWS=async msg=>({frames:[ground,air,{...air,vertical:-300},ground].map((p,i)=>{
+        const time=Date.now()-(4-i)*50000;
+        return {time,planes:[{...p,time}]};
+      })});
+      card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
+    }""",
+        snapshot(),
+    )
+    loc = page.locator
+    page.get_by_label("Automatic airport director").click()
+    page.get_by_label("Airport TV", exact=True).click()
+    for program in ["Highlights only", "Live only"]:
+        page.get_by_label("Director settings").click()
+        loc(".director-dialog select[name=priority]").select_option("Helicopters")
+        loc(".director-dialog select[name=program]").select_option(program)
+        loc(".director-dialog .watch").click()
+        loc(".director-dialog").wait_for(state="detached")
+        if program == "Highlights only":
+            loc(".tv-stage .main-rotor").wait_for()
+            assert "Helicopter" in loc(".tv-queue").inner_text()
+            loc("[data-action=tv-next]").click()
+            assert loc(".tv-stage .rotor-strip").get_attribute("data-rotor") == "in"
+        else:
+            assert not loc(".tv-queue,.tv-stage").count()
+    page.evaluate("""()=>{
+      const p={id:"rotor",callsign:"ZSABC",registration:"ZS-ABC",aircraft_type:"B06",
+        altitude_ft:600,speed_kt:40,vertical_fpm:-350,track:120,east_km:1,north_km:1,distance_km:1.4};
+      window.report=ground=>{
+        const time=new Date().toISOString();
+        const fix={...p,ground,observed:time,...(ground?{altitude_ft:0,speed_kt:0,east_km:1.6}: {})};
+        const h=card._hass,s=h.states["sensor.cpt_airborne"];
+        card.hass={...h,states:{...h.states,"sensor.cpt_airborne":{...s,
+          attributes:{...s.attributes,aircraft:[fix],updated:time}}}};
+      };
+      report(false);
+    }""")
+    assert page.evaluate("card.follow==='rotor'")
+    page.clock.fast_forward(60000)
+    page.evaluate("report(true)")
+    assert loc(".tv-stage .rotor-strip").get_attribute("data-rotor") == "in"
+    page.clock.fast_forward(12000)
+    page.evaluate("card.tick()")
+    assert not loc(".tv-stage").count()
     assert not errors
     page.close()

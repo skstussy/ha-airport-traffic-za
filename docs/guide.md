@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.43.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.44.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,11 +81,40 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.44.0
+
+### Watch a helicopter
+
+Open **Flight history** and choose **Demo takeoff** or **Demo landing**. These short synthetic examples stay in the dialog and never enter your recordings, GPX files or airport totals. Reduced motion shows a still illustration.
+
+For a real visit, select **Helicopters**, choose a date or search by registration, then select a flight. Multi-report visits open Journey Director playback. Select a chapter to inspect the illustrated movement. A single report only shows the recorded position.
+
+![Synthetic Bell 206 hovering during a split-screen Journey in Midnight](rotor44.png)
+
+### What the recording can show
+
+- **Ground transition** requires a ground report and an airborne report with compatible position, speed, altitude or vertical motion. No runway match is needed. The helipad is symbolic. Its position, rotor speed and exact lift or touchdown time are illustrative.
+- **Estimated** covers possible hover, ascent from low speed or descent towards hover near the airport. Two airborne reports cannot establish touchdown. When the ground report has no usable elevation away from the field, the simulated altitude stays blank.
+- **No helicopter scene** means the data cannot support one. Reports more than 330 seconds apart, missing scans, uncertain identification or incompatible motion can prevent a scene. Short movements can fall between free radar updates. The regular track remains available.
+- A callsign or speed inconsistent with the reported type can lower ID confidence. Check the warning before using **Local aircraft type**. A correction applies to the registration in this browser and leaves source reports unchanged.
+
+### Airport TV and manual clips
+
+In **Director settings**, choose **Helicopters** as the priority. **Automatic** follows live traffic and can play supported recorded movements during quiet periods. **Highlights only** uses local clips from the last 24 hours. **Live only** excludes recorded clips. Priority favours helicopters but allows other traffic when none qualify.
+
+To select an individual clip, open **Activity → Replay airport → Runway clips → Spotting playlists & bookmarks → Helicopters**. Choose a movement to preview it or use **Watch matches**. Daily highlights include helicopter ground transitions. Possible hovers remain available for manual review.
+
+### Journey and Follow
+
+In the fullscreen cockpit, cycle the layout button through **Split**, **Cinema** and **Auto**. Auto uses the larger scene for helicopter operations and landings, Split for runway departures and Cockpit between scenes. Cycle again to return to manual Cockpit. During manual Follow playback a count indicates how many newer reports are waiting. **Go live** rejoins the latest position.
+
+Each coverage gap shows its duration and SAST times. **Jump to next report** pauses at the next observation without drawing a route through the gap. The simulation label clears at measured endpoints. The graph always shows original reports.
+
 ## New controls in 0.43.0
 
 ### Journey Director
 
-Choose **Play journey** on a flight with at least two reports, then **Journey Director**. In the fullscreen cockpit tap **Cockpit ↻** to cycle through Split, Cinema and Cockpit. Split leaves more room for radar. Cinema enlarges the runway illustration. In both views the map expands during flight segments and the camera changes angle during runway movements. Use **Full deck** to restore the controls from Minimal.
+Choose **Play journey** on a flight with at least two reports, then **Journey Director**. In the fullscreen cockpit tap **Cockpit ↻** to cycle through Split, Cinema, Auto and Cockpit. Split leaves more room for radar. Cinema enlarges the runway illustration. In both views the map expands during flight segments and the camera changes angle during runway movements. Use **Full deck** to restore the controls from Minimal.
 
 ![Synthetic runway replay with radar, timeline and instruments](journey43.png)
 

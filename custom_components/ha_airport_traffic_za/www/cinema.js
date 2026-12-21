@@ -97,7 +97,7 @@ export function mixReplay(card,t) {
   set(fan.frequency,pitch*(1+power*2.3));
   set(engine.gain,power*.22+reverse*.095);
   set(tone.gain,power*.019);
-  set(wheels.gain,play && !out ? .25*Math.exp(-1100*(t-.514)**2):0);
+  set(wheels.gain,play && !out && !r.queue[r.cursor].rotor ? .25*Math.exp(-1100*(t-.514)**2):0);
 }
 
 // The camera follows the same keyframes as the aircraft, so pausing or

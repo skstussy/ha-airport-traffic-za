@@ -2,7 +2,7 @@
 // not aircraft pitch, bank, indicated airspeed or a published glide slope.
 import { ageLabel } from "./aircraft.js";
 import { strip } from "./runway-evidence.js";
-import { identityCheck } from "./tracking.js";
+import { aircraftIcon, identityCheck } from "./tracking.js";
 import { esc, num } from "./ui.js";
 
 const valid=Number.isFinite;
@@ -51,8 +51,8 @@ export function flightScales(p,heading,aligned) {
     const base=Math.floor(value/step);
     for (let n=base-2;n<=base+2;n++) {
       if (unit==="KT GS" && n<0) continue;
-      const y=34+(value/step-n)*14;
-      if (y<7 || y>62 || Math.abs(y-34)<9) continue;
+      const y=34+(value/step-n)*16;
+      if (y<7 || y>62 || Math.abs(y-34)<14) continue;
       ticks.push(`<path d="M22 ${y}h6" stroke="currentColor"/><text x="-3" y="${y+3}">${n*step}</text>`);
     }
     return `<g transform="translate(${x} 0)"><rect width="58" height="66" x="-29" fill="var(--surface,#0a192b)" rx="4"/>
@@ -79,7 +79,8 @@ export function flightScales(p,heading,aligned) {
 }
 
 export function approachDisplay(card,p) {
-  if (p.ground || p.uncertain) return "";
+  const j=card.replay?.journey;
+  if (p.uncertain || p.ground && !j?.segments[j.slot].leg) return "";
   const {height,angle,km,offset,heading,deviation}=geometry(card,p);
   const aligned=p.approach && !p.maneuver && !p.gap && km>0 && km<=16 && Math.abs(heading)<=25 && Math.abs(offset)<2;
   const points=card.replay?.points || card.session?.points;
@@ -120,7 +121,7 @@ export function approachDisplay(card,p) {
       <g fill="currentColor"><text x="127" y="13">+4k</text><text x="127" y="46">0</text><text x="127" y="78">−4k</text>
       <text x="171" y="30">V/S</text><text class="deck-rate" x="171" y="46">${vsi?Math.round(p.vertical):"—"}</text><text x="171" y="60">ft/min</text></g>
       <circle cx="240" cy="40" r="31" stroke="currentColor" fill="none" opacity=".4"/>
-      <path fill="currentColor" d="M240 27l4 11 10 7v3l-12 -3v8h-4v-8l-12 3v-3l10 -7Z"/>
+      <path fill="currentColor" class="dial-aircraft" transform="translate(240 40) scale(.86)" d="${aircraftIcon(identityCheck(p).type)[2]}"/>
       ${wind?`<path transform="rotate(${relative} 240 40)" d="M240 4v18m-5 -6 5 6 5 -6" stroke="var(--mint)" stroke-width="3" fill="none"/>`:""}
     </svg>
     <small>Est. flight path · Attitude unavailable · ${wind?"Wind from "+(Math.abs(relative)<1?"ahead":Math.abs(relative)+"° "+(relative<0?"left":"right")):"No directional wind"}</small>

@@ -29,10 +29,10 @@ export function identify(card,planes) {
     const prior=visits.get(id);
     const type=saved.get(reg);
     const p=type?{...raw,reportedType:raw.aircraft_type,aircraft_type:type,corrected:true}:raw;
-    const changed=prior?.type && raw.aircraft_type && prior.type!==raw.aircraft_type;
-    const warning=readingWarning(p) || (changed?"Aircraft type changed during visit":prior?.warning);
+    const changed=!type && prior?.type && raw.aircraft_type && prior.type!==raw.aircraft_type;
+    const warning=readingWarning(p) || (changed?"Aircraft type changed during visit":prior?.override===type?prior?.warning:null);
     if (Number.isFinite(time) && (!prior || time>=prior.time))
-      visits.set(id,{time,type:raw.aircraft_type||prior?.type,warning});
+      visits.set(id,{time,override:type,type:raw.aircraft_type||prior?.type,warning});
     return warning?{...p,visitWarning:warning}:p;
   });
 }
@@ -50,6 +50,10 @@ export function applyArchiveTypes(card,points,registration,context) {
     p.registration ||= registration;
     const type=saved.get(normal(p.registration||registration));
     if (type) {
+      if (!p.corrected || p.type!==type) {
+        delete p.visitWarning;
+        delete p.warning;
+      }
       p.reportedType??=p.type;
       p.type=type;
       p.corrected=true;

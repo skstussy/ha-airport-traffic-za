@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.44.0
+
+- **Helicopter operations** use consecutive radar reports to recognise ground transitions away from runways. Low climbs, descents and possible hovers have their own labels.
+- **Helicopter simulation** animates both rotors, vertical lift, hover, forward flight and settling onto the skids. The tracking camera, shadows and cockpit use the same playback clock.
+- **Flight history** adds a Helicopters filter and two local demos. Airport TV can prioritise helicopters, and airport replay includes a helicopter playlist.
+- **Identification** checks the callsign, airline, reported type and speeds across retained visits. Conflicting identities use a neutral symbol. Browser corrections remain local.
+- **Journey Director and Follow** add automatic views by phase, new live report counts, a smoother return to live tracking and a shortcut across timed coverage gaps.
+
+The cockpit and amber marker use the correct aircraft symbol. TV camera cuts show one scene at a time and Live only clears the recorded queue preview. Initial climb has a distinct chapter. Reported endpoints restore measured readings, and instrument tick labels have more space.
+
+Native Home Assistant appearance and Midnight remain available. No additional radar requests or paid services are required. Illustrations are estimates. Signal loss alone never confirms a landing.
+
+Try **Flight history → Demo takeoff** or **Demo landing**. [See the helicopter controls](docs/guide.md#new-controls-in-0440).
+
 ## What’s new in 0.43.0
 
 - **Runway simulation** starts low arrivals closer to flare or rollout when the last report supports it. Aircraft type, speed and remaining runway shape the illustrated movement.

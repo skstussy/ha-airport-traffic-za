@@ -3,7 +3,8 @@
 import { animateStrips, rollStrip, runwayLeg } from "./airport-motion.js";
 import { flightCurve } from "./landing.js";
 import { matchRunway, strip } from "./runway-evidence.js";
-import { identityCheck } from "./tracking.js";
+import { helicopter, rotorLeg, rotorPhase, rotorPhases, rotorSample } from "./rotor.js";
+import { aircraftIcon, identityCheck } from "./tracking.js";
 import { clock, esc } from "./ui.js";
 
 const clamp=t=>Math.max(0,Math.min(1,t));
@@ -15,6 +16,7 @@ export function buildJourney(card) {
     const a=j==null?{...points[i],outcome:card.session.outcome||points[i].outcome}:points[i];
     const b=points[j],event=departure?b:b||a;
     if ([a,b].some(p=>p && (p.gap || p.maneuver || p.uncertain || identityCheck(p).warning))) return;
+    if (helicopter(event)) return;
     const match=matchRunway(card,event,points[(departure?j:i)-1],event.station);
     if (!["Matched","Strong estimate"].includes(match.confidence)) return;
     const view={icao:card.icao,data:card.data,session:{matches:new Map([[event,match]])}};
@@ -58,11 +60,17 @@ export function buildJourney(card) {
   for (let i=0;i<last;i++) {
     const a=points[i],b=points[i+1],dt=b.time-a.time;
     const gap=b.gap || a.uncertain || b.uncertain || dt<=0 || dt>330000;
+    const rotor=!gap && rotorLeg(card,a,b);
+    if (rotor) {
+      segments.push({index:i,to:i+1,leg:rotor,steps:rotor.steps,ms:rotor.model.seconds*1000,
+        label:rotor.kind+" · "+rotor.confidence});
+      continue;
+    }
     if (!gap && a.ground!==b.ground && roll(i,i+1,!!a.ground)) continue;
     const steps=gap || a.ground!==b.ground || a.maneuver || b.maneuver?[]:
       flightCurve(a,b,points[i-1],points[i+2]);
     const move=steps.length>2;
-    segments.push({index:i,to:i+1,steps:move?steps:[],ms:move?Math.min(7500,Math.max(1800,dt/42)):1100,
+    segments.push({index:i,to:i+1,gap,steps:move?steps:[],ms:move?Math.min(7500,Math.max(1800,dt/42)):1100,
       label:gap?"Coverage gap · No interpolation":!move?"Report change · No interpolation":
         a.ground?"Ground track":b.approach?"Approach":b.vertical>125?"Climb":b.vertical< -125?"Descent":"Flight"});
   }
@@ -87,10 +95,16 @@ export function buildJourney(card) {
   return segments;
 }
 
+function autoLayout(j) {
+  const s=j.segments[j.slot];
+  j.layout=s.leg?s.leg.rotor || !s.leg.takeoff?"Cinema":"Split":"Cockpit";
+}
+
 function cue(card,slot,fraction,playing) {
   const r=card.replay,j=r.journey;
   j.slot=Math.max(0,Math.min(j.segments.length-1,slot));
   const segment=j.segments[j.slot];
+  if (j.auto) autoLayout(j);
   j.fraction=clamp(fraction);
   r.index=j.fraction===1?segment.to:segment.index;
   r.playing=playing;
@@ -118,7 +132,9 @@ export function journeyAction(card,action,value) {
   }
   const n=j.segments.length,t=journeyTime(r);
   if (action==="journey-layout") {
-    j.layout=({Cockpit:"Split",Split:"Cinema",Cinema:"Cockpit"})[j.layout];
+    if (j.auto) {j.auto=false;j.layout="Cockpit";}
+    else if (j.layout==="Cinema") {j.auto=true;autoLayout(j);}
+    else j.layout=j.layout==="Cockpit"?"Split":"Cinema";
     return;
   }
   if (action==="advance") {
@@ -142,7 +158,8 @@ export function journeyCentre(card) {
   const points=[r.points[segment.index],r.points[segment.to],...segment.steps.map(s=>s[1])];
   const mid=k=>(Math.min(...points.map(p=>p[k]))+Math.max(...points.map(p=>p[k])))/2;
   const x=mid("x"),y=mid("y");
-  const radius=Math.max(segment.leg?2:4,...points.map(p=>1.24*Math.hypot(p.x-x,p.y-y)));
+  const tight=segment.leg?.rotor || /Approach|Ground|Descent/.test(segment.label);
+  const radius=Math.max(tight?1:segment.leg?2:4,...points.map(p=>(tight?1.14:1.28)*Math.hypot(p.x-x,p.y-y)));
   card.zoom=Math.max(1,Math.min(8,card.data.radius_km/radius));
   return [x,y];
 }
@@ -151,13 +168,24 @@ function clockLabel(s,t) {
   return (s.index===s.to?"Est. ":"Replay · ")+clock(s.origin+1000*s.span*t,true)+" SAST";
 }
 
+function duration(seconds) {
+  const n=Math.round(seconds);
+  return n<60?n+" s":Math.floor(n/60)+"m "+String(n%60).padStart(2,"0")+"s";
+}
+
+export function liveUpdates(card) {
+  if (!card.replay || card.session.archived || card.lost) return "";
+  const n=card.session.points.filter(p=>p.time>card.replay.points.at(-1).time).length;
+  return n?`${n} new live report${n===1?"":"s"} · Go live to catch up`:"";
+}
+
 function chapters(j) {
   return j.segments.map((s,i)=>{
     const label=s.label.split(" · ")[0];
-    if (!s.leg && i && j.segments[i-1].label===s.label) return "";
+    if (!s.leg && !s.gap && i && j.segments[i-1].label===s.label) return "";
     const kind=s.leg?"runway":s.steps.length?"track":"gap";
-    const phases=s.leg?.takeoff?[[0,"Roll"],[.54,"Lift-off"],[.7,"Climb"]]:
-      s.leg?.entry===.51?[[.51,"Rollout"]]:s.leg?[[0,"Final"],[.39,"Flare"],[.51,"Touchdown"],[.57,"Rollout"]]:[[0,label]];
+    const phases=s.leg?.rotor?rotorPhases[s.leg.rotor]:s.leg?.takeoff?[[0,"Roll"],[.54,"Lift-off"],[.7,"Initial climb"]]:
+      s.leg?.entry===.51?[[.51,"Rollout"]]:s.leg?[[0,"Final"],[.39,"Flare"],[.51,"Touchdown"],[.57,"Rollout"]]:[[0,s.gap?"Gap · "+duration(s.span):label]];
     const entry=s.leg?.entry||0;
     return phases.filter(([u])=>u>=entry).map(([u,name])=>{
       const time=s.start+s.span*(u-entry)/(1-entry);
@@ -171,16 +199,21 @@ export function journeyControls(card,back,profile) {
   const t=journeyTime(r),last=j.segments.at(-1);
   const pins=j.segments.map(s=>`<i class="${s.leg?"runway":s.steps.length?"track":"gap"}" style="width:${100*s.span/j.total}%"></i>`).join("");
   const contact=card.session.archived?"":card.lost?"Watching for contact":r.returned?"Contact restored · Go live to rejoin":"Following in background";
+  const updates=liveUpdates(card);
+  const rotorMissing=helicopter(r.points[r.index]) && !j.segments.some(s=>s.leg?.rotor);
   return `<div class="timeline journey-player" data-layout="${j.layout}">
     <button data-action="play-follow">${r.playing?"Pause":t===1 && s===last?"Replay":"Play"}</button>
     <div class="journey-rail"><input data-journey type="range" min="0" step="any" max="${j.total}" value="${s.start+s.span*t}" aria-label="Journey progress">
     <div class="chapter-bar">${pins}</div></div>
     <button data-action="live-follow">Go live</button>
     <div class="play-options"><button data-action="journey">Exit journey</button>
-    <button data-action="rate">${card.rate}×</button>${card.cockpit?`<button data-action="journey-layout" title="Cycle cockpit, split and cinematic views">${j.layout} ↻</button>`:`<button data-action="cockpit">Journey Director</button>`}${back}</div>
+    <button data-action="rate">${card.rate}×</button>${card.cockpit?`<button data-action="journey-layout" title="Cycle cockpit, split, cinema and automatic phase views">${j.auto?"Auto · ":""}${j.layout} ↻</button>`:`<button data-action="cockpit">Journey Director</button>`}${back}</div>
     <div class="chapters" aria-label="Journey chapters">${chapters(j)}</div>
-    ${contact?`<small role="status" class="journey-contact">${r.automatic?"Automatic replay · ":""}${contact} · ${r.points.length} reports · ${Math.round((r.points.at(-1).time-r.points[0].time)/1000)} s · ${esc(card.session.outcome||r.points.at(-1).phase||"Last fix")}</small>`:""}
+    ${contact?`<small role="status" class="journey-contact">${r.automatic?"Automatic replay · ":""}${contact} · ${updates?updates+" · ":""}${r.points.length} reports · ${duration((r.points.at(-1).time-r.points[0].time)/1000)} · ${esc(card.session.outcome||r.points.at(-1).phase||"Last fix")}</small>`:""}
     <div class="journey-body"><b>${esc(s.label)}</b> · ${j.slot+1}/${j.segments.length}
+    ${s.gap?`<small>${duration(s.span)} · ${clock(s.origin,true)} – ${clock(r.points[s.to].time,true)} SAST
+      <button data-action="journey-cue" data-second="${s.start+s.span}">Jump to next report</button></small>`:""}
+    ${rotorMissing?"<small>No helicopter scene · Need consecutive reliable reports of a ground transition or low hover. Signal loss alone is insufficient.</small>":""}
     <small data-journey-clock>${clockLabel(s,t)}</small><small data-journey-phase></small>
     ${s.leg && (!card.cockpit || j.layout==="Cockpit")?rollStrip([s.leg],card):""}
     <small>Report ${r.index+1}/${r.points.length} · ${clock(r.points[r.index].time,true)} SAST · Tap graph dots to seek</small>
@@ -205,6 +238,7 @@ function sample(card,s,t) {
   const pos={x:mix(l[1].x,h[1].x,u),y:mix(l[1].y,h[1].y,u)};
   if (!s.leg) return {...pos,track:mix(l[3],h[3],u),bank:mix(l[4],h[4],u),
     vertical:mix(a.vertical,b.vertical,t),alt:mix(a.alt,b.alt,t),speed:mix(a.speed,b.speed,t)};
+  if (s.leg.rotor) return {...pos,...rotorSample(s.leg,a,b,i,u)};
   const {takeoff:out,p,angle}=s.leg,field=card.data.airport_elevation_ft;
   const {entry,model}=s.leg,phase=entry+t*(1-entry);
   const air=out?clamp((phase-.54)/.46):clamp(1-t/Math.max(.001,(.51-entry)/(1-entry)));
@@ -245,9 +279,10 @@ export function animateJourney(card,scale,deckMotion) {
   const screen=p=>[300+(p.x-card.view[0])*scale,250-(p.y-card.view[1])*scale];
   const obs=screen(r.points[r.index]);
   if (world && s.steps.length && !reduced) {
+    const [family,,icon]=aircraftIcon(identityCheck(r.points[r.index]).type);
     world.insertAdjacentHTML("beforeend",`<polyline class="journey-trace" pointer-events="none" fill="none" stroke="#ffd28a" stroke-width="2" stroke-dasharray="4 4"/>
       <g class="journey-marker" aria-label="Simulated position" pointer-events="none" fill="#ffd28a" stroke="#101c2b">
-      <path d="M0 -11L3 -3L11 2V5L2 3L2 7L5 10H-5L-2 7L-2 3L-11 5V2L-3 -3Z"/>
+      <path data-family="${family}" d="${icon}"/>
       <title>Simulated position</title></g>`);
     marker=world.lastElementChild;
     trace=marker.previousElementSibling;
@@ -263,6 +298,9 @@ export function animateJourney(card,scale,deckMotion) {
     if (update) refresh=Date.now();
     if (update && !card.scrubbing) for (const slider of root.querySelectorAll("[data-journey]"))
       slider.value=s.start+s.span*u;
+    // Single-fix runway extensions have only one measured endpoint.
+    const reported=u===0 && (s.index!==s.to || !s.leg?.takeoff) ||
+      u===1 && (s.index!==s.to || s.leg?.takeoff);
     const entry=s.leg?.entry||0,pose=entry+(1-entry)*u+1e-9;
     if (update) {
       for (const row of root.querySelectorAll(".journey-player .chapters")) {
@@ -274,19 +312,19 @@ export function animateJourney(card,scale,deckMotion) {
           row.scrollLeft=current.offsetLeft-row.firstElementChild.offsetLeft-(row.clientWidth-current.offsetWidth)/2;
         }
       }
-      const label=clockLabel(s,u);
+      const label=reported?"Reported · "+clock(r.points[u===1?s.to:s.index].time,true)+" SAST":clockLabel(s,u);
       for (const el of root.querySelectorAll("[data-journey-clock],.replay-mark"))
-        el.textContent=el.classList.contains("replay-mark") && s.steps.length?"Simulated · "+label:label;
+        el.textContent=el.classList.contains("replay-mark") && s.steps.length && !reported?"Simulated · "+label:label;
       for (const input of root.querySelectorAll("[data-journey]")) input.setAttribute("aria-valuetext",s.label+" · "+label);
     }
-    const phase=!s.leg?"":s.leg.takeoff?(pose<.54?"Runway roll":pose<.7?"Lift-off":"Climb"):
+    const phase=!s.leg?"":s.leg.rotor?rotorPhase(s.leg.rotor,u):s.leg.takeoff?(pose<.54?"Runway roll":pose<.7?"Lift-off":"Climb"):
       pose<.39?"Final":pose<.51?"Flare":pose<.57 && entry<.51?"Touchdown":"Rollout";
-    const p=s.steps.length?sample(card,s,u):null;
-    const text=[p?"Simulated":"Recorded reports",phase,Number.isFinite(p?.alt)?Math.round(p.alt)+" ft MSL":"",
+    const p=reported?r.points[u===1?s.to:s.index]:s.steps.length?sample(card,s,u):null;
+    const text=[reported?"Reported":p?"Simulated":"Recorded reports",phase,Number.isFinite(p?.alt)?Math.round(p.alt)+" ft MSL":"",
       Number.isFinite(p?.speed)?Math.round(p.speed)+" kt":""].filter(Boolean).join(" · ");
     if (update) for (const label of root.querySelectorAll("[data-journey-phase]"))
       if (label.textContent!==text) label.textContent=text;
-    if (update && p && card.cockpit && !reduced) deckMotion(card,r.points[r.index],{...p,track:(p.track+360)%360});
+    if (update && p && card.cockpit && !reduced) deckMotion(card,reported?p:r.points[r.index],reported?null:{...p,track:(p.track+360)%360});
     if (marker) {
       const [x,y]=screen(p);
       marker.setAttribute("transform",`translate(${x} ${y})`);
@@ -294,11 +332,11 @@ export function animateJourney(card,scale,deckMotion) {
         trace.setAttribute("points",s.steps.filter(([v])=>v<u).map(([,q])=>screen(q)).concat([[x,y]]).join(" "));
         const close=Math.hypot(x-obs[0],y-obs[1])<38;
         // At a recorded endpoint show only the reported aircraft.
-        const exact=close && (u===0 || u===1);
+        const exact=reported && close;
         marker.style.display=exact?"none":"";
         if (target) target.style.visibility=close && !exact?"hidden":"";
       }
-      marker.firstElementChild.setAttribute("transform",`rotate(${p.track}) scale(${Math.cos(p.bank*Math.PI/180)} 1)`);
+      marker.firstElementChild.setAttribute("transform",`rotate(${p.track??0}) scale(${.8*Math.cos((p.bank||0)*Math.PI/180)} .8)`);
       if (s.index!==s.to && r.index===s.index)
         for (const line of cursors) line.style.transform="translateX("+line.dataset.advance*u+"%)";
 

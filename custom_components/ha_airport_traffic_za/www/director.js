@@ -1,5 +1,6 @@
 // The director has its own movement cursor. Its index always points to a
 // real scan, even when several aircraft share a timestamp.
+import { rotorPhase } from "./rotor.js";
 import { toggleSound, mixReplay } from "./cinema.js";
 import { rollStrip, animateStrips } from "./airport-motion.js";
 import { clock, esc } from "./ui.js";
@@ -22,7 +23,7 @@ export function cameraPreferences(card) {
 }
 
 const clipId=c=>JSON.stringify([c.p.id,c.p.time,c.kind]);
-const highlight=c=>c.leg && !identityCheck(c.p).warning && ["Matched","Strong estimate"].includes(c.confidence);
+const highlight=c=>c.leg && !identityCheck(c.p).warning && (c.rotor?c.confidence==="Ground transition":["Matched","Strong estimate"].includes(c.confidence));
 
 // Free feeds often lack routes. Only use a unique service already matched
 // by HA to this aircraft and movement. Never infer a country from a callsign.
@@ -40,8 +41,9 @@ function international(card,{takeoff,p}) {
 function topicsFor(card,c,airline) {
   const p=c.p, tags=[];
   if (identityCheck(p).warning) return tags;
+  if (c.rotor) tags.push("Helicopters");
   if (p.foreign_operator) tags.push("International operator");
-  if (highlight(c)) tags.push(c.takeoff?"Best departures":"Best approaches");
+  if (!c.rotor && highlight(c)) tags.push(c.takeoff?"Best departures":"Best approaches");
   if (international(card,c)) tags.push("International");
   if (aircraftIcon(identityCheck(p).type)[0]==="Wide-body") tags.push("Wide-body");
   if (p.rare_type && identityCheck(p).type) tags.push("Rare type");
@@ -115,7 +117,8 @@ export function spottingReport(frames) {
 // Spend three times as long over rotation or flare. The public cursor
 // always measures path progress, so a bookmark has the same meaning at any rate.
 function focusStart(r) {
-  return r.queue?.[r.cursor]?.takeoff ? .48 : .36;
+  const clip=r.queue?.[r.cursor];
+  return clip?.rotor?(clip.takeoff?.18:.60):clip?.takeoff?.48:.36;
 }
 function elapsedFraction(r,t) {
   if (!r.slow) return t;
@@ -133,7 +136,7 @@ export function clipPosition(r) {
 export function cue(r,rate,play,progress=clipPosition(r)) {
   r.progress=progress;
   r.playing=play;
-  r.duration=(r.queue?.[r.cursor]?.leg?.fixes?8500:6400)/rate*(r.slow?1.44:1);
+  r.duration=(r.queue?.[r.cursor]?.rotor?11000:r.queue?.[r.cursor]?.leg?.fixes?8500:6400)/rate*(r.slow?1.44:1);
   r.next=Date.now()+(1-elapsedFraction(r,progress))*r.duration;
 }
 
@@ -160,6 +163,7 @@ export function advanceMovement(r,rate) {
 }
 
 function phaseAt(clip,t) {
+  if (clip.rotor) return rotorPhase(clip.rotor,t);
   if (clip.leg?.climb && t>.84) return "Recorded departure climb";
   if (clip.leg?.taxi && t>.94) return "Taxi";
   if (clip.leg?.exit && t>.87) return "Runway exit";
@@ -266,6 +270,8 @@ export function directorAction(card,action,button) {
   card.render();
 }
 
+const site=c=>c.rotor?esc(c.confidence):"RWY "+esc(c.end);
+
 export function movementRail(card) {
   const r=card.replay, list=r.queue||card.session.clips;
   if (!list.length) return "";
@@ -293,15 +299,15 @@ export function movementRail(card) {
       ${event?`<button data-action="slow-focus" aria-pressed="${!!r.slow}" title="Slow rotation or touchdown to one third speed">Slow motion</button>
         <button data-action="bookmark" title="Save or remove this exact moment in the current recording">${bookmarkLabel(r,clipPosition(r))}</button>
         <button data-action="cinema-only" aria-pressed="${!!r.cinema}">Cinema only</button>
-        <button data-action="end-view" title="Cycle side, runway end and close approach views">${["Side","Runway end","Approach"][r.endView||0]} ↻</button>
-        <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>
+        ${event.rotor?"":`<button data-action="end-view" title="Cycle side, runway end and close approach views">${["Side","Runway end","Approach"][r.endView||0]} ↻</button>
         <button data-action="perspective" aria-pressed="${!!r.perspective}">Perspective</button>
-        <button data-action="side-track" aria-pressed="${!!r.sideTrack}">Track side view</button>
+        <button data-action="side-track" aria-pressed="${!!r.sideTrack}">Track side view</button>`}
+        <button data-action="side-size" aria-pressed="${!!r.largeSide}">Large side view</button>
         <button data-action="replay-sound" aria-pressed="${!!card.replaySound}">Sound · ${card.replaySound?"On":"Off"}</button>`:""}
       ${event?'<button data-action="all-scans">All scans</button>':""}
     </div>
     ${r.notice?`<small role="status">${r.notice}</small>`:""}
-    ${event?`<small>Movement ${r.cursor+1}/${list.length} · ${esc(event.p.name)} · ${esc(event.kind)} · RWY ${esc(event.end)}${event.leg?"":" · Side view only"}</small>${next?`<small>Up next · ${esc(next.p.name)} · ${esc(next.kind)} · RWY ${esc(next.end)}</small>`:""}`:
+    ${event?`<small>Movement ${r.cursor+1}/${list.length} · ${esc(event.p.name)} · ${esc(event.kind)} · ${site(event)}${event.leg?"":" · Side view only"}</small>${next?`<small>Up next · ${esc(next.p.name)} · ${esc(next.kind)} · ${site(next)}</small>`:""}`:
       '<small><span class="mint">↓ Landing</span> · <span class="amber">↑ Takeoff</span> · Select a marker to cue a movement</small>'}
   </div>`;
 }
@@ -335,7 +341,7 @@ export function openClips(card) {
         <div class="clip-filters"></div>
       </details>
       <details class="playlists"><summary>Spotting playlists &amp; bookmarks</summary>
-        <div class="clip-filters">${["Today","Best approaches","Best departures","International","International operator","Wide-body","Rare type","First sighting","Favourites","My airline","Bookmarks"].map(t=>`<button data-topic="${t}">${t}</button>`).join("")}</div>
+        <div class="clip-filters">${["Today","Helicopters","Best approaches","Best departures","International","International operator","Wide-body","Rare type","First sighting","Favourites","My airline","Bookmarks"].map(t=>`<button data-topic="${t}">${t}</button>`).join("")}</div>
         <label>Favourite airline<input list="recorded-airlines" maxlength="100" placeholder="Choose or type an airline"></label>
         <button class="save-airline">Save airline</button>
         <small>Within this replay · Today uses SAST. First visit by registration and sole aircraft of a type use retained history. International requires a known route. International operator identifies a foreign airline, regardless of route. Select a bookmark to return to its exact moment.</small>
@@ -357,7 +363,7 @@ export function openClips(card) {
   const get=s=>dialog.querySelector(s), select=get("select"),stage=get(".clip-stage");
   const [search,runway]=dialog.querySelectorAll("input");
   const key=JSON.stringify(["airport-clips-v1",card._hass.user?.id,card.icao]);
-  const levels=["Any confidence","Matched","Strong estimate","Tentative","Unresolved"];
+  const levels=["Any confidence","Matched","Strong estimate","Tentative","Unresolved","Ground transition","Estimated"];
   const airline=get(".playlists input");
   airline.value=read(card,"airline")||"";
   let topic="";
@@ -414,8 +420,8 @@ export function openClips(card) {
     get(".confidence").setAttribute("aria-pressed",String(!!confidence));
     list=clips.filter(({takeoff,p,end,leg,confidence:level})=>
       (!mapped || leg) && (!confidence || level===levels[confidence]) &&
-      (kind==="All" || takeoff===(kind==="Takeoffs")) &&
-      (!rw || end.toUpperCase().startsWith(rw)) &&
+      (kind==="All" || (!leg?.rotor || level==="Ground transition") && takeoff===(kind==="Takeoffs")) &&
+      (!rw || (end||"").toUpperCase().startsWith(rw)) &&
       [p.name,p.airline,p.registration,p.type,p.booking].some(s=>String(s||"").toUpperCase().includes(q)));
     const tags=new Map(list.map(c=>[c,topicsFor(card,c,airline.value.trim())]));
     const day=t=>Math.floor((t+7200000)/86400000);
@@ -444,7 +450,7 @@ export function openClips(card) {
       moments.append(jump);
     }
     for (const b of dialog.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed",String(b.dataset.kind===kind));
-    select.innerHTML=list.map(c=>`<option>${identityCheck(c.p).warning?"⚠ ":""}${clock(c.p.time,true)} · ${esc(c.p.name)} · ${esc(c.kind)} · RWY ${esc(c.end)}</option>`).join("");
+    select.innerHTML=list.map(c=>`<option>${identityCheck(c.p).warning?"⚠ ":""}${clock(c.p.time,true)} · ${esc(c.p.name)} · ${esc(c.kind)} · ${site(c)}</option>`).join("");
     const current=list.indexOf(r.queue?.[r.cursor]);
     select.selectedIndex=current>=0?current:Math.max(0,list.findIndex(c=>c.index>=r.index));
     for (const b of dialog.querySelectorAll(".watch,.prev,.next,.locate,.again,select")) b.disabled=!list.length;
@@ -470,6 +476,7 @@ export function openClips(card) {
     ["Day’s highlights",supported],
     ["Approaches",supported.filter(c=>!c.takeoff)],
     ["Departures",supported.filter(c=>c.takeoff)],
+    ["Helicopters",supported.filter(c=>c.rotor)],
     ["Heavy jets",supported.filter(c=>["Wide-body","Freighter"].includes(aircraftIcon(c.p.type)[0]))],
     ["New visitors",supported.filter(c=>c.p.first_visit)]
   ]) {

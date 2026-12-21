@@ -6,6 +6,8 @@ import { openFavourites } from "./favourites.js";
 import { operationsBoard } from "./weather.js";
 import { archiveIdentity } from "./identification.js";
 import { identityCheck } from "./tracking.js";
+import { animateStrips, rollStrip } from "./airport-motion.js";
+import { helicopter, rotorLeg } from "./rotor.js";
 import { showHistory } from "./follow.js";
 
 const key = card => "airport-favourites-v1:" + (card._hass.user?.id || "local");
@@ -39,6 +41,20 @@ export function toolbar(card) {
 }
 
 const normal = v => v.toLowerCase().replace(/[^a-z0-9]/g,"");
+// The demo runs only inside the dialog. It cannot become a saved track,
+// affect live Follow, or enter a favourite, export or movement count.
+function demo(card,box,out) {
+  const time=Date.now(),base=card.data?.airport_elevation_ft??0;
+  const fix={name:"Demo · Bell 206",type:"B06",x:0,y:0};
+  const ground={...fix,ground:true,alt:base,speed:0,time:time-(out?60000:0)};
+  const air={...fix,x:1.2,ground:false,alt:base+350,vertical:out?450:-450,speed:48,time:time-(out?0:60000)};
+  const leg=rotorLeg({data:{airport_elevation_ft:base}},out?ground:air,out?air:ground);
+  box.innerHTML=rollStrip([{...leg,confidence:"Synthetic",reason:card.motion?.matches?
+    "Reduced motion · Static sample":out?"Spin-up · Vertical lift · Hover · Climb away":
+    "Deceleration · Hover · Vertical descent · Skids down · Spin-down"}],card);
+  if (!card.motion?.matches) animateStrips(box,{duration:11000,fill:"both"});
+}
+
 export function openLibrary(card, action, filter=null) {
   if (filter?.track) {
     showHistory(card,filter.track);
@@ -59,7 +75,11 @@ export function openLibrary(card, action, filter=null) {
       placeholder="${search ? "City, airport, province or code" : "Callsign, registration or type"}">
       ${search ? "<small>Tap a star to pin an airport in this browser.</small>" :
         `<div class="history-date"><select aria-label="Filter by SAST date"><option value="">All dates</option></select>
-        <small class="retention">Observed reports · SAST</small></div>`}
+        <small class="retention">Observed reports · SAST</small></div>
+        <div class="clip-filters rotor-tools">
+          <button class="rotor-filter" aria-pressed="false">Helicopters</button>
+          <button data-demo="out">Demo takeoff</button><button data-demo="in">Demo landing</button>
+        </div><div class="rotor-demo"></div>`}
       ${filter?`<button class="clear-history" type="button">${esc(filter.label)} · Clear filter ×</button>`:""}
       <div class="library-results"></div><small role="status"></small></div>`;
   card.shadowRoot.append(dialog);
@@ -88,6 +108,14 @@ export function openLibrary(card, action, filter=null) {
   const command = historyCommand(card);
   const date=dialog.querySelector("select");
   if (date) date.onchange=draw;
+  const rotorFilter=dialog.querySelector(".rotor-filter");
+  if (rotorFilter) rotorFilter.onclick=()=>{
+    rotorFilter.setAttribute("aria-pressed",String(rotorFilter.getAttribute("aria-pressed")!=="true"));
+    draw();
+  };
+  for (const button of dialog.querySelectorAll("[data-demo]")) button.onclick=()=>{
+    demo(card,dialog.querySelector(".rotor-demo"),button.dataset.demo==="out");
+  };
   const filterButton=dialog.querySelector(".clear-history");
   if (filterButton) filterButton.onclick=()=>{filter=null;filterButton.remove();draw();};
   const pins = favourites(card);
@@ -111,6 +139,8 @@ export function openLibrary(card, action, filter=null) {
       const existing=new Map([...list.children].map(row=>[row.firstElementChild.dataset.record,row]));
       const keys=filter?.keys && new Set(filter.keys);
       for (const t of tracks) {
+        const rowData=archiveIdentity(card,t);
+        if (rotorFilter.getAttribute("aria-pressed")==="true" && !helicopter(rowData)) continue;
         if (filter?.registration && normal(t.registration || "")!==normal(filter.registration)) continue;
         if (keys && !keys.has(t.key)) continue;
         if (date.value && (sastDate(t.start)>date.value || sastDate(t.end)<date.value)) continue;
@@ -135,8 +165,8 @@ export function openLibrary(card, action, filter=null) {
           star.textContent="☆";
           if (!star.parentNode) row.append(star);
         } else row.children[1]?.remove();
-        const identity=identityCheck(archiveIdentity(card,t));
-        const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,t.type,t.registration].filter(Boolean).join(" · "))}</small>
+        const identity=identityCheck(rowData);
+        const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,rowData.type,t.registration].filter(Boolean).join(" · "))}</small>
           <small class="${identity.warning?"amber":""}">ID confidence · ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
           <span><small>${sastDate(t.start)}${sastDate(t.start)!==sastDate(t.end)?" → "+sastDate(t.end):""}</small>${clock(t.start,true)}${t.count > 1 ? " – " + clock(t.end,true) : ""}
@@ -179,6 +209,8 @@ export function openLibrary(card, action, filter=null) {
         if (!dialog.open) return;
         if (!track?.points?.length || track.key !== record) throw Error();
         selected = track;
+        if (rotorFilter.getAttribute("aria-pressed")==="true" && track.points.length>1)
+          selected={...track,startJourney:true};
         dialog.close();
       } catch { status.textContent = "Track unavailable or expired. Reopen history to refresh."; }
       finally { pending = false; }

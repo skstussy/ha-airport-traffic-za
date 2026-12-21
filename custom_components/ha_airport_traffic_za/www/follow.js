@@ -1,13 +1,13 @@
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
 import { traceCurve, approachPlan, flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
-import { animateJourney, journeyAction, journeyCentre, journeyControls } from "./journey.js";
+import { animateJourney, journeyAction, journeyCentre, journeyControls, liveUpdates } from "./journey.js";
 import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
 import { flightScales, approachDisplay, extendedEvidence, geometry } from "./approach.js";
 import { ageLabel, compass, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
 import { favourite, starButton } from "./favourites.js";
-import { phase, refreshStatus, readingWarning, identityCheck } from "./tracking.js";
+import { aircraftIcon, phase, refreshStatus, readingWarning, identityCheck } from "./tracking.js";
 import { clock, esc, num } from "./ui.js";
 import { routeWeather, followModel, airportProgress, localWind } from "./forecast.js";
 import { airportMotion, animateAirport, rollStrip, runwayClips, continuation, finalLeg } from "./airport-motion.js";
@@ -390,9 +390,11 @@ export function showHistory(card, track, index=0) {
     card.session.clips=runwayClips(card,track.points);
   }
   card.replay = {points:track.points, index, playing:false, ...(track.airport?cameraPreferences(card):{})};
+  if (!track.airport && track.startJourney && track.points.length>1)
+    journeyAction(card,"journey");
   if (track.airport && track.target) {
     const {key,time,batch}=track.target;
-    const queue=card.session.clips.filter(c=>c.p.key===key && c.p.time===time && c.end);
+    const queue=card.session.clips.filter(c=>c.p.key===key && c.p.time===time && (c.end || c.rotor));
     if (queue.length) {
       Object.assign(card.replay,{queue,illustrate:true});
       selectMovement(card.replay,0,true,card.rate);
@@ -449,6 +451,8 @@ export function replayAction(card, action, index) {
     return;
   }
   if (action === "live-follow" || !points || (points.length < 2 && !card.replay?.queue)) {
+    if (card.replay && !card.lost && card.session?.auto && !card.motion?.matches)
+      card.cameraFrom=card.view.slice();
     card.replay = null;
     if (card.session?.zoom) card.zoom = card.session.zoom;
     return;
@@ -482,7 +486,7 @@ export function replayAction(card, action, index) {
     action = "scrub";
   }
   if (card.session.airport && action!=="scrub" && (r.hold!=null ||
-      r.playing && r.illustrate!==false && airportMotion(card).some(m=>m.end))) {
+      r.playing && r.illustrate!==false && airportMotion(card).some(m=>m.end || m.rotor))) {
     const t=r.hold??clipPosition(r);
     if (action==="play-follow") r.playing=!r.playing;
     r.hold=r.playing?null:t;
@@ -519,7 +523,7 @@ export function replayFrame(card) {
   if (card.session.airport) return {
     observed:new Date(fix.time).toISOString(),
     traffic:fix.planes.map(p=>({
-      id:p.id,callsign:p.name,registration:p.registration,aircraft_type:p.type,visitWarning:p.visitWarning,
+      id:p.id,callsign:p.name,registration:p.registration,aircraft_type:p.type,corrected:p.corrected,visitWarning:p.visitWarning,
       starred:favourite(card,{...p,callsign:p.name,booking_code:p.booking}),
       observed:new Date(p.time).toISOString(),east_km:p.x,north_km:p.y,track:p.track,
       ground:p.ground,uncertain:p.uncertain,altitude_ft:p.alt,speed_kt:p.speed,vertical_fpm:p.vertical,
@@ -528,7 +532,7 @@ export function replayFrame(card) {
   };
   return {
     id: card.session.id, callsign: fix.name || card.session.name,
-    registration: card.session.registration, aircraft_type: fix.type, visitWarning:fix.visitWarning,
+    registration: card.session.registration, aircraft_type: fix.type, corrected:fix.corrected, visitWarning:fix.warning||fix.visitWarning,
     observed: new Date(fix.time).toISOString(), east_km: fix.x, north_km: fix.y,
     altitude_ft: fix.alt, speed_kt: fix.speed, track: fix.track, vertical_fpm: fix.vertical,
     ground: fix.ground, uncertain: fix.uncertain, distance_km: Math.hypot(fix.x, fix.y),
@@ -649,7 +653,7 @@ export function timeline(card, compact = false) {
     <button data-action="live-follow">Go live</button>
     <input data-clip-position type="range" min="0" max="1000" value="${Math.round(clipPosition(r)*1000)}" aria-label="Movement progress">
     <small class="clip-phase"></small></div>`;
-  if (points.length < 2) return r ? `<div class="timeline single"><button data-action="live-follow">Go live</button><small>${airport?"Single radar snapshot":"Single recorded position"}</small>${back}</div>` : "";
+  if (points.length < 2) return r ? `<div class="timeline single"><button data-action="live-follow">Go live</button><small>${airport?"Single radar snapshot":"Single recorded position"}${!airport && aircraftIcon(points[0].type)[0]==="Helicopter"?" · Need two reliable reports for a helicopter scene":""}</small>${back}</div>` : "";
   const index = r?.index ?? points.length - 1;
   const to = r?.playing && index+1<points.length ? index+1 : index;
   const gap = to ? elapsedTime(points[to-1].time, points[to].time) : "";
@@ -676,6 +680,7 @@ export function timeline(card, compact = false) {
       ${airport?`<button data-action="illustrate" aria-pressed="${r.illustrate!==false}" title="Animate between scans and illustrate matched runway events">Illustrate</button>`:`<button data-action="smooth" aria-pressed="${card.smooth}" title="Estimate movement between recorded positions">Smooth</button>
       <button data-action="overview" aria-pressed="${!!r?.overview}" title="Fit all recorded positions">Full path</button>`}
     </div>
+    ${liveUpdates(card)?`<small class="amber" role="status">${liveUpdates(card)}</small>`:""}
     ${r?.automatic?'<small class="amber">Signal lost · Automatic replay · Watching for contact</small>':""}
     <small class="report-gap">${to ? gapLabel+" · "+gap : "First report"}${reason?" · "+reason+" · No interpolation":""}${card.timed ? " · 1× = 1 min/s" : ""}</small>
     ${r?`<small class="replay-duration">${elapsedTime(points[0].time,points[index].time)} elapsed · ${elapsedTime(points[index].time,points.at(-1).time)} remaining</small>`:""}
@@ -1219,7 +1224,7 @@ export function updateEstimate(card) {
   host.innerHTML=`<path class="uncertainty-cone" d="M${x} ${y}L${tx-dx} ${ty-dy}L${tx+dx} ${ty+dy}Z" fill="#ffca79" fill-opacity=".14" stroke-width="1" stroke-dasharray="3 5"/>
     <path d="M${x} ${y}L${tx} ${ty}" stroke-dasharray="3 4"/>
     <g class="predicted-aircraft"><circle r="9"/>
-    <path d="M0 -7l2 5 5 3v2l-6 -1v3l2 1v1h-6v-1l2 -1V2l-6 1V1l5 -3Z" transform="rotate(${p.track})" fill="#ffca79" stroke="none"/>
+    <path d="${aircraftIcon(identityCheck(p).type)[2]}" transform="rotate(${p.track}) scale(.5)" fill="#ffca79" stroke="none"/>
     <text y="-14" text-anchor="middle" font-size="12" stroke="#081522" stroke-width="3" fill="#ffd28a" paint-order="stroke">Est.</text></g>`;
   const marker=host.lastElementChild;
   if (!reduced) {
@@ -1521,7 +1526,7 @@ function airportPanel(card,compact) {
   const plans=(r.playing || r.queue || r.hold!=null) && !matchMedia("(prefers-reduced-motion: reduce)").matches?airportMotion(card):[];
   for (const m of plans) m.station??=sample.station;
   const absent=!selected && r.plane && [...card.session.tracks.values()].find(t=>t[0]?.id===r.plane)?.[0]?.name;
-  const illustrated=plans.find(m=>m.end && m.p.id===r.plane);
+  const illustrated=plans.find(m=>(m.end || m.rotor) && m.p.id===r.plane);
   let change="";
   if (selected) {
     const points=card.session.tracks.get(selected.trackKey);

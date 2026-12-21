@@ -532,3 +532,25 @@ def test_airport_replay_reports_last_outcome_and_cloud_base():
         now,
     )
     assert h.weather[-1]["base_ft"] == 1400
+
+
+def test_operator_and_registration_evidence_across_visits():
+    history = FlightHistory()
+    first = sample(callsign="SFR123", aircraft_type="B407", airline="FlySafair", speed_kt=360)
+    second = sample(1200, callsign="ZSABC", aircraft_type="B407", speed_kt=85)
+    other = sample(
+        1200,
+        id="other",
+        callsign="SAA001",
+        aircraft_type="B738",
+        registration="ZS-XYZ",
+        airline="Other",
+    )
+    history.record([first], 210, NOW)
+    a = history.with_identity([first])[0]["identity_context"]
+    history.record([second, other], 210, NOW + timedelta(seconds=1200))
+    b, c = [p["identity_context"] for p in history.with_identity([second, other])]
+    assert a["callsign_operator"] == "FlySafair" and not a["operator_conflict"]
+    assert b["peak"] == 85 and b["registration_peak"] == 360 and not b["callsign_operator"]
+    assert c["operator_conflict"] and c["registration_peak"] == 90
+    assert "identity_context" not in second

@@ -781,8 +781,15 @@ class FlightHistory:
         peaks = {}
         rates = {}
         visit_types = defaultdict(set)
+        type_peaks = {}
+        carriers = {}
+        conflicts = set()
         for t in self.tracks.values():
             reg = t.get("registration")
+            _, operator = flight_code(t["name"])
+            carrier = AIRLINES.get(operator)
+            if carrier:
+                carriers[t["key"]] = carrier[1]
             if reg:
                 addresses[t["id"]].add(reg)
             for p in t["points"]:
@@ -796,9 +803,19 @@ class FlightHistory:
                     rates[t["key"]] = max(rates.get(t["key"], 0), abs(p["vertical"]))
                 if not p.get("ground") and isinstance(p.get("speed"), (int, float)):
                     peaks[t["key"]] = max(peaks.get(t["key"], 0), p["speed"])
+                    if reg and p.get("type"):
+                        group = (reg, p["type"])
+                        type_peaks[group] = max(type_peaks.get(group, 0), p["speed"])
+                if carrier and p.get("airline") and p["airline"] != carrier[1]:
+                    conflicts.add(t["key"])
         return {
             t["key"]: {
                 "peak": peaks.get(t["key"]),
+                "registration_peak": type_peaks.get(
+                    (t.get("registration"), t["points"][-1].get("type"))
+                ),
+                "callsign_operator": carriers.get(t["key"]),
+                "operator_conflict": t["key"] in conflicts,
                 "rate": rates.get(t["key"]),
                 "type_changed": len(visit_types[t["key"]]) > 1
                 or len(types[t.get("registration")]) > 1,

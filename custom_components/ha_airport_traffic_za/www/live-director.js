@@ -1,3 +1,4 @@
+import { helicopter, rotorLeg } from "./rotor.js";
 import { broadcast, tickBroadcast, stationId } from "./broadcast.js";
 import { landingStatus, approachPlan } from "./landing.js";
 const programs=["Automatic","Live only","Highlights only","Arrivals only","Departures only"];
@@ -14,18 +15,20 @@ export function clipLength(d,clip) {
 function refreshReel(card,d) {
   d.reelMode=d.tv?d.program:"Director";
   const pool=d.clips.filter(c=>eligible(d,c.takeoff) && !identityCheck(c.p).warning);
-  d.reel=pickHighlights(card,pool);
+  const prefer=d.priority==="Helicopters";
+  d.reel=prefer?pickHighlights(card,pool.filter(c=>c.rotor)).concat(
+    pickHighlights(card,pool.filter(c=>!c.rotor))).slice(0,10):pickHighlights(card,pool);
   d.index=-1;
   d.played=0;
   d.note=d.reel.length?"":"No supported clips in 24h";
 }
 
 function previews(d) {
-  if (!d.tv || !d.quiet || d.inspect || !d.reel?.length) return "";
+  if (!highlights(d) || !d.tv || !d.quiet || d.inspect || !d.reel?.length) return "";
   const list=[];
   for (let step=1;step<=Math.min(3,d.reel.length-(d.show?1:0));step++) {
     const c=d.reel[(d.index+step)%d.reel.length];
-    list.push([c.takeoff?"↗":"↘",c.p.name||c.p.registration||c.p.id,c.p.type,"RWY "+c.end].filter(Boolean).join(" "));
+    list.push([c.takeoff?"↗":"↘",c.p.name||c.p.registration||c.p.id,c.p.type,c.rotor?"Helicopter":"RWY "+c.end].filter(Boolean).join(" "));
   }
   return list.length?`<small class="tv-queue">Up next · ${esc(list.join("  ›  "))}</small>`:"";
 }
@@ -44,7 +47,7 @@ import { clock, esc } from "./ui.js";
 import { finalLeg, continuation, runwayClips, rollStrip, animateStrips } from "./airport-motion.js";
 import { aircraftIcon, identityCheck, phase } from "./tracking.js";
 
-const priorities=["Balanced","Arrivals","Departures","Wide-bodies","Favourites"];
+const priorities=["Balanced","Arrivals","Departures","Wide-bodies","Favourites","Helicopters"];
 const durations=[12,22,45,90];
 const layouts=["Split","Runway focus","Radar focus","Cinema"];
 const cameras=["Auto","Side","Runway end","Approach"];
@@ -137,7 +140,7 @@ async function loadReel(card,d) {
     const count=(n,unit)=>n+" "+unit+(n===1?"":"s");
     const probable=clips.filter(c=>c.kind==="Probable landing").length;
     const possible=clips.filter(c=>c.kind==="Possible landing").length;
-    d.stats=`Last 24h · ${count(snapshots.length,"scan")} · ${count(clips.filter(c=>c.takeoff).length,"departure")} · ${count(clips.filter(c=>c.kind==="Landing").length,"observed arrival")} · ${probable} probable · ${possible} possible${parts.some(p=>p.status==="rejected")?" · Partial history":""}`;
+    d.stats=`Last 24h · ${count(snapshots.length,"scan")} · ${count(clips.filter(c=>c.takeoff && (!c.rotor || c.rotor==="out")).length,"departure")} · ${count(clips.filter(c=>c.kind==="Landing" || c.rotor==="in").length,"observed arrival")} · ${probable} probable · ${possible} possible${parts.some(p=>p.status==="rejected")?" · Partial history":""}`;
   } catch {
     if (card.director!==d || d.loaded!==stamp) return;
     d.clips=[];d.reel=[];d.stats="";d.note="Local replay unavailable";
@@ -186,10 +189,12 @@ export function directorBadge(card) {
   const onFinal=run && !ended;
   const elapsed=d.eta && Date.now()>=d.eta;
   const reason=ended?"Last report · Landing unconfirmed":d.reason;
-  const takeoff=!onFinal && (d.departureFix!==fix || Date.now()<d.departureStart+9600) && !card.lost && fix?.event==="departure" && fix.runway_hint && !fix.uncertain && !fix.ground && !fix.gap;
-  const stage=d.tv && (c || (onFinal?{...run.leg,kind:"Estimated landing"}:
+  const heli=helicopter(fix) && !card.lost && rotorLeg(card,card.session.points.at(-2),fix);
+  const takeoff=!helicopter(fix) && !onFinal && (d.departureFix!==fix || Date.now()<d.departureStart+9600) && !card.lost && fix?.event==="departure" && fix.runway_hint && !fix.uncertain && !fix.ground && !fix.gap;
+  const rotor=(d.departureFix!==fix || Date.now()<d.departureStart+9600) && heli;
+  const stage=d.tv && (c || rotor || (onFinal?{...run.leg,kind:"Estimated landing"}:
     takeoff?{p:fix,end:fix.runway_hint,takeoff:true,kind:"Illustrated takeoff"}:null));
-  const title=c?"Recorded highlight · "+new Date(c.p.time+7200000).toISOString().slice(5,10)+" · "+clock(c.p.time,true)+" SAST":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
+  const title=c?"Recorded highlight · "+new Date(c.p.time+7200000).toISOString().slice(5,10)+" · "+clock(c.p.time,true)+" SAST":rotor?"Helicopter illustration":takeoff?"Departure illustration":"Estimated final · Unconfirmed";
   return `<div class="director-box" data-broadcast="${d.layout}">
     <button class="director-status" data-action="live-director" title="Stop automatic airport director">■ Director · ${esc(reason)}</button>
     <button data-action="director-options" aria-label="Director settings" title="Priority, duration and quiet highlights">⚙</button>
@@ -210,7 +215,7 @@ export function directorBadge(card) {
     ${d.tv && d.layout==="Cinema" && c?'<small class="inset-label">Inset · Live radar</small>':""}
     ${d.tv?broadcast(card):""}
     ${d.early && card.boost?.automatic?'<small data-boost-state>Early scans · Checking quota</small>':""}
-    ${stage?`<div class="tv-stage ${c?"quiet-reel":takeoff?"tv-departure":"tv-final"}">
+    ${stage?`<div class="tv-stage ${c?"quiet-reel":takeoff || rotor?"tv-departure":"tv-final"}">
       ${stationId(c?stage.p:{...stage.p,route_match:d.route},title,!c)}${rollStrip([stage],card)}</div>`:
       c?`<div class="quiet-reel"><small>Recorded highlight · ${clock(c.p.time,true)} SAST</small>${rollStrip([c],card)}</div>`:""}
   </div>`;
@@ -283,7 +288,9 @@ function rank(card,p,now,counts) {
     if (now>=expires) return;
   }
   const outbound=p.airport_event==="departure" || /taking off|initial climb/i.test(phase(p));
-  if ((!p.approach && !outbound) || !eligible(card.director,outbound)) return;
+  const heli=helicopter(p) && card.director.priority==="Helicopters";
+  if ((!p.approach && !outbound && !heli) || !eligible(card.director,outbound) ||
+      heli && !outbound && !p.approach && card.director.tv && card.director.program==="Arrivals only") return;
   const star=favourite(card,p);
   const heavy=["Wide-body","Freighter"].includes(aircraftIcon(p.aircraft_type)[0]);
   const distance=Math.hypot(p.east_km,p.north_km);
@@ -293,8 +300,8 @@ function rank(card,p,now,counts) {
   const prefer=card.director.priority;
   const priority=prefer==="Arrivals"?p.approach:prefer==="Departures"?outbound:
     prefer==="Wide-bodies"?heavy:prefer==="Favourites"?star:false;
-  return {p,expires:final?expires:Infinity,score:score+(priority?45:0),final,outbound,reason:(star?"★ ":"")+(heavy?"Heavy · ":"")+
-    (final?"Final":outbound?"Departure":"Approach")};
+  return {p,expires:final?expires:Infinity,score:score+(heli?125:priority?45:0),final,outbound,reason:(star?"★ ":"")+(heavy?"Heavy · ":"")+
+    (heli?"Helicopter":final?"Final":outbound?"Departure":"Approach")};
 }
 
 export function directLive(card) {
@@ -317,6 +324,19 @@ export function directLive(card) {
     d.inspect=null;
     d.reselect=true;
     card.selected=null;
+  }
+  // Keep a followed helicopter on screen through the first ground fix.
+  // Ordinary live ranking skips ground traffic, so give this scene one turn.
+  const fix=card.session?.points.at(-1);
+  if (d.tv && !recorded(d) && eligible(d,false) && !d.step && card.online && !card.lost &&
+      fix?.ground && helicopter(fix) && (d.departureFix!==fix || now<d.departureStart+9600) &&
+      rotorLeg(card,card.session.points.at(-2),fix)?.rotor==="in") {
+    d.show=null;
+    d.reason="Helicopter landing";
+    d.eta=null;
+    d.line="Ground report · Timing illustrated";
+    d.until=(d.departureFix===fix?d.departureStart:now)+9600;
+    return;
   }
   if (eligible(d,false) && !recorded(d) && !d.step && card.online && card.lost && continuation(card) && now<card.landingStart+11000) {
     const result=card.history.find(h=>h.id===card.session.id && Date.parse(h.observed)===card.session.points.at(-1).time);
