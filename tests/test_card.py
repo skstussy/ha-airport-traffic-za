@@ -3129,10 +3129,21 @@ def test_automatic_replay_and_restored_contact(browser):
     page.evaluate("report(false)")
     assert page.evaluate("card.replay?.automatic && card.lost")
     assert "Automatic replay" in page.locator(".timeline").inner_text()
+    assert page.evaluate("!!card.replay.journey")
     page.clock.fast_forward(210000)
     page.evaluate("report(true)")
     assert page.evaluate("!card.replay && !card.lost && !!card.follow")
     assert "Contact restored" in page.locator(".tracker").inner_text()
+    page.locator(".tracker [data-action=auto-replay]").click()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(false)")
+    page.locator("[data-action=journey]").click()
+    page.clock.fast_forward(210000)
+    page.evaluate("report(true)")
+    assert "Contact restored" in page.locator(".journey-contact").inner_text()
+    assert page.evaluate("card.session.points.length===card.replay.points.length+1")
+    page.locator("[data-action=live-follow]").click()
+    assert page.evaluate("!card.replay && !card.lost && !!card.follow")
     assert not errors
     page.close()
 
@@ -4267,6 +4278,15 @@ def test_quiet_director_preferences_and_return(browser):
     assert loc(".director-box").get_attribute("data-broadcast") == "Runway focus"
     assert page.evaluate("card.director.reel.length===1")
     assert "Recorded highlight" in loc(".tv-caption").inner_text()
+    page.evaluate("""()=>{
+      const d=card.director,c=d.reel[0];
+      d.reel.push({...c,p:{...c.p,id:"b",name:"TEST02"},leg:{...c.leg,climb:true}});
+      card.render();
+    }""")
+    assert "TEST02" in loc(".tv-queue").inner_text()
+    loc("[data-action=tv-next]").click()
+    assert page.evaluate("card.director.until-Date.now()>9500")
+    page.evaluate("card.director.reel.pop();card.director.index=0;card.render()")
     assert not loc("[data-tv-clock],[data-tv-wind]").count()
     assert page.evaluate("!card.replay && !card.session")
     ticker = loc(".tv-crawl").bounding_box()
@@ -4297,6 +4317,12 @@ def test_quiet_director_preferences_and_return(browser):
     page.evaluate("report(true)")
     assert loc(".quiet-reel").count()
     assert page.evaluate("!card.session && !card.follow")
+    programme("Arrivals only")
+    assert page.evaluate("card.follow==='ZS-SZF'")
+    programme("Departures only")
+    assert page.evaluate("card.follow==='ZS-FGB'")
+    loc("[data-action=tv-layout]").click()
+    assert loc(".director-box").get_attribute("data-broadcast") == "Split"
     programme("Automatic")
     assert not loc(".quiet-reel").count()
     assert page.evaluate("card.follow==='ZS-FGB' && card.director.seconds===12")
@@ -4737,7 +4763,9 @@ def test_complete_journey_and_evidence(browser, width):
     loc("[data-action=journey]").first.click()
     assert loc(".journey-marker").count() == 1
     assert loc(".journey-body [data-profile-chart]").first.is_visible()
-    loc("[data-journey]").first.fill("251")
+    loc("[data-journey]").first.fill(
+        str(page.evaluate("card.replay.journey.segments.at(-1).span*.52+160"))
+    )
     assert "Unconfirmed" in loc(".journey-body").first.inner_text()
     assert "Touchdown" in loc("[data-journey-phase]").first.inner_text()
     assert loc(".trail").evaluate_all(
@@ -4756,7 +4784,7 @@ def test_complete_journey_and_evidence(browser, width):
     page.evaluate("journeyTest(true)")
     loc("[data-action=journey]").first.click()
     assert "Departure" in loc(".journey-body").first.inner_text()
-    loc("[data-journey]").first.fill("60")
+    loc("[data-journey]").first.fill(str(page.evaluate("card.replay.journey.segments[0].span*.60")))
     assert "Lift-off" in loc("[data-journey-phase]").first.inner_text()
     page.evaluate("journeyTest(false,true)")
     loc("[data-action=journey]").first.click()
@@ -4766,6 +4794,45 @@ def test_complete_journey_and_evidence(browser, width):
     loc("[data-action=journey]").first.click()
     assert page.evaluate("card.replay.journey.segments.every(s=>!s.leg)")
     assert "Earlier in this visit" in loc(".tracker").inner_text()
+    page.evaluate("""()=>{
+      journeyTest();
+      const j=window.visit;
+      for(const p of j.points)delete p.name;
+      j.points[1].time-=30000;
+      card.setAttribute('wide-map','');
+      card.cockpit=true;
+      card.render();
+    }""")
+    loc(".cockpit-panel [data-action=journey]").click()
+    assert page.evaluate("card.replay.journey.segments[0].span===50")
+    loc(".chapters").get_by_role("button", name="Flare", exact=True).click()
+    assert "Flare" in loc("[data-journey-phase]").first.inner_text()
+    loc("[data-action=journey-layout]").click()
+    assert "TEST42" in loc(".journey-stage").inner_text()
+    assert loc(".journey-stage .end-scene").count() == 2
+    assert loc(".journey-trace").get_attribute("points")
+    assert not loc(".flight-guidance [data-fix-heading]").first.is_visible()
+    loc("[data-action=journey-layout]").click()
+    assert loc(".journey-stage").get_attribute("data-film") == "Cinema"
+    assert loc(".journey-stage").is_visible()
+    assert page.evaluate(
+        """async path=>{
+      const {strip}=await import(path+"/runway-evidence.js");
+      const {runwayLeg}=await import(path+"/airport-motion.js");
+      const {buildJourney}=await import(path+"/journey.js");
+      const axis=strip(card,"01");
+      const p={...visit.points.at(-1),...axis.at(.12),alt:150,outcome:"Probable landing"};
+      const leg=runwayLeg(card,p,null);
+      const g={...p,...axis.at(.7),time:p.time+30000,event:"arrival",ground:true,speed:30};
+      const plan=points=>buildJourney({icao:card.icao,data:card.data,session:{},replay:{points}});
+      const aligned=plan([p,g])[0],opposite=plan([{...p,track:165},g])[0];
+      if(!aligned.leg || opposite.leg || Math.abs(axis.along(aligned.steps.at(-1)[1])-.7)>.001)return false;
+      return leg.entry===.51 && leg.steps[0][1]===p && leg.steps.at(-1)[0]===1 &&
+        leg.steps.every((s,i)=>!i || axis.along(s[1])>=axis.along(leg.steps[i-1][1])) &&
+        !runwayLeg(card,{...p,alt:1800},null);
+    }""",
+        CARD_PATH,
+    )
     loc("[data-action=live-follow]").first.click()
     assert not page.evaluate("card.session")
     assert not errors

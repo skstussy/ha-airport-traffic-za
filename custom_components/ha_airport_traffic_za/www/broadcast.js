@@ -38,10 +38,19 @@ export function countdown(seconds) {
     `${Math.floor(seconds/60)}m ${pad(seconds%60)}s`;
 }
 
-export function stationId(p,caption) {
+export function stationId(p,caption,live=false) {
   const [base,accent]=livery(p.airline);
   const id=identityCheck(p);
   const info=[p.airline,modelName(id.type)||id.type,p.registration,id.warning?"⚠ "+id.warning:"ID · "+id.confidence,p.origin && p.destination?p.origin+" → "+p.destination:p.route_match].filter(Boolean).join(" · ");
+  if (live) {
+    const values=[[p.alt,"ft MSL"],[p.speed,"kt"],[p.vertical,"ft/min"]]
+      .filter(([value])=>Number.isFinite(value)).map(([value,unit])=>Math.round(value)+" "+unit);
+    if (values.length) return captionMarkup(p,base,accent,[info,...values].filter(Boolean).join(" · "),caption);
+  }
+  return captionMarkup(p,base,accent,info,caption);
+}
+
+function captionMarkup(p,base,accent,info,caption) {
   return `<div class="tv-caption" style="--tail:${base};--stripe:${accent}">
     <b>${esc(p.name||p.callsign||p.id)}</b><span>${esc(info||"Aircraft details unavailable")}</span>
     <strong>${esc(caption)}</strong></div>`;
@@ -90,7 +99,7 @@ export function tickBroadcast(card) {
   }
   const board=box.querySelector(".tv-board");
   const lines=["ARR","DEP"].map(dir=>{
-    const list=upcoming.filter(f=>f.label.startsWith(dir));
+    const list=upcoming.filter(f=>f!==inbound && f.label.startsWith(dir));
     if (!list.length) return "";
     const slot=card.motion?.matches?0:Math.floor(now/7000)%list.length;
     const f=list[slot];
@@ -101,7 +110,7 @@ export function tickBroadcast(card) {
     if (lines && !card.motion?.matches)
       board.animate([{opacity:.45,transform:"translateY(3px)"},{opacity:1,transform:"none"}],{duration:400});
   }
-  const flights=upcoming.filter(f=>f!==inbound || upcoming.length>=3).slice(0,3);
+  const flights=upcoming.filter(f=>f!==inbound).slice(0,3);
   set("next",flights.length?flights.map(f=>{
     const s=Math.ceil((f.time-now)/1000);
     return `${f.label}  ${f.name}   ${countdown(s)}`;

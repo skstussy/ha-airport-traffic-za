@@ -24,6 +24,20 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.43.0
+
+- **Runway simulation** starts low arrivals closer to flare or rollout when the last report supports it. Aircraft type, speed and remaining runway shape the illustrated movement.
+- **Journey Director** adds Split and Cinema views in the fullscreen cockpit. The camera switches angles during runway scenes and the radar draws a growing amber trail.
+- **Journey timeline** shows elapsed time, flight phases, report boundaries and gaps. Select a phase, drag the slider or use the recorded profile to seek.
+- **Follow** can replay a Journey while monitoring for new reports. Manual playback offers a return to live tracking when contact resumes. Optional automatic playback returns on its own.
+- **Airport TV** adds Arrivals only and Departures only, a preview of upcoming highlights, extra time for longer sequences and a quick layout switch.
+
+Runway captions recover missing callsigns. Simulated instruments hide the reported-data label. Overlapping aircraft symbols separate, the simulation label moves off the runway, TV combines repeated details and countdowns, and singular counts use the correct wording.
+
+Both native Home Assistant styling and Midnight are supported. The features use local history and existing radar updates without additional provider requests or paid services. Estimated movement and times are illustrative. A lost signal alone never confirms touchdown.
+
+[Using the new controls](docs/guide.md#new-controls-in-0430) · [Journey Director preview](docs/journey43.png)
+
 ## What’s new in 0.42.0
 
 - **Complete journey replay** links the recorded flight path, altitude and speed chart, and runway animation. Open **Flight history**, select a flight with two or more reports and choose **Play journey**.

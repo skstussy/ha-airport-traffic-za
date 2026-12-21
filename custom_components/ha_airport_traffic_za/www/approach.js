@@ -102,7 +102,7 @@ export function approachDisplay(card,p) {
   const confidence=p.gap?"Gap before fix":p.warning || identityCheck(p).warning?"Check identity":"Reported data";
   const label=card.replay?"Recorded fix":card.lost?"Last fix":"Report age";
   return `<section class="flight-guidance">
-    <small>${label} · ${card.replay?"":`<span data-age="${p.time}">${ageLabel(p.time)}</span> · `}${confidence}</small>
+    <small data-fix-heading>${label} · ${card.replay?"":`<span data-age="${p.time}">${ageLabel(p.time)}</span> · `}${confidence}</small>
     ${flightScales(p,heading,aligned)}
     <small class="amber" data-deck-motion hidden></small>
     <svg viewBox="${card.cockpit?"-9 -13 289 108":"0 0 278 84"}" role="img" aria-label="Estimated flight path against a level reference, vertical speed and wind relative to track">

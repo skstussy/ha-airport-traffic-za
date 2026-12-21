@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.41.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.43.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -81,6 +81,26 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
 
+## New controls in 0.43.0
+
+### Journey Director
+
+Choose **Play journey** on a flight with at least two reports, then **Journey Director**. In the fullscreen cockpit tap **Cockpit ↻** to cycle through Split, Cinema and Cockpit. Split leaves more room for radar. Cinema enlarges the runway illustration. In both views the map expands during flight segments and the camera changes angle during runway movements. Use **Full deck** to restore the controls from Minimal.
+
+![Synthetic runway replay with radar, timeline and instruments](journey43.png)
+
+Select a chapter to pause at its start. Scroll the chapter row sideways for later phases. The timeline uses seconds across the recording, with an estimated duration for runway scenes beyond the recorded interval. Mint sections show connected reports, amber sections show runway illustrations and hatching marks gaps or unsupported transitions. Dividers mark segment boundaries. The clock follows playback in SAST. The profile and report strip retain the recorded readings. Use the speed button for ¼×, ½×, 1× or 2× compressed playback.
+
+Low fixes over the runway can start directly in the flare or rollout. A short illustration does not establish that wheels touched down. The amber symbol indicates simulated movement. When the two symbols overlap, only one is shown. With reduced motion, use the labels and recorded positions.
+
+### Replay while following
+
+After two reports, select **Play journey** in Follow. Radar collection continues while you replay that snapshot. If the aircraft returns after a gap, **Contact restored** appears and **Go live** rejoins it. Enable **Auto replay on contact loss** for automatic playback and return. This option and **Illustrate final** are mutually exclusive. Stopping Follow shows the flight summary.
+
+### Airport TV programmes
+
+In **Director settings**, select **Arrivals only** or **Departures only** to filter live selections and local highlights. Eligible live flights take priority. **Up next** previews other recorded clips during quiet periods. A recorded climb, multi-report approach or taxi exit can extend the base highlight time. Use the layout button marked **↻** to switch for this session. Save a preferred layout in settings.
+
 ## New controls in 0.42.0
 
 ### Replay a complete visit
@@ -91,7 +111,7 @@ Open **Flight history** and select a track with at least two reports. Choose **P
 
 The solid symbol marks a recorded report. The amber aircraft illustrates movement between compatible reports. A supported departure can start with the runway roll and lift-off, then join the recorded climb. A supported arrival can continue through the flare, touchdown and rollout. A probable or possible landing stays unconfirmed. A gap or uncertain position skips the intervening animation. Reduced motion keeps the reported fixes and readouts.
 
-Use **Pause** and the journey slider to inspect a moment, including a runway sequence. Each section occupies one step on the slider. The profile uses recorded time and independent scales for altitude, ground speed and vertical speed. Select a graph point or use the arrow keys on the graph to jump to a report. **Exit journey** returns to report playback. **Go live** returns to current traffic. Journey mode compresses time and leaves history, exports and movement totals unchanged.
+Use **Pause** and the journey slider to inspect a moment, including a runway sequence. The slider scales sections by elapsed time. The profile uses recorded time and independent scales for altitude, ground speed and vertical speed. Select a graph point or use the arrow keys on the graph to jump to a report. **Exit journey** returns to report playback. **Go live** returns to current traffic. Journey mode compresses time and leaves history, exports and movement totals unchanged.
 
 ### Follow and Airport TV
 

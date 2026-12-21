@@ -1,8 +1,9 @@
+import { journeyStage } from "./journey.js";
 import { tickBroadcast } from "./broadcast.js";
 // HA Airport Traffic ZA · renderer and state shared by all dashboard sizes.
 import { identify, editType } from "./identification.js";
 import { muteReplay } from "./cinema.js";
-import { inspectAircraft, directLive, toggleDirector, directorSettings, directorBadge, animateDirector } from "./live-director.js";
+import { clipLength, cycleLayout, inspectAircraft, directLive, toggleDirector, directorSettings, directorBadge, animateDirector } from "./live-director.js";
 import { openClips, directorAction, seekClip } from "./director.js";
 import { prepareLanding } from "./landing.js";
 import { finalLeg, animateContinuation } from "./airport-motion.js";
@@ -325,6 +326,7 @@ class AirportTrafficZA extends HTMLElement {
           this.minimalDeck=!this.minimalDeck;
           return this.render();
         }
+        if (this.director?.tv && action==="tv-layout") return cycleLayout(this);
         if (this.director?.tv && ["tv-previous","tv-next","tv-restart"].includes(action)) {
           const d=this.director,step=action==="tv-restart"?0:action==="tv-previous"?-1:1;
           if (d.quiet && d.reel?.length) {
@@ -332,7 +334,7 @@ class AirportTrafficZA extends HTMLElement {
             d.index=(d.index+step+d.reel.length)%d.reel.length;
             d.break=false;
             d.played=1;
-            d.until=Date.now()+(d.clipSeconds||8)*1000;
+            d.until=Date.now()+clipLength(d,d.reel[d.index]);
           } else d.step=step;
           return this.render();
         }
@@ -522,7 +524,9 @@ class AirportTrafficZA extends HTMLElement {
         } else if (action === "follow" || action === "stop-follow") {
           if (this.session) { rememberFlight(this); resetView(this); }
           else startFollow(this, el.dataset.plane);
-        } else if (["journey","auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
+        } else if (action==="journey-cue" && this.replay?.journey) {
+          replayAction(this,"seek-journey",Number(el.dataset.second));
+        } else if (["journey","journey-layout","auto-replay","continue-landing","play-follow","live-follow","previous","next","rate","timed","skip-gaps","smooth","illustrate","instruments","overview"].includes(action)) {
           replayAction(this, action);
         } else if (action === "auto") {
           setZoom(this, this.zoom, !this.session.auto);
@@ -675,7 +679,10 @@ class AirportTrafficZA extends HTMLElement {
         !this.shadowRoot.activeElement && !this.showDisplay && !location.search) this.resumeUpgrade();
     if (this.upgradeDue) {
       const label=this.shadowRoot.querySelector("[data-upgrade]");
-      if (label) label.textContent=`Reloading in ${Math.max(0,Math.ceil((this.upgradeDue-Date.now())/1000))} seconds unless you interact.`;
+      if (label) {
+        const seconds=Math.max(0,Math.ceil((this.upgradeDue-Date.now())/1000));
+        label.textContent=`Reloading in ${seconds} second${seconds===1?"":"s"} unless you interact.`;
+      }
     }
     if (this.upgradeDue && Date.now()>=this.upgradeDue) {
       this.cancelUpgrade();
@@ -1210,7 +1217,7 @@ class AirportTrafficZA extends HTMLElement {
          markers.includes('class="vector"') ? `<span class="forecast">○ Predicted · up to 60s</span>` : ""}
        <div class="range">${icon("radar", 15)} ${this.away?esc(d.iata)+" · ":""}${+range.toFixed(1)} km</div>
        ${wide?this.displayTools():""}
-       ${directorBadge(this)}
+       ${journeyStage(this)}${directorBadge(this)}
        <div class="maptools">
          ${this.replay?"":`<button data-action="live-director" aria-label="Automatic airport director" title="Automatic airport director · Follow arrivals and departures" aria-pressed="${!!this.director}"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8L13 12L7 16ZM17 9L22 6V18L17 15Z" fill="currentColor"/></svg></button>`}
          <button data-action="layers" aria-label="Radar layers and colour key" title="Radar layers and colour key" aria-expanded="${this.layers}">${icon("layers")}</button>

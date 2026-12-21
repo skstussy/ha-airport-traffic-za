@@ -24,8 +24,8 @@ export function runwayLeg(card,a,b) {
   if (axis.offset(p)>1.8 || (takeoff?t<.3:t>.6)) return;
   const at=axis.at;
   // Keep the roll on the centreline, even if the nearest fix is over the strip.
-  const departure=t0=>at(Math.min(.88,t)*t0);
   const model=rollout(p);
+  const departure=t0=>at(Math.min(model.length,t)*t0);
   const arrival=t0=>at(Math.max(0,t)+(Math.max(model.length,t+.18)-Math.max(0,t))*t0);
   const steps=takeoff?
     [[0,departure(.03),.65],[.12,departure(.06),.65],[.24,departure(.15),.66],[.36,departure(.3),.67],[.48,departure(.51),.69],[.55,departure(.67),.75],[.61,departure(.82),.84],[.68,departure(1),.96],[1,p,1.12]]:
@@ -59,7 +59,32 @@ export function runwayLeg(card,a,b) {
       steps.push([i===6?1:.87+t*.13,i===6?b:{x:pos("x"),y:pos("y")},.65]);
     }
   }
-  return {p,end,steps,takeoff,exit,angle:axis.angle,kind:takeoff?"Takeoff":a.outcome || "Landing",...evidence};
+  // Start a low arrival at its measured position and brake over remaining runway.
+  // Advancing the camera clock too avoids replaying a second approach.
+  const field=card.data.airport_elevation_ft;
+  const agl=Number.isFinite(field) && Number.isFinite(p.alt)?p.alt-field:null;
+  let entry=0;
+  if (landing && agl!==null) {
+    if (agl< -180 || (t>=0 && agl>350) || (t<0 && -t*axis.len>2 && agl< -50) ||
+        p.vertical>250 || (Number.isFinite(p.speed) && p.speed<0)) return;
+    if (t>=0 || (agl<=50 && -t*axis.len<.35)) {
+      entry=t>=0 && agl<=25?.51:.39;
+      const stop=exit?axis.along(b)-.04:Math.min(.97,Math.max(model.length,t+.12));
+      if (stop<=t) return;
+      const contact=entry===.51?t:Math.max(0,t)+.12*(stop-Math.max(0,t));
+      const endTime=exit?.87:1;
+      const tail=steps.filter(([u])=>u>entry);
+      for (const step of tail) {
+        if (step[0]<=endTime) {
+          const brake=(step[0]-.51)/(endTime-.51);
+          step[1]=at(contact+(stop-contact)*(1-(1-brake)**model.brake));
+        }
+        step[0]=(step[0]-entry)/(1-entry);
+      }
+      steps.splice(0,steps.length,[0,p,entry===.51?.69:.88],...tail);
+    }
+  }
+  return {p,end,steps,takeoff,exit,entry,model,angle:axis.angle,kind:takeoff?"Takeoff":a.outcome || "Landing",...evidence};
 }
 
 export function airportMotion(card) {
@@ -200,17 +225,18 @@ export function rollStrip(plans,card) {
   return plans.filter(m=>m.end).map(m=>{
     const scene=runwayScene(m,card && strip(card,m.end)?.angle), sky=conditions(m,card)+scene.clouds;
     const night=sky.includes("night-lights");
-    const perspective=card?.replay?.queue?card.replay.perspective:card?.director?.tv;
+    const film=card?.cockpit && card.replay?.journey && card.replay.journey.layout!=="Cockpit";
+    const perspective=film || (card?.replay?.queue?card.replay.perspective:card?.director?.tv);
     const tv=card?.director?.tv && card.director;
     const fixed=["Side","Runway end","Approach"].indexOf(tv?.camera);
-    const cuts=tv && fixed<0 && !card.motion?.matches;
+    const cuts=(film || tv && fixed<0) && !card.motion?.matches;
     const angle=cuts?(m.takeoff?1:2):fixed>=0?fixed:card?.replay?.queue?card.replay.endView||0:
       !card?.director?.tv?0:
       m.takeoff?1:card.landing?.active?1:2;
-    const cinema=tv?.layout==="Cinema" && !card.motion?.matches;
+    const cinema=(film || tv?.layout==="Cinema") && !card.motion?.matches;
     const track=cinema || card?.replay?.queue && (card.replay.cinema || card.replay.sideTrack || card.replay.cameraMode==="Director");
-    return `<div class="roll-strip${cuts?" auto-cut":""}" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
-    <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.climb||m.leg?.climb?" · Recorded climb":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
+    return `<div class="roll-strip${cuts?" auto-cut":""}" data-entry="${m.entry||m.leg?.entry||0}" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
+    <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name||m.p.callsign||card?.session?.name||m.p.registration||m.p.id)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.climb||m.leg?.climb?" · Recorded climb":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
     <svg viewBox="${cinema?"80 0 160 64":"0 0 320 64"}" role="img" aria-label="Illustrated ${esc(m.kind)} · ${aircraftIcon(identityCheck(m.p).type)[0]} · schematic">
       <svg width="320" height="64" overflow="hidden">${sky}${scenery(night,card?.icao)}
       ${scene.sock}
@@ -497,6 +523,11 @@ function slotTiming(opts,slot=0,slots=1) {
 export function animateStrips(root,base) {
   for (const el of root.querySelectorAll(".roll-strip")) {
     const opts=slotTiming(base,+el.dataset.slot,+el.dataset.slots);
+    const entry=Number(el.dataset.entry)||0;
+    if (entry) {
+      opts.duration/=1-entry;
+      opts.delay-=entry*opts.duration;
+    }
     if (+el.dataset.slots>1) {
       el.animate([{opacity:0},{opacity:1,offset:.02},{opacity:1,offset:.98},{opacity:0}],opts);
     }
@@ -619,6 +650,10 @@ function extendSequence(card,leg,p) {
   }
   if (segments.length) {
     const span=.24/(leg.p.time-last.time);
+    if (leg.entry) {
+      for (const step of leg.steps.slice(1)) step[0]=leg.entry+(1-leg.entry)*step[0];
+      leg.entry=0;
+    }
     leg.steps[0][0]=.24;
     const approach=segments.flatMap(s=>s.slice(0,-1).map(([t,q,,angle,bank])=>
       [(s[0][1].time-last.time+t*(s.at(-1)[1].time-s[0][1].time))*span,q,1.12,angle,bank]));

@@ -281,12 +281,18 @@ export function updateFollow(card) {
   if (lost && !card.lost) {
     card.lostCollapsed=false;
     card.landingStart=now;
+    const result=card.history.find(h=>h.id===s.id && Date.parse(h.observed)===last.time);
+    s.outcome=result?.outcome;
     if (s.autoReplay && !card.replay && s.points.length>1 && card.online) {
-      replayAction(card,"play-follow");
+      replayAction(card,"journey");
       card.replay.automatic=true;
     }
   }
-  if (!lost && card.replay?.automatic) replayAction(card,"live-follow");
+  if (!lost && card.lost) {
+    delete s.outcome;
+    if (card.replay?.automatic) replayAction(card,"live-follow");
+    else if (card.replay) card.replay.returned=true;
+  }
   card.lost = lost;
   if (card.lost && !s.missed) {
     s.missed = true;
@@ -299,7 +305,7 @@ export function updateFollow(card) {
   card.followDeadline = card.lost ? last.time + timeout(card) : overdue;
   // Frame the observed fix and both ends together. Manual zoom, a go-around
   // or a fresh non-final report immediately gives the normal tracker control.
-  const leg=s.auto && card.options.runways && (lost?continuation(card):finalLeg(card));
+  const leg=!fix && s.auto && card.options.runways && (lost?continuation(card):finalLeg(card));
   if (leg) {
     const far=runwayAxis(card,leg.end).at(1);
     card.view=[(last.x+far.x)/2,(last.y+far.y)/2];
@@ -453,7 +459,7 @@ export function replayAction(card, action, index) {
   if (action === "skip-gaps") card.skipGaps = !card.skipGaps;
   if (["smooth","rate","timed","skip-gaps"].includes(action) && !card.replay) return;
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
-  if (card.session.archived && !card.session.airport && (action==="journey" || r.journey)) {
+  if (!card.session.airport && (action==="journey" || r.journey)) {
     journeyAction(card,action,index);
     return;
   }
@@ -661,7 +667,7 @@ export function timeline(card, compact = false) {
     <button data-action="live-follow" ${r ? "" : "disabled"}>${r ? "Go live" : "Latest"}</button>
     <div class="play-options">
       ${back}
-      ${r && card.session.archived && !airport?'<button data-action="journey" title="Play the complete recorded visit with supported runway illustrations">Play journey</button>':""}
+      ${!airport && !card.director?'<button data-action="journey" title="Play the complete recorded visit with supported runway illustrations">Play journey</button>':""}
       <button data-action="previous" aria-label="Previous report" ${index === 0 ? "disabled" : ""}>◀</button>
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
       <button data-action="rate" title="Playback speed · 1× plays one ${card.timed ? "recorded minute" : "report"} per second" aria-label="Playback speed ${card.rate}×">${card.rate}×</button>
@@ -908,7 +914,7 @@ function trackTools(card) {
 export function rememberFlight(card) {
   const s=card.session;
   if (!s?.archived && s?.points?.length && s.points.at(-1).time<=Date.now()+10000) {
-    card.finished={icao:card.icao,id:s.id,name:s.name,registration:s.registration,points:s.points.slice(),centre:card.data.centre};
+    card.finished={icao:card.icao,id:s.id,name:s.name,outcome:s.outcome,registration:s.registration,points:s.points.slice(),centre:card.data.centre};
     card.endedFlight=`<div class="ended-flight"><button data-action="dismiss-summary" aria-label="Dismiss flight summary">×</button>
       <b>Follow ended · ${esc(s.name)}</b>${summary(card,s.points,true)}
       ${s.points.length>1?'<button data-action="ended-replay">Replay flight</button>':""}
@@ -1610,7 +1616,10 @@ function deckMotion(card,p,sample) {
   const track=sample?.track??p.track;
   const diff=((track-p.track+540)%360)-180;
   const svg=flightScales(moving?{...p,...sample,track}:p,heading+(moving?diff:0),aligned);
-  root.querySelector(".flight-scales").outerHTML=moving?svg.replace("Ground speed, true track and reported altitude","Estimated ground speed, track and altitude"):svg;
+  // Keep the gauge mounted during pointer, scroll and focus interactions.
+  const gauge=root.querySelector(".flight-scales");
+  gauge.setAttribute("aria-label",moving?"Estimated ground speed, track and altitude":"Ground speed, true track and reported altitude");
+  gauge.innerHTML=svg.slice(svg.indexOf(">")+1,svg.lastIndexOf("</svg>"));
   const pitch=root.querySelector(".pitch-reference");
   const path=geometry(card,moving?{...p,...sample}:p).angle;
   const rate=moving?sample.vertical:p.vertical;
@@ -1621,6 +1630,8 @@ function deckMotion(card,p,sample) {
   pitch.setAttribute("transform","translate(0 "+y+")");
   const bank=moving?sample.bank||0:0;
   root.querySelector(".bank-reference").setAttribute("transform",`rotate(${-bank} 46 41)`);
+  const headingLabel=root.querySelector("[data-fix-heading]");
+  if (headingLabel) headingLabel.hidden=moving;
   label.hidden=!moving;
   const nose=moving && !card.landing?.active?windHeading(card,{...p,...sample,track}):undefined;
   label.textContent=moving && card.minimalDeck?`Simulated · Bank ~${Math.round(bank)}°`:moving?`Simulated · Estimated tapes · Ground track · Bank ~${Math.abs(Math.round(bank))}° ${Math.abs(bank)<.5?"":bank>0?"right":"left"} · ${nose==null?"Heading unavailable":"Est. heading "+nose+"° true (surface wind)"}`:"";
@@ -1704,10 +1715,10 @@ function cockpitView(card,p,points,fix,age) {
   return `<div class="scope-info compact-follow cockpit-panel${card.autoCinema?" auto-cinema":""}${card.minimalDeck?" minimal-deck":""}">
     <div class="deck-head">
       <div class="follow-heading"><button class="deck-mode" data-action="minimal-deck" aria-pressed="${!!card.minimalDeck}">${card.minimalDeck?"Full deck":"Minimal"}</button><b>${esc(fix.name||card.session.name)}</b>
-        ${r?"Replay · "+clock(fix.time,true)+" SAST":signalLabel(card)+" · "+age}${cockpitButton(card)}</div>
+        ${r?r.journey?'<span data-journey-clock></span>':"Replay · "+clock(fix.time,true)+" SAST":signalLabel(card)+" · "+age}${cockpitButton(card)}</div>
       ${!r?`<div class="deck-time"><span data-countdown>${signal(card)[2].replace("Next in","Radar in")}</span>
         ${card.boost && !card.lost?`<span data-boost-state>${esc(card.boost.status||"Checking free quota…")}</span>`:""}</div>`:""}
-      ${card.minimalDeck?r?`<div class="mini-controls"><button data-action="play-follow">${r.playing?"Pause":"Play"}</button><button data-action="live-follow">Go live</button></div>`:"":timeline(card,true)}
+      ${card.minimalDeck?r?`<div class="mini-controls">${r.journey?'<span data-journey-phase></span>':""}<button data-action="play-follow">${r.playing?"Pause":"Play"}</button><button data-action="live-follow">Go live</button></div>`:"":timeline(card,true)}
     </div>
     <div class="instrument-body">
       <small>${esc(phaseText(card,p))} · ${esc(model||"Unknown aircraft")}</small>
@@ -1737,7 +1748,7 @@ export function compactFollow(card, p) {
   if (card.cockpit) return cockpitView(card,p,points,fix,age);
   return `<div class="scope-info compact-follow">
     <div class="follow-heading"><b>${esc(fix.name || card.session.name)}</b>
-    ${r ? `<strong class="amber">${r.points.length===1?"Recorded position":"Replay"} · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + (card.lost ? " · Last known " : " · Observed ") + age}</div>
+    ${r ? `<strong class="amber" ${r.journey?"data-journey-clock":""}>${r.points.length===1?"Recorded position":"Replay"} · ${clock(fix.time,true)} SAST</strong>` : signalLabel(card) + (card.lost ? " · Last known " : " · Observed ") + age}</div>
     <small>${esc(phaseText(card,p))}</small>
     ${identification(fix,card.session.registration)}${strip(card,points)}${provenance(card,points)}${contactNote(card,fix)}
     ${r ? "" : `<small data-countdown>${signal(card)[2].replace("Next in","Radar in")}</small>${projectionLabel(card,points)}`}

@@ -67,7 +67,7 @@ export function runwayPerformance(card,cases) {
       ${ground.length?`<small>Ground · Median absolute difference ${gap(ground)}s (${ground.length} reports)</small>`:""}
       ${near.length+ground.length?"":"<small>Waiting for comparable reports</small>"}</section>`;
   }).join("");
-  return `<details class="performance"><summary>Runway performance · ${groups.size} runway ends</summary>
+  return `<details class="performance"><summary>Runway performance · ${groups.size} runway end${groups.size===1?"":"s"}</summary>
     <small>Selected movements · Timing compares estimates with later radar reports. Ground reports can lag. Exact touchdown is unknown.</small>${rows}</details>`;
 }
 

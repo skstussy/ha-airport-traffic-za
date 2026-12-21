@@ -2,7 +2,7 @@
 // enter the reports used by charts, history, GPX or the movement counters.
 import { animateStrips, rollStrip, runwayLeg } from "./airport-motion.js";
 import { flightCurve } from "./landing.js";
-import { matchRunway } from "./runway-evidence.js";
+import { matchRunway, strip } from "./runway-evidence.js";
 import { identityCheck } from "./tracking.js";
 import { clock, esc } from "./ui.js";
 
@@ -20,8 +20,38 @@ export function buildJourney(card) {
     const view={icao:card.icao,data:card.data,session:{matches:new Map([[event,match]])}};
     const leg=runwayLeg(view,a,b);
     if (!leg || !!leg.takeoff!==departure) return;
+    // A measured ground fix must join the runway in the direction of
+    // travel. Leave incompatible taxi positions as a report change.
+    const fix=leg.p;
+    if (Number.isFinite(fix.track) && Math.abs((fix.track-leg.angle+540)%360-180)>35 ||
+        Number.isFinite(fix.speed) && (fix.speed<0 || fix.speed>380) ||
+        (departure?fix.vertical< -200:fix.vertical>200)) return;
+    const ground=departure?a:b;
+    if (ground && !leg.exit) {
+      const axis=strip(card,leg.end);
+      const along=axis.along(ground);
+      if (axis.offset(ground)>.12 || along<-.05 || along>1.05) return;
+      const anchor=departure?leg.steps.findIndex(([u])=>u>=.68):0;
+      const join=leg.steps[anchor][1];
+      if (departure?along>=axis.along(join):along<=Math.max(0,axis.along(join))) return;
+      if (departure) {
+        const start=leg.steps[0][1];
+        for (const step of leg.steps.slice(0,anchor)) {
+          const weight=(axis.along(join)-axis.along(step[1]))/(axis.along(join)-axis.along(start));
+          step[1]={x:step[1].x+weight*(ground.x-start.x),y:step[1].y+weight*(ground.y-start.y)};
+        }
+      } else {
+        const start=Math.max(0,axis.along(join)),end=axis.along(leg.steps.at(-1)[1]);
+        for (const step of leg.steps.slice(1)) {
+          const weight=clamp((axis.along(step[1])-start)/(end-start));
+          const base=axis.at(start);
+          step[1]={x:base.x+(ground.x-base.x)*weight,y:base.y+(ground.y-base.y)*weight};
+        }
+      }
+    }
     const label=departure?"Departure":b?"Landing":"Landing · Unconfirmed";
-    segments.push({index:i??j,to:j??i,leg,steps:leg.steps,ms:9600,label:label+" · RWY "+leg.end});
+    const ms=Math.round(leg.model.seconds*1000*(1-leg.entry));
+    segments.push({index:i??j,to:j??i,leg,steps:leg.steps,ms,label:label+" · RWY "+leg.end});
     return true;
   }
   if (points[0].event==="departure") roll(null,0,true);
@@ -38,6 +68,21 @@ export function buildJourney(card) {
   }
   if (["Probable landing","Possible landing"].includes(card.session.outcome||points[last].outcome)) {
     roll(last,null,false);
+  }
+  // The rail is in elapsed seconds. Only a runway extension outside the
+  // recorded interval needs an estimated duration, never stored as a fix.
+  let cursor=0;
+  for (const s of segments) {
+    const a=points[s.index],b=points[s.to];
+    s.start=cursor;
+    s.span=Math.max(.01,(b.time-a.time)/1000);
+    s.origin=a.time;
+    if (s.index===s.to) {
+      const km=s.steps.slice(1).reduce((d,[,p],i)=>d+Math.hypot(p.x-s.steps[i][1].x,p.y-s.steps[i][1].y),0);
+      s.span=Math.max(8,Math.round(km*3600/(1.852*Math.max(30,a.speed||120)*.72)));
+      if (s.leg.takeoff) s.origin-=s.span*1000;
+    }
+    cursor+=s.span;
   }
   return segments;
 }
@@ -64,19 +109,26 @@ export function journeyAction(card,action,value) {
     } else {
       const segments=buildJourney(card);
       if (!segments.length) return;
-      r.journey={segments,zoom:card.zoom,overview:r.overview};
+      const last=segments.at(-1);
+      r.journey={segments,total:last.start+last.span,layout:"Cockpit",zoom:card.zoom,overview:r.overview};
       r.overview=false;
       cue(card,0,0,true);
     }
     return;
   }
   const n=j.segments.length,t=journeyTime(r);
+  if (action==="journey-layout") {
+    j.layout=({Cockpit:"Split",Split:"Cinema",Cinema:"Cockpit"})[j.layout];
+    return;
+  }
   if (action==="advance") {
     if (j.slot+1===n) cue(card,j.slot,1,false);
     else cue(card,j.slot+1,0,true);
   } else if (action==="seek-journey") {
-    const pos=Math.max(0,Math.min(n,value/100)),slot=Math.min(n-1,Math.floor(pos));
-    cue(card,slot,(value-slot*100)/100,false);
+    const pos=Math.max(0,Math.min(j.total,value));
+    const slot=j.segments.findLastIndex(s=>pos>=s.start);
+    const s=j.segments[slot];
+    cue(card,slot,pos===j.total?1:(pos-s.start)/s.span,false);
   } else if (action==="scrub") {
     const pos=j.segments.findIndex(s=>s.index===value && !(value===0 && s.leg?.takeoff && s.to===0));
     if (pos<0) cue(card,n-1,1,false);
@@ -95,19 +147,52 @@ export function journeyCentre(card) {
   return [x,y];
 }
 
+function clockLabel(s,t) {
+  return (s.index===s.to?"Est. ":"Replay · ")+clock(s.origin+1000*s.span*t,true)+" SAST";
+}
+
+function chapters(j) {
+  return j.segments.map((s,i)=>{
+    const label=s.label.split(" · ")[0];
+    if (!s.leg && i && j.segments[i-1].label===s.label) return "";
+    const kind=s.leg?"runway":s.steps.length?"track":"gap";
+    const phases=s.leg?.takeoff?[[0,"Roll"],[.54,"Lift-off"],[.7,"Climb"]]:
+      s.leg?.entry===.51?[[.51,"Rollout"]]:s.leg?[[0,"Final"],[.39,"Flare"],[.51,"Touchdown"],[.57,"Rollout"]]:[[0,label]];
+    const entry=s.leg?.entry||0;
+    return phases.filter(([u])=>u>=entry).map(([u,name])=>{
+      const time=s.start+s.span*(u-entry)/(1-entry);
+      return `<button data-action="journey-cue" data-second="${time}" class="${kind}" aria-pressed="false" title="${esc(s.label)}">${esc(name)}</button>`;
+    }).join("");
+  }).join("");
+}
+
 export function journeyControls(card,back,profile) {
   const r=card.replay,j=r.journey,s=j.segments[j.slot];
-  return `<div class="timeline journey-player">
-    <button data-action="play-follow">${r.playing?"Pause":journeyTime(r)===1?"Replay":"Play"}</button>
-    <input data-journey type="range" min="0" max="${j.segments.length*100}" value="${Math.round(100*(j.slot+journeyTime(r)))}" aria-label="Journey progress">
+  const t=journeyTime(r),last=j.segments.at(-1);
+  const pins=j.segments.map(s=>`<i class="${s.leg?"runway":s.steps.length?"track":"gap"}" style="width:${100*s.span/j.total}%"></i>`).join("");
+  const contact=card.session.archived?"":card.lost?"Watching for contact":r.returned?"Contact restored · Go live to rejoin":"Following in background";
+  return `<div class="timeline journey-player" data-layout="${j.layout}">
+    <button data-action="play-follow">${r.playing?"Pause":t===1 && s===last?"Replay":"Play"}</button>
+    <div class="journey-rail"><input data-journey type="range" min="0" step="any" max="${j.total}" value="${s.start+s.span*t}" aria-label="Journey progress">
+    <div class="chapter-bar">${pins}</div></div>
     <button data-action="live-follow">Go live</button>
     <div class="play-options"><button data-action="journey">Exit journey</button>
-    <button data-action="rate">${card.rate}×</button>${back}</div>
+    <button data-action="rate">${card.rate}×</button>${card.cockpit?`<button data-action="journey-layout" title="Cycle cockpit, split and cinematic views">${j.layout} ↻</button>`:`<button data-action="cockpit">Journey Director</button>`}${back}</div>
+    <div class="chapters" aria-label="Journey chapters">${chapters(j)}</div>
+    ${contact?`<small role="status" class="journey-contact">${r.automatic?"Automatic replay · ":""}${contact} · ${r.points.length} reports · ${Math.round((r.points.at(-1).time-r.points[0].time)/1000)} s · ${esc(card.session.outcome||r.points.at(-1).phase||"Last fix")}</small>`:""}
     <div class="journey-body"><b>${esc(s.label)}</b> · ${j.slot+1}/${j.segments.length}
-    <small data-journey-phase></small>
-    ${s.leg?rollStrip([s.leg],card):""}
+    <small data-journey-clock>${clockLabel(s,t)}</small><small data-journey-phase></small>
+    ${s.leg && (!card.cockpit || j.layout==="Cockpit")?rollStrip([s.leg],card):""}
     <small>Report ${r.index+1}/${r.points.length} · ${clock(r.points[r.index].time,true)} SAST · Tap graph dots to seek</small>
     ${profile}</div></div>`;
+}
+
+export function journeyStage(card) {
+  const j=card.replay?.journey;
+  if (!j || !card.cockpit || card.minimalDeck || j.layout==="Cockpit") return "";
+  const s=j.segments[j.slot];
+  if (!s.leg) return "";
+  return `<section class="journey-stage" data-film="${j.layout}">${rollStrip([s.leg],card)}</section>`;
 }
 
 // Sample both the curved flight segments and the more sparsely timed
@@ -121,30 +206,51 @@ function sample(card,s,t) {
   if (!s.leg) return {...pos,track:mix(l[3],h[3],u),bank:mix(l[4],h[4],u),
     vertical:mix(a.vertical,b.vertical,t),alt:mix(a.alt,b.alt,t),speed:mix(a.speed,b.speed,t)};
   const {takeoff:out,p,angle}=s.leg,field=card.data.airport_elevation_ft;
-  const airborne=out?clamp((t-.54)/.46):clamp(1-t/.51);
-  return {...pos,track:(angle+360)%360,bank:0,alt:mix(field,p.alt,airborne**1.35),
-    speed:mix(0,p.speed,out?clamp(t/.85):1-clamp((t-.51)/.49)),
-    vertical:mix(0,p.vertical,clamp(airborne*4))};
+  const {entry,model}=s.leg,phase=entry+t*(1-entry);
+  const air=out?clamp((phase-.54)/.46):clamp(1-t/Math.max(.001,(.51-entry)/(1-entry)));
+  const braking=clamp((phase-.51)/(s.leg.exit?.36:.49));
+  const factor=out?clamp(phase/.85)**(model.seconds===11?1.14:model.seconds===8?.88:1):
+    (1-braking)**(model.brake-1);
+  const height=Number.isFinite(field) && Number.isFinite(p.alt)?Math.max(0,p.alt-field):null;
+  return {...pos,track:(angle+360)%360,bank:0,
+    alt:height==null?null:field+height*air**1.35,
+    speed:mix(out && a.ground?a.speed||0:!out && b.ground?b.speed||0:0,p.speed,factor),
+    vertical:mix(0,p.vertical,clamp(air*4))};
 }
 
 export function animateJourney(card,scale,deckMotion) {
   const r=card.replay,j=r.journey,s=j.segments[j.slot],root=card.shadowRoot;
   const reduced=card.motion?.matches,world=root.querySelector(".map .world");
   const t=journeyTime(r);
+  // The incoming map is already projected for the new leg. Start it at
+  // the previous projection and ease to rest without moving any fixes.
+  const prev=j.camera;
+  if (prev && prev.slot!==j.slot && world && r.playing && !reduced) {
+    const x=300+(card.view[0]-prev.view[0])*prev.scale;
+    const y=250-(card.view[1]-prev.view[1])*prev.scale;
+    world.animate([{transform:`translate(${x}px,${y}px) scale(${prev.scale/scale}) translate(-300px,-250px)`},
+      {transform:"none"}],{duration:Math.min(680,r.duration*.38),easing:"ease-out"});
+  }
+  j.camera={slot:j.slot,view:card.view.slice(),scale};
   if (s.leg && !reduced) {
-    for (const box of root.querySelectorAll(".journey-body")) {
+    for (const box of root.querySelectorAll(".journey-body,.journey-stage")) {
       animateStrips(box,{duration:r.duration,delay:-t*r.duration,fill:"both"});
       if (!r.playing) for (const anim of box.getAnimations({subtree:true})) {
         anim.pause();anim.currentTime=0;
       }
     }
   }
-  let marker;
+  let marker,trace;
+  const target=world?.querySelector(".target.locked")||world?.querySelector(".target");
+  const screen=p=>[300+(p.x-card.view[0])*scale,250-(p.y-card.view[1])*scale];
+  const obs=screen(r.points[r.index]);
   if (world && s.steps.length && !reduced) {
-    world.insertAdjacentHTML("beforeend",`<g class="journey-marker" pointer-events="none" fill="#ffd28a" stroke="#101c2b">
+    world.insertAdjacentHTML("beforeend",`<polyline class="journey-trace" pointer-events="none" fill="none" stroke="#ffd28a" stroke-width="2" stroke-dasharray="4 4"/>
+      <g class="journey-marker" aria-label="Simulated position" pointer-events="none" fill="#ffd28a" stroke="#101c2b">
       <path d="M0 -11L3 -3L11 2V5L2 3L2 7L5 10H-5L-2 7L-2 3L-11 5V2L-3 -3Z"/>
-      <text y="-17" text-anchor="middle" font-size="11" stroke-width="3" paint-order="stroke">Simulated</text></g>`);
+      <title>Simulated position</title></g>`);
     marker=world.lastElementChild;
+    trace=marker.previousElementSibling;
   }
   // Restrict UI text updates to a few per second. The symbol follows
   // the same clock even if a frame is dropped or a tab is backgrounded.
@@ -156,20 +262,46 @@ export function animateJourney(card,scale,deckMotion) {
     const update=!r.playing || u===1 || Date.now()-refresh>=125;
     if (update) refresh=Date.now();
     if (update && !card.scrubbing) for (const slider of root.querySelectorAll("[data-journey]"))
-      slider.value=Math.round(100*(j.slot+u));
-    const phase=!s.leg?"":s.leg.takeoff?(u<.54?"Runway roll":u<.7?"Lift-off":"Climb"):
-      u<.39?"Final":u<.51?"Flare":u<.57?"Touchdown":"Rollout";
+      slider.value=s.start+s.span*u;
+    const entry=s.leg?.entry||0,pose=entry+(1-entry)*u+1e-9;
+    if (update) {
+      for (const row of root.querySelectorAll(".journey-player .chapters")) {
+        const current=[...row.children].findLast(el=>Number(el.dataset.second)<=s.start+s.span*u+.0001);
+        const old=row.querySelector('[aria-pressed="true"]');
+        if (current && old!==current) {
+          old?.setAttribute("aria-pressed","false");
+          current.setAttribute("aria-pressed","true");
+          row.scrollLeft=current.offsetLeft-row.firstElementChild.offsetLeft-(row.clientWidth-current.offsetWidth)/2;
+        }
+      }
+      const label=clockLabel(s,u);
+      for (const el of root.querySelectorAll("[data-journey-clock],.replay-mark"))
+        el.textContent=el.classList.contains("replay-mark") && s.steps.length?"Simulated · "+label:label;
+      for (const input of root.querySelectorAll("[data-journey]")) input.setAttribute("aria-valuetext",s.label+" · "+label);
+    }
+    const phase=!s.leg?"":s.leg.takeoff?(pose<.54?"Runway roll":pose<.7?"Lift-off":"Climb"):
+      pose<.39?"Final":pose<.51?"Flare":pose<.57 && entry<.51?"Touchdown":"Rollout";
     const p=s.steps.length?sample(card,s,u):null;
     const text=[p?"Simulated":"Recorded reports",phase,Number.isFinite(p?.alt)?Math.round(p.alt)+" ft MSL":"",
       Number.isFinite(p?.speed)?Math.round(p.speed)+" kt":""].filter(Boolean).join(" · ");
     if (update) for (const label of root.querySelectorAll("[data-journey-phase]"))
       if (label.textContent!==text) label.textContent=text;
+    if (update && p && card.cockpit && !reduced) deckMotion(card,r.points[r.index],{...p,track:(p.track+360)%360});
     if (marker) {
-      marker.setAttribute("transform",`translate(${300+(p.x-card.view[0])*scale} ${250-(p.y-card.view[1])*scale})`);
+      const [x,y]=screen(p);
+      marker.setAttribute("transform",`translate(${x} ${y})`);
+      if (update) {
+        trace.setAttribute("points",s.steps.filter(([v])=>v<u).map(([,q])=>screen(q)).concat([[x,y]]).join(" "));
+        const close=Math.hypot(x-obs[0],y-obs[1])<38;
+        // At a recorded endpoint show only the reported aircraft.
+        const exact=close && (u===0 || u===1);
+        marker.style.display=exact?"none":"";
+        if (target) target.style.visibility=close && !exact?"hidden":"";
+      }
       marker.firstElementChild.setAttribute("transform",`rotate(${p.track}) scale(${Math.cos(p.bank*Math.PI/180)} 1)`);
       if (s.index!==s.to && r.index===s.index)
         for (const line of cursors) line.style.transform="translateX("+line.dataset.advance*u+"%)";
-      if (update && card.cockpit) deckMotion(card,r.points[r.index],{...p,track:(p.track+360)%360});
+
     }
     if (r.playing && u<1) {
       if (reduced || !marker) card.tapeTimer=setTimeout(draw,250);

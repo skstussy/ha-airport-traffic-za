@@ -623,6 +623,33 @@ main.expanded{display:block}
 .replay-planes button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px;font-size:12px;width:100%;border-top:1px solid var(--line,#264359)}
 .replay-planes button[aria-pressed=true]{background:var(--active,#17414c)}
 .replay-planes b,.airport-replay>b{color:var(--mint)}
+.flight-guidance [data-fix-heading][hidden]{display:none!important}
+.cockpit-panel .journey-body [data-journey-clock]{display:none}
+.journey-rail{min-width:0;width:100%}
+.chapter-bar{display:flex;margin:0 7px 2px;height:5px;border-radius:3px;background:var(--line)}
+.chapter-bar i{box-sizing:border-box;background:var(--mint);border-inline-start:2px solid var(--text,#fff)}
+.chapter-bar i:last-child{border-inline-end:2px solid var(--text,#fff)}
+.chapter-bar .gap{background:repeating-linear-gradient(115deg,transparent 0 4px,var(--sub) 4px 6px)}
+.chapter-bar .runway{background:var(--amber)}
+.chapters{grid-column:1/-1;display:flex;max-width:100%;min-width:0;gap:4px;overflow-x:auto;padding:2px;scrollbar-width:thin}
+.timeline .chapters button{white-space:nowrap;font-size:11px;padding:4px 7px;border-radius:6px}
+.chapters button.runway,.journey-contact{color:var(--amber)}
+.chapters button.gap{color:var(--sub);border-style:dashed}
+.chapters button[aria-pressed=true]{border-color:currentColor}
+.journey-stage{position:absolute;left:10px;bottom:56px;width:calc(100% - var(--flightwidth,45vw) - 36px);height:36%;z-index:2;pointer-events:none}
+.journey-stage .roll-strip{box-sizing:border-box;display:grid;position:relative;height:100%;grid-template-rows:auto minmax(0,1fr);grid-template-columns:100%;margin:0;padding:4px;background:var(--raised,#102639);border-radius:12px}
+.journey-stage .roll-strip>svg{grid-area:2/1;max-height:none;width:100%;height:100%}
+.journey-stage .runway-reason{display:none}
+.journey-stage[data-film=Cinema]{height:60%}
+:host([flight-deck]) .scope .plot:has(.journey-stage) .map{align-self:start;height:calc(64% - 62px)!important}
+:host([flight-deck]) .scope .plot:has([data-film=Cinema]) .map{height:calc(40% - 62px)!important;margin-top:0}
+@media(max-width:759px),(max-aspect-ratio:1/1){
+  .journey-stage{width:calc(100% - 20px);bottom:46%;height:19%}
+  .journey-stage[data-film=Cinema]{height:27%}
+  :host([flight-deck]) .scope .plot:has(.journey-stage) .map{height:calc(35% - 58px)!important}
+  :host([flight-deck]) .scope .plot:has([data-film=Cinema]) .map{height:calc(27% - 58px)!important}
+}
+.tv-queue{white-space:normal;overflow-wrap:anywhere;color:var(--mint)}
 .journey-body{grid-column:1/-1;min-width:0;text-align:center;font-size:12px}
 .journey-body small{display:block;font-size:11px;margin:3px}
 .journey-body [data-journey-phase]{color:var(--amber);font-variant-numeric:tabular-nums}
