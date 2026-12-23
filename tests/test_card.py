@@ -5547,7 +5547,8 @@ def test_highlights_library_and_workspace(browser, width):
     loc(".guide-tabs button").last.click()
     assert "1 / 193 spotted" in loc(".guide-tabs").inner_text()
     assert loc(".guide-list button").count() == 1
-    assert loc(".guide-list .model-thumb").is_visible()
+    # The collection inserts artwork after IntersectionObserver reports the row.
+    loc(".guide-list .model-thumb").wait_for(state="visible")
     info = loc(".guide-log").inner_text()
     assert "ZS-ABC" in info and "1 logbook" in info and "3 automatic" in info
     assert "3 highlights" in info
