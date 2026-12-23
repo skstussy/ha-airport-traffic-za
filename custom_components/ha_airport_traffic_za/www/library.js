@@ -1,3 +1,4 @@
+import { modelPreview } from "./artwork.js";
 import { catalogue } from "./catalogue.js";
 import { playLibrary } from "./live-director.js";
 import { fullscreen } from "./navigation.js";
@@ -43,6 +44,7 @@ export function toolbar(card) {
     <button data-action="operations">Runways</button>
     ${card.preview?"":'<button data-action="spotting">Spotting</button>'}
     <button data-action="catalogue">Aircraft catalogue</button>
+    <button data-action="fly">Flight arcade</button>
     <button data-action="favourites">★ Aircraft${card.stars?.length?" · "+card.stars.length:""}</button>
     <button data-action="flight-history">${icon("clock",15)} Flight history</button>
   </div>`;
@@ -164,7 +166,7 @@ export function openLibrary(card, action, filter=null) {
     card.shadowRoot.querySelector(".timeline")?.scrollIntoView({block:"nearest"});
     return;
   }
-  if (action==="catalogue") return catalogue(card,filter,()=>guideRecords(card),code=>
+  if (action==="catalogue") return catalogue(card,filter,mode=>guideRecords(card,mode),code=>
     browseScenes(card,null,code));
   if (action==="scenes") return browseScenes(card,filter);
   if (action==="movement-library") return openActivity(card,false,false,true);
@@ -341,7 +343,7 @@ export function openLibrary(card, action, filter=null) {
         } else row.children[1]?.remove();
         const playScene=!centre.hidden && highlight;
         button.dataset.highlight=playScene||"";
-        const html=`<span><b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,rowData.type,t.registration].filter(Boolean).join(" · "))}</small>
+        const html=`<span>${conflict?"":modelPreview(rowData)}<b>${esc(t.name)}</b><small>${esc([t.booking || t.flight,rowData.type,t.registration].filter(Boolean).join(" · "))}</small>
           ${centre.hidden?"":`<small class="scene-badge">${esc(conflict?"Check identification":scene?.label||"Checking reports…")}</small>`}
           <small class="${identity.warning?"amber":""}">ID confidence · ${identity.confidence}${identity.warning?" · "+esc(identity.warning):""}</small>
           <small>${esc(t.phase || "")}${t.phase==="Possible landing"?" · Unconfirmed":t.phase==="Probable landing"?" · Corroborated final, unconfirmed":""}${t.runway_hint?" · Est. RWY "+esc(t.runway_hint):""}${t.maneuver?" · "+esc(t.maneuver):""}</small></span>
@@ -769,16 +771,24 @@ function openActivity(card,operations=false,daily=false,library=false) {
 // Read one retained SAST day. Filtering and paging never request a fresh scan.
 // One query per archive, regardless of how many models the visitor opens.
 // The personal log and automatic sightings may overlap. Keep the counts separate.
-async function guideRecords(card) {
+async function guideRecords(card,mode) {
+  let discovery,rarity={};
   const airport=card.icao;
   const types=new Map(),today=new Map();
   const add=(raw,auto)=>{
     const item=archiveIdentity(card,raw),code=item.aircraft_type;
-    if (item.icao!==airport || !code || !Number.isFinite(item.first) || !Number.isFinite(item.last)) return;
-    const row=types.get(code)||{first:item.first,last:item.last,regs:new Set(),visits:0,discoveries:0,automatic:0};
+    if (identityCheck(item).warning || item.uncertain || item.icao!==airport || !code || !Number.isFinite(item.first) || !Number.isFinite(item.last)) return;
+    const row=types.get(code)||{first:item.first,last:item.last,regs:new Map(),visits:0,discoveries:0,automatic:0};
     if (auto) {row.discoveries++;row.automatic+=item.visits||1;}
     else row.visits++;
-    if (item.registration) row.regs.add(item.registration);
+    if (item.registration) {
+        const key=item.registration.toUpperCase().replace(/[^A-Z0-9]/g,"");
+        const reg=row.regs.get(key)||{label:item.registration,first:item.first,last:item.last,personal:0,auto:0};
+        reg.first=Math.min(reg.first,item.first);reg.last=Math.max(reg.last,item.last);
+        if (auto) reg.auto+=item.visits||1;
+        else reg.personal++;
+        row.regs.set(key,reg);
+      }
     row.first=Math.min(row.first,item.first);
     row.last=Math.max(row.last,item.last);
     types.set(code,row);
@@ -786,7 +796,10 @@ async function guideRecords(card) {
   const day=sastDate(Date.now());
   const read=async()=>{
     if (card.preview) return false;
-    const reply=await card._hass.callWS({type:"ha_airport_traffic_za/watches",icao:airport,view:airport,action:"favourites"});
+    const reply=await card._hass.callWS({type:"ha_airport_traffic_za/watches",icao:airport,view:airport,
+        action:mode?"discovery":"favourites",...(mode?{discovery_mode:mode}:{})});
+      discovery=reply.discovery;
+      rarity=reply.local_types||{};
     if (!Array.isArray(reply.favourites)) return false;
     for (const row of logRows(reply.favourites)) add(row,false);
     for (const row of reply.discovery?.aircraft||[]) add(row,true);
@@ -807,7 +820,7 @@ async function guideRecords(card) {
     return true;
   };
   const [saved,history]=await Promise.all([read().catch(()=>false),archive().catch(()=>false)]);
-  return {saved,history,types,today};
+  return {saved,history,types,today,discovery,rarity};
 }
 
 function sceneIndex(card,frames) {
@@ -917,7 +930,7 @@ function browseScenes(card,restore,code="") {
         const p=c.p,button=document.createElement("button");
         button.className="scene-play";
         const caption=[p.type,p.registration,c.end?"RWY "+c.end:"",c.airborne?"Between reports":c.confidence].filter(Boolean);
-        button.innerHTML=`<time>${clock(p.time,true)}</time><span><b>${esc(p.name||p.id)} · ${esc(c.kind)}</b>
+        button.innerHTML=`<time>${clock(p.time,true)}</time><span>${modelPreview(p)}<b>${esc(p.name||p.id)} · ${esc(c.kind)}</b>
           <small>${esc(caption.join(" · "))}</small></span><strong>▶</strong>`;
         button.onclick=()=>{
           if (c.airborne || c.rotor) {

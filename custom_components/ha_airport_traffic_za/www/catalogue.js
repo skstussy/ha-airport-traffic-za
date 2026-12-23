@@ -6,7 +6,7 @@ import { aircraftIcon, identityCheck } from "./tracking.js";
 import { esc } from "./ui.js";
 
 import { portrait, thumbnail } from "./artwork.js";
-import { reference } from "./reference.js";
+import { reference, referenceLength } from "./reference.js";
 
 function cutout(code,art) {
   return `<span class="guide-window" style="--row:${art.row};--rows:${art.rows};aspect-ratio:${art.w*art.rows/art.h}">
@@ -96,6 +96,7 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
   dialog.innerHTML=`<div class="alert-top"><strong>Aircraft catalogue</strong><button class="dismiss" aria-label="Close">×</button></div>
     <div class="guide-tabs"><button aria-pressed="true">All ${index.length} types</button>
       <button aria-pressed="false">My Collection</button><span role="status"></span></div>
+    <div class="album-bar" hidden></div>
     <div class="guide-search"><input type="search" aria-label="Find aircraft type" placeholder="Code, model or engine">
       <select aria-label="Aircraft category"><option value="">All types</option>${types.map(t=>`<option>${t}</option>`).join("")}</select></div>
     <div class="guide-body"><div class="guide-list"></div><article></article></div>`;
@@ -103,7 +104,54 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
   const search=dialog.querySelector("input"),group=dialog.querySelector("select");
   const list=dialog.querySelector(".guide-list"),article=dialog.querySelector("article");
   const [all,mine]=dialog.querySelectorAll(".guide-tabs button"),status=dialog.querySelector("[role=status]");
-  let collection,onlyMine=false,highlight;
+  let collection,onlyMine=false,highlight,missing=false;
+  const airport=card.icao,bar=dialog.querySelector(".album-bar");
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries) if(entry.isIntersecting) {
+      const b=entry.target;
+      if (b.isConnected && !b.querySelector("svg")) b.insertAdjacentHTML("afterbegin",thumbnail(b.value));
+      observer.unobserve(b);
+    }
+  },{root:list,rootMargin:"120px"});
+  function album(message="") {
+    bar.hidden=!onlyMine;
+    if(!onlyMine || !collection) return;
+    const d=collection.discovery;
+    bar.innerHTML=`<button aria-pressed="${missing}" class="missing">${missing?"Collected only":"Include missing"}</button>
+      ${d?`<span>Auto spotting · ${d.enabled?"On":"Off"}</span>
+        ${d.enabled?"":'<button data-mode="on">Start collecting</button>'}
+        <button data-mode="import">Import history</button>`:""}
+      <small role="status">${esc(message || (d?.enabled?"Private · New sightings added automatically":"Only saved sightings count. Automatic spotting is optional."))}</small>`;
+    bar.querySelector(".missing").onclick=()=>{missing=!missing;album();draw();};
+    for (const b of bar.querySelectorAll("[data-mode]")) b.onclick=async()=>{
+      const mode=b.dataset.mode;
+      if (card.icao!==airport || card.preview) return;
+      if (mode==="import" && !confirm("Add new registrations with at least two consistent retained reports at "+airport+"? Keeps existing records and fills available spaces up to 1,000. Automatic spotting and alerts stay unchanged.")) return;
+      for (const el of dialog.querySelectorAll(".album-bar button,.guide-tabs button")) el.disabled=true;
+      bar.querySelector("small").textContent="Saving…";
+      try {
+        const data=await loadCollection(mode);
+        if(!dialog.open || card.icao!==airport) return;
+        if(!data.saved || !data.discovery) throw Error();
+        update(data);
+        missing=!data.types.size;draw();
+        album(mode==="import"?data.discovery.imported+" new registrations imported":"Automatic spotting enabled");
+      } catch {album("Could not verify the change. Reopen the catalogue to check.");}
+      finally {all.disabled=mine.disabled=false;}
+    };
+  }
+  function compare(row) {
+    const menu=article.querySelector(".compare select");
+    const other=index.find(r=>r.code===menu.value);
+    const output=menu.parentElement.nextElementSibling;
+    if(!other) {output.replaceChildren();return;}
+    const pair=[row,other],scale=pair.every(r=>referenceLength(r.code));
+    const max=scale?Math.max(...pair.map(r=>referenceLength(r.code))):1;
+    output.innerHTML=`<small>${scale?"Scaled by published example length · approximate":"Visual comparison only · dimensions incomplete"}</small>`+
+      pair.map(r=>`<p><b>${r.code}</b> ${esc(r.name)}</p>
+        <div style="width:${scale?100*referenceLength(r.code)/max:100}%">${thumbnail(r.code)}</div>
+        ${reference(r.code)||`<small>${esc(r.spec||r.kind)}</small>`}`).join("");
+  }
   function observations() {
     const panel=article.querySelector(".guide-log");
     if (!panel || !collection) return;
@@ -111,8 +159,12 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
     const date=t=>new Date(t+7200000).toISOString().slice(0,16).replace("T"," ");
     const sightings=data?`<b>Spotted · ${data.visits} logbook visits · ${data.automatic} automatic visits · ${data.discoveries} discovered aircraft</b>
         <p>First ${date(data.first)} · Last ${date(data.last)} SAST</p>
-        <p>${esc([...data.regs].join(" · ")||"Registration unavailable")}</p>`:
-        collection.saved?"No saved sightings here.":"Logbook unavailable.";
+        <p>First seen here ${date(data.first).slice(0,10)} · ${data.regs.size} registrations
+        ${collection.rarity[selected]>0 && collection.rarity[selected]<=(collection.discovery?.rare_limit||1)?" · Locally rare in retained history":""}</p>
+        ${[...data.regs.values()].map(r=>`<div class="visit-stamp"><b>${esc(r.label)}</b>
+          ${Math.max(r.personal,r.auto)>1?"Repeat visitor":"First visit"} · ${r.personal} logged · ${r.auto} automatic
+          <small>${date(r.first)} → ${date(r.last)} SAST</small></div>`).join("")||"Registration unavailable"}`:
+        collection.saved?"No saved sightings here.":card.preview?"Quick View · Logbook available at configured airports only.":"Logbook unavailable.";
     const day=collection.today.get(selected);
     panel.innerHTML=`${sightings}
       <p>${collection.history?`Today · ${day?.out||0} takeoff clips · ${day?.land||0} landing clips · ${day?.total||0} highlights`:"Today’s archive unavailable"}</p>
@@ -134,8 +186,13 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
       <p>${esc(row.spec || "Engine details unavailable")}</p>
       ${reference(row.code)}
       ${sightings.length?`<p>On radar · ${esc(sightings.join(" · "))}</p>`:""}
+      <details class="compare"><summary>Compare aircraft</summary>
+        <label>Compare with <select aria-label="Compare with"><option value="">Choose a type</option>
+          ${index.filter(r=>r.code!==selected).map(r=>`<option value="${r.code}">${r.code} · ${esc(r.name)}</option>`).join("")}
+        </select></label><section></section></details>
       <section class="guide-log"></section>
       <small>Offline illustration · Colours and details may vary by variant.</small>`;
+    article.querySelector(".compare select").onchange=()=>compare(row);
     observations();
     article.scrollTop=0;
     const zoom=article.querySelector(".enlarge");
@@ -163,16 +220,22 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
   }
   function draw() {
     const q=normal(search.value);
-    const rows=index.filter(r=>(!onlyMine || collection?.types.has(r.code)) && (!group.value || group.value===r.kind) &&
+    const rows=index.filter(r=>(!onlyMine || missing || collection?.types.has(r.code)) && (!group.value || group.value===r.kind) &&
       normal([r.code,r.name,r.kind,r.spec].join(" ")).includes(q));
+    observer.disconnect();
+    list.classList.toggle("album",onlyMine);
     list.replaceChildren();
     for (const row of rows) {
       const button=document.createElement("button");
       button.value=row.code;
       if (collection?.types.has(row.code)) button.className="spotted-type";
-      button.innerHTML=`${onlyMine?thumbnail(row.code):""}<b>${row.code}</b> ${esc(row.name)}`;
+      button.innerHTML=`<b>${row.code}</b> ${esc(row.name)}`;
       button.onclick=()=>detail(row);
       list.append(button);
+      if (onlyMine) {
+        button.setAttribute("aria-label",row.code+" "+row.name+(button.className?" · Collected":" · Missing"));
+        observer.observe(button);
+      }
     }
     if (!rows.length) {
       article.textContent=onlyMine?"No matching saved sightings at this airport.":"No matching type in the offline catalogue.";
@@ -182,7 +245,7 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
     list.scrollTop=list.querySelector('[aria-pressed="true"]').offsetTop-list.offsetTop;
   }
   function view(mineOnly) {
-    onlyMine=mineOnly;
+    onlyMine=mineOnly;missing=!collection?.types.size;album();
     all.setAttribute("aria-pressed",String(!onlyMine));
     mine.setAttribute("aria-pressed",String(onlyMine));
     search.value=group.value="";
@@ -192,18 +255,19 @@ export function catalogue(card,initial,loadCollection,openHighlights) {
   mine.onclick=()=>view(true);
   search.oninput=group.onchange=draw;
   dialog.querySelector(".dismiss").onclick=()=>dialog.close();
-  dialog.onclose=()=>{dialog.remove();card.render();if(highlight) openHighlights(highlight);};
+  dialog.onclose=()=>{observer.disconnect();dialog.remove();card.render();if(highlight) openHighlights(highlight);};
   dialog.showModal();
   draw();
   status.textContent="Reading local records…";
   mine.disabled=true;
-  loadCollection().then(data=>{
+  function update(data) {
     if (!dialog.open || !dialog.isConnected) return;
     collection=data;
     const count=index.filter(row=>data.types.has(row.code)).length;
-    status.textContent=data.saved?`${card.icao} · ${count} / ${index.length} spotted`:"Local collection unavailable";
+    status.textContent=data.saved?`${card.icao} · ${count} / ${index.length} spotted · ${(100*count/index.length).toFixed(1)}%`:card.preview?"Quick View · Return to your configured airport for My Collection":"Local collection unavailable";
     mine.disabled=!data.saved;
     for(const button of list.children) button.classList.toggle("spotted-type",data.types.has(button.value));
     observations();
-  }).catch(()=>{status.textContent="Local collection unavailable";});
+  }
+  loadCollection().then(update).catch(()=>{status.textContent="Local collection unavailable";});
 }

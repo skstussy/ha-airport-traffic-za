@@ -14,9 +14,10 @@ const airports = JSON.parse(
 const cache = ".uv-cache/terrain",
   out = "custom_components/ha_airport_traffic_za/www/terrain";
 for (const path of [cache, out]) fs.mkdirSync(path, { recursive: true });
-const zoom = 10,
-  span = 128,
-  size = 960,
+const flight = process.argv.includes("--flight");
+const zoom = flight ? 9 : 10,
+  span = flight ? 64 : 128,
+  size = flight ? 256 : 960,
   world = 256 * 2 ** zoom;
 const project = (lat, lon) => [
   (lon / 360 + 0.5) * world,
@@ -95,6 +96,19 @@ async function build([icao, [, , lat, lon]]) {
         (1 - b) * ((1 - a) * height(ix, iy) + a * height(ix + 1, iy)) +
         b * ((1 - a) * height(ix, iy + 1) + a * height(ix + 1, iy + 1));
     }
+  if (flight) {
+    // A single channel, 12 metres per step. Zero represents sea level.
+    const grid = Buffer.alloc(size * size);
+    for (let y = 0; y < size; ++y)
+      for (let x = 0; x < size; ++x)
+        grid[y * size + x] = Math.max(0, Math.min(255,
+          Math.ceil(heights[(y + 4) * len + x + 4] / 12)));
+    const result = await sharp(grid, {
+      raw: {width: size, height: size, channels: 1},
+    }).toColourspace("b-w").png().toFile(`${out}/${icao}-height.png`);
+    console.log(icao, result.size);
+    return;
+  }
   const rgb = Buffer.alloc(size * size * 3);
   const clamp = (v) => Math.max(0, Math.min(1, v));
   for (let y = 0; y < size; y++)

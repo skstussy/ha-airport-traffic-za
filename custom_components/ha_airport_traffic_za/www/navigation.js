@@ -47,7 +47,8 @@ function redrawFullscreen(card) {
   card.removeAttribute("map-only");
   card.removeAttribute("controls-idle");
   card.render();
-  card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
+  if (card.matches(":fullscreen,[wide-map]"))
+    card.shadowRoot.querySelector("[data-action=fullscreen]")?.focus({ preventScroll: true });
   if (card.matches(":fullscreen,[wide-map]") || !card.beforeFullscreen) return;
   const positions = card.beforeFullscreen;
   card.beforeFullscreen = null;

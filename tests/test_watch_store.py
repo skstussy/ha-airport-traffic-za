@@ -491,3 +491,30 @@ async def test_rare_discovery_baseline_permission_and_dedup(environment):
     assert book.deliver.await_count == 2
     assert "A320" in book.deliver.await_args.args[2]["message"]
     assert not fav.discovery(user, dict(msg, discovery_mode="pause"))["rare_phone"]
+
+
+async def test_import_only_new_corroborated_airframes(environment):
+    from custom_components.ha_airport_traffic_za.favourites import Favourites
+
+    book, _, user, _, _ = environment
+    archive = Mock()
+    archive.tracks = {
+        key: dict(
+            key=key,
+            id=key,
+            registration="ZS-" + key.upper(),
+            points=[dict(time=t, type="C172", x=4, y=8) for t in times],
+        )
+        for key, times in [("abc", [1000, 2000]), ("bad", [1000, 3000]), ("one", [1000])]
+    }
+    archive.identity_context.return_value = {"abc": {}, "bad": {"type_changed": True}, "one": {}}
+    fav = Favourites(Mock(), {}, book, discovery_store=Mock(), archive_for=lambda _: archive)
+    msg = {"icao": "FACT", "action": "discovery", "discovery_mode": "import"}
+    state = fav.discovery(user, msg)
+    assert state["imported"] == 1
+    assert not state["enabled"] and not state["rare_phone"]
+    (row,) = state["aircraft"]
+    assert row["registration"] == "ZS-ABC"
+    assert "x" not in row and "y" not in row
+    assert fav.discovery(user, msg)["imported"] == 0
+    assert list(fav.discoveries) == [user.id]

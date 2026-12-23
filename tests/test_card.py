@@ -174,6 +174,39 @@ def open_dashboard(browser, width, *, requests=None):
         name = route.request.url.split("/")[-1]
         if name in {
             "airport-traffic-za.js",
+            "flight.js",
+            "flight-missions.js",
+            "flight-combat.js",
+            "flight-invaders.js",
+            "flight-world.js",
+            "flight-view.js",
+            "flight-models.js",
+            "flight-panel.js",
+            "flight-audio.js",
+            "flight-cinema.js",
+            "flight-link.js",
+            "flight-team.js",
+            "flight-lobby.js",
+            "flight-sortie.js",
+            "flight-command.js",
+            "flight-studio.js",
+            "flight-options.js",
+            "flight-thunder.js",
+            "flight-squadrons.js",
+            "flight-cinematics.js",
+            "flight-scenery.js",
+            "flight-assist.js",
+            "flight-horizon.js",
+            "flight-landscape.js",
+            "flight-piloting.js",
+            "flight-director.js",
+            "flight-hangar.js",
+            "flight-supercell.js",
+            "flight-campaign.js",
+            "flight-storm.js",
+            "flight-replay.js",
+            "flight-console.js",
+            "flight-game.js",
             "airport-motion.js",
             "cinema.js",
             "landing.js",
@@ -219,6 +252,8 @@ def open_dashboard(browser, width, *, requests=None):
                 path=WWW / "routes" / name,
                 content_type="image/png" if name.endswith(".png") else "image/svg+xml",
             )
+        elif name.endswith("-height.png"):
+            route.fulfill(path=WWW / "terrain" / name, content_type="image/png")
         elif name == "icon.png":
             route.fulfill(path=WWW / name, content_type="image/png")
         elif name.endswith(".webp"):
@@ -1559,8 +1594,14 @@ def test_card(browser, width):
     attr["updated"] = "2026-12-16T12:37:00Z"
     page.evaluate("h=>card.hass=h", state)
     assert page.locator("header img").count() == 1
-    assert (
-        page.locator("img:not(header img):not(.operator img):not(.profile-route img)").count() == 0
+    # Local catalogue thumbnails are the only additional HTML images.
+    photos = page.locator("img:not(header img):not(.operator img):not(.profile-route img)")
+    assert photos.count() == 7
+    assert photos.evaluate_all(
+        """(images, prefix) => images.every(img =>
+          img.matches(".list-photo img") && img.src.startsWith(prefix) &&
+          img.src.endsWith(".webp") && !img.hasAttribute("onerror"))""",
+        f"http://test.local{CARD_PATH}/airframes/",
     )
     assert page.locator("img[src=x]").count() == 0
     assert "<img src=x" in page.locator(".list").inner_text()
@@ -4339,6 +4380,12 @@ def test_quiet_director_preferences_and_return(browser):
     assert page.evaluate("card.director.clipSeconds===12")
     assert loc(".map").bounding_box()["width"] < 400
     assert loc(".tv-stage .end-scene").is_visible()
+    loc("[data-action=tv-theatre]").click()
+    assert loc(".director-box").get_attribute("data-theatre") == "true"
+    assert loc(".map").bounding_box()["width"] < 300
+    assert loc(".tv-stage").bounding_box()["width"] >= 1180
+    loc("[data-action=tv-theatre]").click()
+    assert page.evaluate("card.director.layout==='Cinema'")
     for action in ("tv-next", "tv-previous"):
         assert loc("[data-action=" + action + "]").is_disabled()
     loc("[data-action=tv-restart]").click()
@@ -5019,6 +5066,9 @@ def test_tv_inspection_and_optional_scans(browser):
         window.card=document.querySelector("airport-traffic-za");window.polls=[];
         h.user={id:"test",is_admin:true};
         const a=h.states["sensor.cpt_airborne"].attributes;
+        // Measure inspection duration separately from the 90 second expiry
+        // of an unaligned final, even on slower headless renderers.
+        a.aircraft[0].observed=new Date().toISOString();
         a.free_airports=1;a.aircraft[0].approach="final";a.aircraft[0].origin="JNB";a.aircraft[0].destination="CPT";
         h.callWS=async m=>{if(m.type.endsWith("/follow_refresh"))polls.push(m);return {watches:[],refreshed:false}};
         card.setConfig({entity:"sensor.cpt_airborne"});card.hass=h;
@@ -5823,4 +5873,61 @@ def test_cinema_models_and_fallback(browser):
         page.evaluate("shot('A35K','photo')")
     assert loc(".fixture .film-classic").evaluate("e=>getComputedStyle(e).opacity==='1'")
     assert not errors, errors
+    page.close()
+
+
+def test_offline_flight_arcade(browser):
+    requests = set()
+    page, errors = open_dashboard(browser, 1000, requests=requests)
+    page.set_default_timeout(30000)
+    page.evaluate(
+        """h=>{
+        window.card=document.querySelector("airport-traffic-za");
+        card.setConfig({entity:"sensor.cpt_airborne"});
+        card.hass=h;
+        }""",
+        snapshot(),
+    )
+    loc = page.locator
+    assert not any("flight-game.js" in url for url in requests)
+    loc(".library [data-action=fly]").click()
+    loc(".launch:enabled").wait_for()
+    assert loc(".plane option").count() == 193
+    assert loc(".flight-game .strip").input_value() == "01"
+    assert any("FACT-height.png" in url for url in requests)
+    loc(".flight-game .mute").click()
+    assert loc(".flight-game .mute").inner_text() == "Muted"
+    loc("[data-mode=strike]").click()
+    mission = loc(".flight-game .drill")
+    assert mission.locator("option").count() == 73
+    assert mission.locator('option[value="arrow"]').count() == 1
+    assert mission.locator('option[value="breach"]').count() == 1
+    mission.select_option("walker")
+    assert "guided" in loc(".flight-game .brief").inner_text()
+    loc(".flight-game .launch").click()
+    assert "Missile walker" in loc(".flight-game output").inner_text()
+    page.keyboard.press("n")
+    assert loc(".flight-game .chart").is_visible()
+    loc(".flight-game .home-mark").click()
+    assert not loc(".flight-game .chart").is_visible()
+    for key in ("KeyQ", "KeyE", "KeyT", "KeyF"):
+        assert loc(f'.flight-game [data-key="{key}"]').is_visible()
+    assert loc(".flight-game .missile").is_visible()
+    assert loc(".flight-game .fire").is_visible()
+    page.keyboard.press("p")
+    assert loc(".flight-game .hold").inner_text() == "Resume"
+    loc(".flight-game .hangar").click()
+    assert mission.input_value() == "walker"
+    loc("[data-mode=intercept]").click()
+    assert mission.input_value() == ""
+    mission.select_option("bomber")
+    loc(".flight-game .practice input").check()
+    assert mission.is_disabled()
+    loc("[data-mode=free]").click()
+    assert mission.is_visible()
+    mission.select_option("trail")
+    assert "rings" in loc(".flight-game .brief").inner_text()
+    loc(".flight-game .exit").click()
+    loc(".flight-game").wait_for(state="detached")
+    assert not errors
     page.close()

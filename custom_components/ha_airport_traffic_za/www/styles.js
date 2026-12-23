@@ -1570,4 +1570,53 @@ main.expanded{display:block}
   .tv-stage .tv-caption{animation:caption-entry .32s ease-out both}
   @keyframes caption-entry{from{opacity:.78;transform:translateY(3px)}}
 }
+
+.album-bar:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:6px 12px;font-size:12px}
+.album-bar button,.compare select{padding:7px;color:var(--ink);border:1px solid var(--line);background:var(--surface);border-radius:7px;max-width:100%}
+.album-bar small,.visit-stamp small{display:block;color:var(--sub);font-size:12px}
+.guide-list.album{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(122px,100%),1fr));gap:6px;align-content:start}
+.guide-list.album button{border:1px solid var(--line);border-radius:9px;padding:6px;min-height:104px;font-size:12px;overflow-wrap:anywhere}
+.album button:not(.spotted-type) .model-thumb{filter:grayscale(1);opacity:.45}
+.album button:not(:has(svg))::before{content:'';display:block;height:60px}
+.guide-list.album button[aria-pressed=true]{border:2px solid var(--mint)}
+.compare,.visit-stamp{padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.compare summary{cursor:pointer;color:var(--mint);padding:5px 0}
+.compare section .model-thumb{width:100%;height:auto;display:block;max-height:none}
+@media(max-height:580px){.catalogue[open]{overflow:auto}.catalogue .guide-body{min-height:280px}}
+
+
+.list-photo{position:relative;display:inline-grid;place-items:center;vertical-align:middle;width:56px;height:33px;background:#607989;border-radius:6px;overflow:hidden;color:#fff}
+.list-photo>span{position:absolute;width:94%;overflow:hidden}
+.list-photo img{position:absolute;max-width:none;height:auto;background:#607989}
+.traffic .badge:has(.list-photo),.traffic .list-photo{width:36px;height:30px}
+.record .list-photo,.scene-play .list-photo,.star-item>.list-photo{float:left;margin:2px 7px 3px 0}
+.airframe-icon:has(.model-thumb){width:126px}
+.airframe-icon .model-thumb{width:120px;height:48px}
+.tracker>.model-thumb,.instrument-body>.model-thumb{display:block;float:right;width:clamp(90px,28%,156px);height:46px;margin:3px 0 4px 6px}
+.instrument-body>.model-thumb{width:155px;height:55px}
+.tracker .track-meta,.instrument-body>.flight-strip{clear:both}
+@media(max-width:550px){.record .list-photo,.scene-play .list-photo{float:none;display:block}.instrument-body>.model-thumb{width:100px}}
+
+
+:host([airport-tv]) .director-box .tv-player button,:host([airport-tv]) .director-box .tv-transport button{min-width:40px;font-variant-numeric:tabular-nums}
+:host([airport-tv]) .director-box [data-action=tv-pause]{min-width:68px}
+:host([airport-tv]) .director-box [data-tv-elapsed]{font-variant-numeric:tabular-nums}
+:host([airport-tv]) .director-box .tv-queue{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:2.55em;overflow:hidden}
+:host([airport-tv]) .plot .director-box[data-theatre=true]{top:7px;left:8px;width:calc(100vw - 16px);max-height:26dvh;display:flex;flex-wrap:wrap;align-items:center;gap:4px;overflow:auto}
+:host([airport-tv]) .director-box[data-theatre=true]>:is(.tv-info,.tv-queue,small,.director-flight){display:none}
+:host([airport-tv]) .plot .director-box[data-theatre=true] .tv-stage{inset:auto 0 0;transform:none;width:100vw;height:calc(100dvh - var(--director-bottom,24dvh));border-radius:0}
+:host([airport-tv]) .plot:has([data-theatre=true]) .map.map{
+ position:fixed;z-index:16;pointer-events:none;inset:auto 1.2vw 1.4dvh auto;width:clamp(112px,18vw,280px);height:clamp(85px,21dvh,220px);
+ background:#071929ed;border:1px solid #7098ad;border-radius:12px;box-shadow:0 3px 16px #0006}
+:host([airport-tv]):has([data-theatre=true]) .tv-crawl{display:none}
+:host([airport-tv]) .director-box[data-theatre=true] .tv-player{flex:1 1 340px;min-width:0}
+:host([airport-tv]) .director-box[data-theatre=true] .tv-transport{flex:0 1 auto}
+:host([airport-tv]) .director-box[data-theatre=true] .director-status{max-width:42vw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+
+
+:host([airport-tv]) .director-box:is([data-theatre=true],[data-broadcast=Cinema]) .tv-stage .roll-strip>svg{
+ background:linear-gradient(#8bb5d2 0%,#c4dce5 48%,#274554 49%,#192e3b 100%)}
+:host([airport-tv]) .director-box:is([data-theatre=true],[data-broadcast=Cinema]) .tv-stage .roll-strip:has(.night-lights)>svg{
+ background:linear-gradient(#060e20 0%,#14243e 48%,#274554 49%,#0d1829 100%)}
+
 `;

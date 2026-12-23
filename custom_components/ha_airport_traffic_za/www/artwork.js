@@ -20,6 +20,16 @@ export function thumbnail(code) {
     <image href="${art.src}" width="${art.w}" height="${art.h}"/></svg>`;
 }
 
+// Use lazy cropped sheets in long lists. Retain the live marker for unknown types.
+export function modelPreview(p,icon="",large=false) {
+  if (!p || p.uncertain) return icon;
+  const code=identityCheck(p).type, art=portrait(code);
+  if (!art) return icon;
+  if (large) return thumbnail(code)||icon;
+  return `<span class="list-photo" aria-hidden="true"><span style="aspect-ratio:${art.width}/${art.height}">
+    <img loading="lazy" decoding="async" alt="" src="${art.src}" style="width:${100*art.w/art.width}%;left:${-100*art.x/art.width}%;top:${-100*art.y/art.height}%"></span></span>`;
+}
+
 // Range compression keeps a trainer legible alongside a wide-body on phones.
 // The local y=7 baseline is shared with the wheels and skids of the classic view.
 const widths={"Wide-body":56,Freighter:54,"Military transport":54,Helicopter:47,
@@ -64,12 +74,13 @@ export function filmModel(card,p,family) {
   // A separate undercarriage for clean flight profiles. On existing gear-down
   // images the wheel strip is masked progressively once clear of the runway.
   const gear=gearFixed||wheels?"":`<g class="model-gear" fill="#192737" stroke="#c8d4da" stroke-width=".5">
-    ${[-w*.085,w*.35].map((x,i)=>`<g transform="translate(${x} 0)"><path d="M0 2.1V6" stroke-width=".92"/>
-    <circle cy="6.25" r=".73"/>${!i && w>40?'<circle cx="-1.5" cy="6.25" r=".73"/>':""}</g>`).join("")}</g>`;
+    ${[-w*.085,w*.35].map((x,i)=>`<g transform="translate(${x} 0)"><path d="M0 2.1V6M-1.6 3L0 5.3" stroke-width=".72"/><path d="M0 4v1" stroke="#596675" stroke-width=".94"/>
+    <circle cy="6.25" r=".86" stroke-width=".16"/><circle cy="6.25" r=".28" fill="#d5e0eb" stroke="none"/>${!i && w>40?'<circle cx="-1.5" cy="6.25" r=".73"/>':""}</g>`).join("")}</g>`;
   const rotor=heli?`<g transform="translate(${hub} ${disk})">
     <path d="M0 ${h*(trim-my)/100+.8}V0" stroke="#424f59" stroke-width=".55"/>
     <g class="film-disc" transform="scale(1 .11)">
       <circle class="disc-haze" r="${radius}" fill="#c9e4fa" stroke="#dceeff" stroke-width=".6" opacity=".24"/>
+      <circle r="${radius*.93}" stroke="#edfbff" stroke-dasharray="4 9" stroke-width="1.2" opacity=".24" fill="none"/>
       <g class="film-blade">${Array.from({length:count},(_,i)=>`<g transform="rotate(${360*i/count})">
         <path d="M0 0H${radius}" stroke="#384450" stroke-width="1.5"/>
         <path d="M${radius-.9} 0h.9" stroke="#ffbf62" stroke-width="1.5"/></g>`).join("")}</g>

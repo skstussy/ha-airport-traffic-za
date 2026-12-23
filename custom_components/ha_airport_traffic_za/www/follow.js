@@ -1,7 +1,8 @@
+import { modelPreview } from "./artwork.js";
 // Follow is local to this tab. Keep aircraft identity, offsets and instrument
 // readings, never HA state, credentials or the home coordinates.
 import { traceCurve, approachPlan, flightCurve, animateCourse, landingStatus, tickLanding, trajectory, landingSample } from "./landing.js";
-import { animateJourney, extendJourney, journeyAction, journeyCentre, journeyControls, landingButton, liveUpdates } from "./journey.js";
+import { illustratedFinal, animateJourney, extendJourney, journeyAction, journeyCentre, journeyControls, landingButton, liveUpdates } from "./journey.js";
 import { mixReplay } from "./cinema.js";
 import { applyArchiveTypes } from "./identification.js";
 import { flightScales, approachDisplay, extendedEvidence, geometry } from "./approach.js";
@@ -466,7 +467,7 @@ export function replayAction(card, action, index) {
   if (action === "skip-gaps") card.skipGaps = !card.skipGaps;
   if (["smooth","rate","timed","skip-gaps"].includes(action) && !card.replay) return;
   const r = card.replay ||= { points: points.slice(), index: action === "previous" ? points.length - 1 : 0, playing: false };
-  if (!card.session.airport && (action==="journey" || action==="watch-landing" || r.journey)) {
+  if (!card.session.airport && (action==="journey" || action==="illustrate-final" || action==="watch-landing" || r.journey)) {
     journeyAction(card,action,index);
     if (action==="watch-landing") save(card);
     return;
@@ -676,6 +677,7 @@ export function timeline(card, compact = false) {
     <div class="play-options">
       ${back}
       ${!airport && !card.director?'<button data-action="journey" title="Play the complete recorded visit with supported runway illustrations">Play journey</button>':""}
+      ${illustratedFinal(card)?'<button data-action="illustrate-final" title="Illustration only. No landing was recorded.">Illustrate final · Unconfirmed</button>':""}
       ${landingButton(card)}
       <button data-action="previous" aria-label="Previous report" ${index === 0 ? "disabled" : ""}>◀</button>
       <button data-action="next" aria-label="Next report" ${index === points.length-1 ? "disabled" : ""}>▶</button>
@@ -1588,7 +1590,7 @@ function strip(card,points) {
   return `<div class="flight-strip" aria-label="Flight instruments">
     ${fix.ground?'<span>Ground</span>':`<span>${num(fix.alt," ft")}</span>`}${speed}${vectorReadout(fix)}
     ${legs?`<span>Track ${km.toFixed(fix.ground?2:1)} km</span>`:""}
-    ${live?`<span title="Time following" data-duration-start="${Number(since)}">${elapsedTime(since,Date.now())}</span>`:`<span>${points.length>1?time:"1 report"}</span>`}</div>`;
+    ${live?`<span title="Time following">Session <span data-duration-start="${Number(since)}">${elapsedTime(since,Date.now())}</span></span>`:`<span>${points.length>1?time:"1 report"}</span>`}</div>`;
 }
 
 export function miniPanel(card) {
@@ -1726,12 +1728,13 @@ function cockpitView(card,p,points,fix,age) {
   return `<div class="scope-info compact-follow cockpit-panel${card.autoCinema?" auto-cinema":""}${card.minimalDeck?" minimal-deck":""}">
     <div class="deck-head">
       <div class="follow-heading"><button class="deck-mode" data-action="minimal-deck" aria-pressed="${!!card.minimalDeck}">${card.minimalDeck?"Full deck":"Minimal"}</button><b>${esc(fix.name||card.session.name)}</b>
-        ${r?r.journey?'<span data-journey-clock></span>':"Replay · "+clock(fix.time,true)+" SAST":signalLabel(card)+" · "+age}${cockpitButton(card)}</div>
+        ${r?r.journey?'<span data-journey-clock></span>':"Replay · "+clock(fix.time,true)+" SAST":signalLabel(card)+" · Fix "+age}${cockpitButton(card)}</div>
       ${!r?`<div class="deck-time"><span data-countdown>${signal(card)[2].replace("Next in","Radar in")}</span>
         ${card.boost && !card.lost?`<span data-boost-state>${esc(card.boost.status||"Checking free quota…")}</span>`:""}</div>`:""}
       ${card.minimalDeck?r?`<div class="mini-controls">${r.journey?'<span data-journey-phase></span>':""}<button data-action="play-follow">${r.playing?"Pause":"Play"}</button><button data-action="live-follow">Go live</button></div>`:"":timeline(card,true)}
     </div>
     <div class="instrument-body">
+      ${!card.minimalDeck && !r?.journey?modelPreview(fix,"",true):""}
       <small>${esc(phaseText(card,p))} · ${esc(model||"Unknown aircraft")}</small>
       <small>${r?"Recorded values":"Reported values · Altitude MSL"}</small>
       ${strip(card,points)}
@@ -1805,9 +1808,9 @@ export function followPanel(card, p, home) {
   }
   return header + `
     <div class="tracking-tools">${cockpitButton(card)}<button class="instrument-toggle" data-action="focus-follow" aria-pressed="${card.hasAttribute("focus-follow")}">${card.hasAttribute("focus-follow")?"Show flight board":"Focus on Follow"}</button>${estimateControl(card)}</div>
-    ${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}${identification(last,s.registration)}
+    ${modelPreview(last,"",true)}${identity ? `<small class="airframe">${esc(identity)}</small>` : ""}${identification(last,s.registration)}
     <div class="track-meta"><strong>${esc(phaseText(card,p))}</strong>
-      <small>${r?"Recorded span":"Session"} ${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
+      <small>${r?"Recorded span":"Following for"} ${duration} · ${points.length} report${points.length === 1 ? "" : "s"}</small></div>
     ${last.runway_hint||last.maneuver?`<small class="amber">${esc([last.runway_hint && "Estimated RWY "+last.runway_hint,last.maneuver].filter(Boolean).join(" · "))}</small>`:""}
     ${provenance(card,points)}${contactNote(card,last)}${saveRecorded(card)}
     ${landingPanel(card)}

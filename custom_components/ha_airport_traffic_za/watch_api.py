@@ -19,6 +19,7 @@ from .const import AIRPORTS, DOMAIN, FREE_RADAR_SECONDS, HISTORY
 from .favourites import Favourites
 from .history import FlightHistory
 from .preview import AirportViews
+from .skyshield import Rooms
 from .watch import EVENTS, THRESHOLDS
 from .watch_store import Watches, eligible_phones
 from .weather_grid import WeatherGrids
@@ -66,7 +67,7 @@ def readable(hass, user, icao, sensor):
         ),
         vol.Optional("key"): str,
         vol.Optional("rare_limit"): vol.All(int, vol.Range(min=1, max=5)),
-        vol.Optional("discovery_mode"): vol.In(("on", "pause", "clear", "rare")),
+        vol.Optional("discovery_mode"): vol.In(("on", "pause", "clear", "rare", "import")),
         vol.Optional("kind"): vol.In(("flight", "registration")),
         vol.Optional("manual"): bool,
         vol.Optional("sighting"): vol.All(str, vol.Length(min=1, max=64)),
@@ -393,7 +394,73 @@ async def follow_refresh(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+ROOMS = f"{DOMAIN}.skyshield"
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/skyshield_join",
+        vol.Required("airport"): vol.In(AIRPORTS),
+        vol.Required("room"): vol.Match(r"^[A-Z2-9]{6}\Z"),
+        vol.Required("host"): bool,
+    }
+)
+@callback
+def skyshield_join(hass, connection, msg):
+    """Open a private game subscription over the authenticated dashboard socket."""
+    rooms = hass.data[ROOMS]
+    sid = msg["id"]
+
+    pending = []
+
+    def send(kind, data):
+        if kind == "seat":
+            pending.append(data)
+            return
+        connection.send_message({"type": "event", "id": sid, "event": {"kind": kind, "data": data}})
+
+    if sid in connection.subscriptions:
+        connection.send_error(sid, "in_use", "Subscription already active")
+        return
+    try:
+        rooms.enter(connection, msg["room"], msg["airport"], msg["host"], send)
+    except ValueError as err:
+        connection.send_error(sid, "unavailable", str(err))
+        return
+
+    def leave():
+        rooms.leave(connection, send)
+
+    connection.subscriptions[sid] = leave
+    connection.send_result(sid)
+    for number in pending:
+        connection.send_message(
+            {"type": "event", "id": sid, "event": {"kind": "seat", "data": number}}
+        )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/skyshield_send",
+        vol.Required("kind"): vol.All(str, vol.Length(max=12)),
+        vol.Required("data"): vol.All(str, vol.Length(max=65536)),
+    }
+)
+@callback
+def skyshield_send(hass, connection, msg):
+    """Only forward bounded game messages to the other occupied seat."""
+    try:
+        hass.data[ROOMS].relay(connection, msg["kind"], msg["data"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_flight", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
 async def setup(hass):
+    hass.data[ROOMS] = Rooms()
+    websocket_api.async_register_command(hass, skyshield_join)
+    websocket_api.async_register_command(hass, skyshield_send)
     websocket_api.async_register_command(hass, follow_refresh)
     websocket_api.async_register_command(hass, weather_grid)
     hass.data[GRIDS] = WeatherGrids()

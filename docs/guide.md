@@ -2,7 +2,7 @@
 
 # HA Airport Traffic ZA user manual
 
-**Version 0.49.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
+**Version 0.50.0** · [Project](../README.md) · [Releases](https://github.com/skstussy/ha-airport-traffic-za/releases) · [Weather layers](#weather-layers)
 
 Start with the airport radar. You can enable home-centred tracking later without changing the airport used for weather or arrival estimates.
 
@@ -80,6 +80,234 @@ Settings apply to one card. For example, you can have one Cape Town card open on
 | Open **Arrivals** | See likely approaches with calculated ETAs, recent detected landings or a clear empty state. A dash in **Calc. ETA** means no qualifying approach. |
 | Open **Departures** | The list starts building from observations after setup. It can take several minutes to see activity. |
 | Tap the weather strip | A raw observation appears when the airport publishes a current report. |
+
+## Flight arcade
+
+### SKYSHIELD ZA · Preview 13
+
+[Download the standalone game](https://github.com/skstussy/ha-airport-traffic-za/releases/download/0.50.0/SKYSHIELD-ZA-Preview-13.html) or open the flight arcade from the dashboard card in Home Assistant with integration version 0.50.0.
+
+Open the offline HTML file in a WebGL 2 browser. You can rebuild it from the repository root with `python tools/build_skyshield.py`. The file includes the guide list, all 22 airport height grids and the same 3D renderer and simulation as the card. It works without the Home Assistant server. The standalone departure selector changes only the demo.
+
+#### Getting started in Preview 13
+
+Open `dist/SKYSHIELD-ZA-Preview-13.html` in Chrome. For a short first flight, choose **Attack helicopter**, **Drill · Missile walker** and **Start on runway**. Hold W to climb, press B to hover above 12 metres and hold M after the target ring turns green. Open **Pilot & loadout** after landing or completing the drill.
+
+**On a phone**, use landscape and choose Rookie, Chase and Auto graphics. Tap **Start on runway** and **Auto takeoff**. A helicopter stops climbing and hovers at about 36 m. A fixed-wing aircraft levels off around 85 m and raises retractable gear. Steering, braking or moving the throttle takes over. On the right stick, drag up to pitch the nose up, down to pitch down. A helicopter flies forward when you tilt its nose down. Drag sideways to pan, use the separate tilt buttons to bank, and tap **Hover** to steady it. On a jet, sideways stick rolls and the lower arrow buttons steer. **Level** resets attitude. Hold **Gun**, or hold **Missile** once the lock indicator turns green. The gun cools for 2.5 seconds after sustained fire. Six missiles reload in five seconds.
+
+**Layout** lets you drag individual flight controls. Tap **Done** to save or **Reset layout** to undo the moves. Portrait, landscape and left/right layouts are independent. You can pause before arranging the controls. Switch the stick side, opacity and size under **Keyboard, gamepad & touch layout**. Gamepad users can calibrate the neutral position and tune dead zones and response curves for each axis.
+
+The hangar shows rotation speed, maximum hull and nominal cruise speed. The terrain uses local elevation samples. Buildings, bridges, traffic, vegetation, stadiums and towers are scenic illustrations. The game does not use live aircraft, live weather or a mapping service.
+
+| XP | Rank | Combat unlocks |
+| --- | --- | --- |
+| 0 | Cadet | Falcon jet, Viper helicopter, standard missiles |
+| 100 | Pilot | Kestrel jet, Lynx helicopter, faster Dart missiles and Copper paint |
+| 240 | Lieutenant | Merlin jet, Rhino helicopter, stronger Hammer missiles and Indigo paint |
+| 500 | Lieutenant | Cheetah interceptor, Red Hawk attack helicopter, Sand paint |
+| 540 | Captain | Rank |
+| 600 | Captain | Impala jet and Cobalt paint |
+| 1,000 | Captain | Gryphon multirole jet, Arctic paint |
+| 1,100 | Captain | Rooivalk helicopter |
+| 1,200 | Commander | Rank |
+| 1,500 | Commander | Phantom stealth helicopter |
+| 1,800 | Commander | Cheetah II jet and Desert paint |
+| 2,000 | Commander | Spectre stealth jet, Obsidian paint |
+| 2,100 | Commander | Scorpion attack helicopter |
+| 2,300 | Commander | Atlas helicopter |
+| 2,600 | Commander | Wraith interceptor and Savanna paint |
+| 2,800 | Commander | Ghost reconnaissance helicopter |
+| 3,400 | Commander | Tempest heavy multirole jet and Protea paint |
+| 3,600 | Commander | Titan heavy assault helicopter |
+| 4,300 | Commander | Valkyrie experimental jet and Midnight paint |
+| 4,800 | Commander | Black Eagle jet and Graphite paint |
+
+Agile variants trade the standard handling for quicker turns and higher speed. Reinforced variants have 135 hull points and a lower maximum speed. Dart, standard and Hammer missiles deal 6, 8 and 12 damage respectively. The weapons use the same lock, six-round magazine and reload rules.
+
+A completed debrief credits each pilot with 20 XP per personal kill up to 180, 35 per teammate recovered and 100 for winning. The pilot log includes flight time, wins, kills, rescues and badges. The demo stores progress and preferences locally. Offline rooms use Pilot 1 for the host and Pilots 2–4 for guests. To continue one of these careers solo, select it under **Pilot & loadout**. The four slots share the browser’s control and display settings. HA profiles use a separate key per signed-in user on each device. Changing the HTML file path, clearing browser data or blocking local storage may reset these values.
+
+- For a solo partner, enable **AI wingman** under **Pilot & loadout**. Sable follows your formation by default. Use **Radio** to order an attack, regroup or follow a waypoint. The wingman can support an attack on an exposed enemy but leaves the carrier to you.
+- Press **N** or select **Map** for a north-up tactical map. Select a point to mark it or **Base** for the runway. A single amber waypoint is shared by the squad. Flight continues while the map is open. Radar chevrons indicate contacts more than 40 m above or below you. The selected contact shows its relative altitude in feet.
+- In combat, land on the runway, close the throttle and brake to a stop. Stay still for four seconds to restore hull, missiles, countermeasures and gun cooling.
+- Try **Break the Siege** in a jet or helicopter. Destroy the dropship to stop reinforcements, take out the command base and eliminate its remaining guards. Use guns on targets that do not match your missile type.
+
+#### Operation Stormfront
+
+Load the standalone Preview 13 file in Chrome. To move progress, open Preview 9, 10, 11 or 12 in its original location, use **Pilot & loadout → Export pilot**, then choose **Import pilot** in the new file. Each browser stores its own data. A second local copy of your career helps recover from a corrupt entry. Keep exported backups if you intend to clear browser data.
+
+- **Test locked aircraft** lets you fly any combat aircraft in Flight school without earning XP. Drag the aircraft in the hangar or change inspection zoom. Choose a paint pattern and tail number. Each 300 earned XP in a particular aircraft increases its mastery level.
+- Equip up to two different stores. Press **1** or **2**, or tap the corresponding store. Rockets fire straight ahead. Chaff distracts incoming seekers. Bombs guide toward a nearby ground target below you. EMP temporarily disables nearby ordinary invaders. Jammer interrupts enemy tracking. The stores unlock at 0, 100, 240, 500 and 750 XP respectively. Competitive modes use standard equipment.
+- In **Simulation**, unload the jet to recover vision after a high-G turn. Lower the nose, add power and level out of a stall. In a helicopter press **H** for terrain assistance. A critically damaged rotorcraft descends automatically. Carry forward speed and flare near the runway with **B**.
+- In **Co-op invasion**, protect the airport through three assaults. Friendly aircraft and ground defences join the fight, civilian traffic departs, and supply ships repair hostile aircraft. In **Search and rescue**, cover the rescue helicopter as it hovers over the survivor and returns to base. **Emergency diversion** is a free-flight challenge using an illustrative relief strip.
+- Under controls, tune keyboard, mouse, touch, jet and helicopter responses separately. Press **N** for the map. Use **+** and **−** to zoom. **Route** adds up to 12 local points. Fly within 180 m to advance to the next point. For a shared squad waypoint, finish route editing and select a single location.
+
+#### Operation Southern Skies
+
+Choose any of the 45 numbered missions to load the departure airport and aircraft role. Use **Flight school** for guided takeoff and landing. Try **Mountain Run** to fly the five low gates or **Broken Arrow** to pick up a stranded pilot and bring them home. In **Blackout**, find the transmitters, close the distance or wait for a break in jamming. In **Harbour Siege**, take down the shield drone before the destroyer.
+
+Completing a mission with its secondary objective earns 300 extra points and 50 XP. Finish within half the standard time with full hull, intact base and the bonus for Platinum. The best medal for each mission is saved per pilot. Some solo missions offer **Retry checkpoint** after a defeat. The checkpoint stays in memory until you start another flight or change the setup. Retrying does not repeatedly credit kills.
+
+Every 100 XP unlocks a module slot, up to seven. Select upgrades under **Pilot & loadout**. Compare speed, control sensitivity and hull against the base aircraft. Earn badges to unlock a star or stripes. Use **Export pilot** to keep a local JSON backup of your career, badges, upgrades and campaign medals. Import it before flying in a new copy of the demo. Use **Undo import** to reverse the last import in that session. Replay files and device controls are separate.
+
+Under **Graphics, controls & sound**, run **Test graphics** for a short hangar benchmark. Combat can be more demanding. Leave graphics on Auto for adaptive resolution. Adjust cockpit field of view, enable optional automatic guns or use the keyboard and touch settings to move the controls inward or upward.
+
+#### Operation Thunderstrike
+
+Chapters 16–25 can be played in any order. Medals carry benefits into later flights. **Silent Dawn** requires identifying contacts within 900 m and restores long-range radar. **Broken Skies** pits you against a carrier pair deployment. **Coastal Strike** reduces reinforcements once the nest is defeated. **Black Mountain** follows seven markers below the 215 m radar ceiling. **Rescue One** unlocks one emergency hull repair per sortie. **City Under Siege** speeds up runway service. Protect the convoy in **Thunder Run** for 96 seconds, attack **The Leviathan** from behind and stop the bombers in **Last Defence**. Use the new individual drills to learn when each enemy exposes its weak point.
+
+In **Eye of the Invasion**, defeat the scouts, then the four orbiting nodes. Approach the first green ring on runway heading. Fly down the illuminated passage and fire at the reactor as soon as it appears. Follow the remaining rings to escape within 24 seconds. Return to the runway with gear down for the final landing. Solo pilots can retry a checkpoint after a loss.
+
+Use **Graphics details & performance** to adjust terrain textures, shadows, clouds, water reflections, supersampling, draw distance, blur and particle density. High settings cost battery and GPU time. The FPS display gives a rolling history, estimated memory and a preset suggestion. Optional fuel applies in Simulation. Keep enough for a return and stop on the runway to refuel in combat.
+
+#### Operation Supercell
+
+Chapters 26–35 take you from **First Light** at Cape Town to **The Overlord** at Johannesburg. Choose any chapter directly. The game supplies the airfield and aircraft role. Scan or rally at the green marker, then turn towards the next contact. For **Broken Arrowhead**, slow the helicopter below 16 m/s and hover under 65 m within 150 m of each pickup. Bring the crews back to the airfield. In the finale, destroy six moving relays, enter along the runway heading, fire at the reactor and follow the rings to escape within 16 seconds. Land back at base.
+
+**Easy flight** selects chase view, automatic takeoff, stabilisation, assisted targeting and the Mobile graphics setting. Use **Assist** to track a target, turn sharply, cycle views, bring back all buttons or **Return & land** on the departure runway. Steering cancels the automatic approach. Use manual controls for the alternate strip. Helicopters can hold terrain clearance with **H**. Moving the power slider releases the hold. Tilt steering, double-tap evasive turns and vibration are optional. Motion input depends on browser permission and device support.
+
+Choose **Pause → Save & exit** for one unfinished solo flight per pilot on this device. Reopen the same file in the same browser and select **Continue**. Finishing the resumed sortie clears its slot. Its replay starts at resume. An exported pilot profile does not include the paused world or replay library.
+
+Try **Protect the VIP**, **Airport capture** and **Formation challenge** alone or in a room. Choose a squadron name and emblem. Optional AI cover adds wingmen to unused places in Supercell and the three challenges. Up to four people can join. Use **Map** to assign orders. A victory with at least 100 mastery XP in a combat aircraft earns its ace medal and unlocks the Aurora finish. Each aircraft can earn its own medal.
+
+Local terrain uses bundled airport elevation grids. Landmarks, traffic and weather are illustrative scenery. The demo does not need map keys, online imagery or the aircraft catalogue. **Auto** and **Mobile** reduce effects and render resolution under load. The performance readout shows frame rate, frame time, connection delay and JS heap size when available. The fallback buffer estimate excludes other graphics memory. The 5 MB limit applies to the standalone HTML file. Saved films, profiles and exports use additional local space.
+
+#### Operation Iron Horizon
+
+For a quick introduction, pick **Jet interceptor → Easy flight → Mission → Carrier qualification**. Start on the runway. Let the catapult accelerate you to flying speed. Fly past the marker, then choose **Assist → Return & land**. For a manual trap, align with the deck, extend the gear, slow below 195 knots and touch down in the wire zone. **Air refuelling** is a separate challenge. Approach from behind at about 224 knots and hold station 25–130 m behind the tanker for five seconds.
+
+Chapters 36–45 take you from **Silent Skies** to **Iron Horizon**. Try **Valley of Fire** for a seven-gate run below 190 m, **Black Hawk** for two helicopter rescues or **Night Hunter** for cloaked aircraft. Use **Assist → Thermal** in Night Hunter. Destroy the shield bearer before attacking Titan Prime in the finale. Return to land after clearing the last wave. Damaged sites can be repaired by hovering nearby. Watch the diversion cue if the runway is lost.
+
+In the cockpit, drag across the upper part of the screen to look around. The amber brackets identify what you are looking at. The gun sight follows the nose. Release to look forward again. Try **Assist → Roll** or **Loop** in a jet above 480 ft and 224 knots. In Simulation, stores affect acceleration and engine damage can pull the aircraft off course. Switch **Stabilise** on for help in a turn.
+
+**Recover** restores the latest automatic solo checkpoint for the current pilot. Checkpoints are requested about every 20 seconds and at mission milestones. A sudden shutdown can lose the most recent seconds. Use **Save & exit** for a separate manual slot before closing the file.
+
+#### Flight replay · Cinema 4.0
+
+In replay, choose **Movie cuts** for Quick (15 s), Trailer (30 s), Best moments (60 s), Combat (90 s), Squadron (150 s) or Full mission. These are maximum lengths of source footage. Tap a thumbnail to seek. Drag a numbered camera key to adjust its timing. Choose a title, credits, soundtrack and letterboxing before saving. **Replay storage** keeps all films by default. Choosing a limit removes older unfavourited recordings for this pilot when you next save. Playback speed and slow motion affect the finished runtime. Select **Photo mode** to pause, orbit and zoom before saving a PNG. Choose **Edit Movie** to set your camera keys, grade, sound levels, resolution and frame shape. Portrait WebM centres and crops the picture to 9:16. Check the framing before sharing. Recording uses real-time playback and requires browser support for WebM.
+
+
+Finish a flight or select **Hangar**. Leave the multiplayer room before viewing. Choose **Replay last flight** for the whole sortie or **Watch highlights** for selected moments. The automatic director uses takeoffs, landings, hits, close passes, locks, gunfire, missiles and kills to choose shots and slow down key moments. On short flights it plays the entire recording.
+
+**Watch Cinematic Movie** puts opening and end titles over the director cut. Select **Edit Movie** and scrub to set in and out points. Mark slow sections with **Slow start** and **Slow end**. Position the camera at successive times and choose **Add camera key**, then **Play edit** to preview the path. Between keys the camera interpolates in world space. Choose a colour grade and adjust engine, weapon and music levels before exporting in 720p or 1080p. Export follows playback in real time and preserves the screen aspect ratio inside a 16∶9 frame. **PNG** saves a clean still. The two step buttons move by 0.1 s. Save to keep bookmarks and edit decisions in a new local recording. **Replay storage** lets you rename, favourite and sort recordings, check usage and see a browser space estimate where supported.
+
+Change pilot or camera, jump to an event, scrub the timeline or select a playback rate from 0.1× to 8×. In **Free drone**, drag to look and use W/A/S/D, Q/E, the mouse wheel or the on-screen movement buttons. **Hide controls** clears the view. The replay recreates sound effects from flight data. Live spoken radio calls are optional under Graphics, controls & sound and require an installed offline English voice. The exported soundtrack excludes those calls. It never records your microphone.
+
+**Save** stores a compressed flight in this browser for this pilot. The library lists airport, mission, duration, size and date. Select a flight and choose **Watch** or **Delete**. Reopening the same file in the same profile retains saved flights where local storage is available. Unsaved footage is replaced on the next launch. Each restart or checkpoint retry begins a new recording. Long flights use more memory and disk space.
+
+In compatible browsers, **Export WebM** records the current playback from the playhead in real time. Choose **Stop & save** or let playback reach the end. Keep the window open during export. Capture quality depends on your device. No footage is sent to Home Assistant.
+
+#### Two to four pilots
+
+1. Pick your airport, runway, mission and difficulty before selecting **Host**. Choose a callsign and paint colour.
+2. In the offline demo, use **Open cockpit** for each guest. Press **Join** in each new window. If your browser blocks popups, open another copy of the file in the same browser profile, select the same airport and enter the six-character code. Keep all windows visible. Keyboard input goes to the focused window.
+3. With matching Preview 13 integration code installed on Home Assistant, guests can instead join from another signed-in browser or Companion App on the same HA instance. Use the same airport and code. The standalone demo and HA have separate rooms.
+4. Each guest picks their aircraft, callsign, colour and camera, then selects **Ready to fly**. The host selects **Launch together**. Mix jets, helicopters and civilian aircraft or match the host. For an escort flight, host Free flight in a civilian aircraft and add a jet guest.
+5. Follow your teammates on the radar. The readout shows bearing, distance, hull and, for armed teammates, missile count. Select **Attack my target** from the radio menu to direct teammates to your contact. Everyone shares the score and objectives. The debrief also lists individual kills.
+6. Three replacement aircraft are available across the team. After a loss, watch another pilot for ten seconds before returning to the runway. Once the reserves run out, stay in spectator view until the mission ends. Losing all aircraft with no replacements waiting ends the sortie.
+7. Any pilot can pause, resume or return the team to the hangar. The host controls restarts and cinematic skips. Hiding a game tab pauses the team. For a brief HA connection loss, leave the original window open for up to 30 seconds and resume once everyone reconnects. Use **Mission vote** in the combat lobby for a new assignment. The host applies the vote. A disconnected guest can be covered by AI. If the host leaves, keep the other game windows open while the squad chooses a replacement host. Keep the same game version on all devices.
+
+**Recovery** lets you save a downed pilot. Look for SOS on the map. Fly within 165 metres of their last position below 80 metres above ground, at less than 95 m/s, for 1.5 seconds. This returns the pilot to the runway and refunds a pending reserve. You can also rescue a spectator when the team has no reserves left. The scoreboard shows kills, losses, accuracy and saves.
+
+Use **Tab** or the circular radio button to open squad commands. **Join formation** assists an airborne guest behind the leader. Steering cancels it. **Wing** cycles teammate cameras. Park beside a damaged teammate on the runway with both aircraft stopped and throttles closed to halve repair time. Helicopters recover downed pilots faster. A cooperative victory awards 25 extra XP per pilot.
+
+Choose **Air race** in the jet mission list for an eight-gate race with standard interceptors. **Formation flight** is unarmed practice. **Airport defence** lasts four waves. **Survival** continues until the squad falls. **Team dogfight** alternates Blue and Red seats with a shared five-kill target and a five-minute limit.
+
+**Free-for-all** is an optional competitive room mode. Choose it before hosting. All seats use the same standard interceptor and weapon set. Both pilots must be airborne above 12 metres to engage. Flares can divert a missile. Each loss costs six seconds before returning to the runway. First to three kills wins, or the leader at five minutes. Equal scores at timeout are a draw. Co-op remains the default with friendly fire disabled.
+
+The host runs the simulation. Home Assistant relays temporary game packets between dashboard connections. No separate game server, external account or paid service is required. When the host leaves, remaining pilots can regroup under the lowest occupied guest seat. In co-op the next host continues from the latest shared state, so a few frames or effects can be lost. Competitive matches regroup in the hangar. An open co-op seat can join during flight and start on the runway. Each connected player can replay the squad from the time they joined. Saved films stay on the device where they were recorded.
+
+The host is squad leader. Guests can choose an air, ground, electronic warfare, rescue or heavy assault role. The host can opt into friendly gunfire before launch. In **Map**, select an individual or the whole squad. Tap a point to assign a waypoint, **Priority** to share the selected target, **Salvo** for a coordinated launch in two seconds (each pilot needs a valid lock), **Support** to request covering fire, or **RTB** for a runway marker. Choose a formation and **Form up** to engage spacing assistance. Steer to release. **Eject** on the map requires a second tap. Your squad can recover you at the SOS marker.
+
+The host can open a mission vote for a combat squad, apply the most popular choice and enable a three-second countdown. An assist earns 10 XP. **Base destruction** uses alternating teams. Fly within 380 metres of the enemy depot below 260 metres and fire the gun to damage it. In **Last pilot standing**, there are no respawns. Select **Final Stand** or vote for **Mothership assault** for the coordinated carrier mission.
+
+#### South African campaign
+
+Select a numbered entry under **Mission**. The game sets the departure and combat aircraft for that mission. These choices only affect the game. Rookie extends the clock and reduces enemy hull strength. Ace shortens the clock and strengthens enemy hulls. Earn medals in three different campaign missions to unlock **Night patrol**. Medals are saved locally when browser storage is available.
+
+| Mission | Departure | Objective |
+| --- | --- | --- |
+| First Contact | Cape Town (FACT) | Intercept two scouts before they call for help. |
+| Coastal Defence | Durban (FALE) | Defend the runway from bombers and clear their escort. |
+| Air Superiority | Johannesburg (FAOR) | Engage the stealth fighter while visible and bring down the gunship and interceptor. |
+| Ground Assault | Bloemfontein (FABL) | Stop the armoured column approaching the airport. |
+| Rescue Operation | George (FAGG) | Clear the zone, then hover within 130 m of the beacon, below 200 ft and slower than 12 m/s for five continuous seconds. |
+| Lightning Strike | Lanseria (FALA) | Destroy both shield emitters and the remaining guards in a storm. |
+| Blackout | Lanseria (FALA) | Locate the radar jammers and eliminate the patrol. |
+| Convoy Escort | Bloemfontein (FABL) | Stop the artillery and protect the convoy for 96 seconds. |
+| Harbour Siege | Cape Town (FACT) | Defend the fleet and destroy the guarded flagship. |
+| Night Hunters | Johannesburg (FAOR) | Find two cloaked craft and an elite fighter. |
+| Mountain Run | George (FAGG) | Pass five gates and stay below the 280 m radar ceiling. |
+| Broken Arrow | George (FAGG) | Recover a pilot and fly back to the runway. |
+| Alien Fortress | Bloemfontein (FABL) | Destroy the generator, artillery and foundry. |
+| Last Line | Johannesburg (FAOR) | Survive three waves and take down the destroyer. |
+| Final Stand | Current airport | Clear the invasion, enter the storm, destroy both turrets, hit the exposed vent from below and fly more than 1.55 km away before the shockwave. Use guns for targets your missiles cannot lock onto. |
+
+#### Flight controls and missions
+
+Choose **Arcade** for direct control or **Simulation** for damped inputs, momentum, stall behaviour, drag and stricter landing limits. Adjust sensitivity from 35% to 175% and optionally reverse pitch. Drag the 3D model in the hangar to change the viewing angle. Choose Clear, Dawn, Sunset, Night or Storm for synthetic conditions. These are independent of live weather. The flight decks and exterior models represent aircraft families. They are not exact reproductions of individual types.
+
+Open **Flight arcade** from the card library. Choose a runway at the current airport. Select **Free flight** to fly a guide aircraft and try a gentle landing in either direction. Select **Jet interceptor** for airborne aliens or **Attack helicopter** for ground units. All modes start on the runway. Climb above 12 metres to start the first wave. Clear three waves to expose the mothership, then destroy it before its reinforcements overwhelm you.
+
+The **Mission** selector also offers these four timed flights on Normal difficulty. Stop the clock by pausing. The timer starts after lift-off above 12 metres. Each mission launches from your selected runway.
+
+| Mission | Aircraft | Time | Objective |
+| --- | --- | --- | --- |
+| Sky Trail | Free flight, any guide aircraft | 210 s | Cross the five rings in order. Follow the circled marker. The signed feet figure tells you how high or low the next ring is relative to your aircraft. |
+| Runway Guard | Jet interceptor | 150 s | Shoot down both bombers before they destroy the airport. Their escort can be bypassed. |
+| Blackout | Attack helicopter | 180 s | Fly to the generator, destroy it and clear all three guards. |
+| Eye of the Storm | Jet or attack helicopter | 240 s | Enter the cloud wall, dodge pulses and destroy the mothership from below. |
+
+On a successful mission, each remaining second rounded up earns five extra points. Your debrief shows a medal, elapsed flight time, points and weapon accuracy if you fired. Gold requires at least 90% hull, a fully intact airport and a finish in under 67% of the time limit. Silver requires at least 60% hull and airport health. Other successful flights earn bronze. Where browser storage is available, personal bests stay on this device, grouped by mission, airport, runway, aircraft and handling. The game does not sync scores with Home Assistant.
+
+| Action | Keyboard | Mouse | Touch |
+| --- | --- | --- | --- |
+| Set power | W / S | Wheel | Left slider |
+| Climb, dive, steer | Down pulls up, Up dives, Left and Right turn | Drag up to climb, down to dive, sideways to turn | Right stick |
+| Brake / helicopter hover | B | Brake or Hover | Brake or Hover |
+| Fixed-wing yaw | A / D | A / D | A / D |
+| Helicopter pan | Left / Right or A / D | Horizontal drag | Right stick, sideways |
+| Helicopter tilt left or right | Q / E | Tilt buttons | Tilt buttons |
+| Cycle radar contact | T | Target | Target |
+| Divert guided fire | F | Flare | Flare |
+| Level attitude | L | Level | Level |
+| Machine gun | Space | Left button | Gun |
+| Guided missiles | M | Right button | Missile |
+| Cockpit / chase view | C | Camera button | Camera button |
+| Tactical map | N | Map | Map |
+| Cycle all six cameras | V | Choose in hangar | Choose in hangar |
+| Helicopter targeting zoom | Z | Zoom | Zoom |
+| Retractable landing gear | G | Gear | Gear |
+| Fighter afterburner | Hold Shift | Boost | Boost |
+| Pause, restart | P, R | Pause, Hangar | Pause, Hangar |
+| Skip cinematic | Enter | Skip | Skip |
+
+Hold power until the rotation cue, then pull up. Release the controls to hold attitude. Lower retractable gear before landing. The airbrake slows fixed-wing aircraft while airborne. If a stall warning appears, reduce nose-up pitch and add power. Helicopters climb above 54% collective and descend below 46%. Use B to hover and tilt forward to move. Helicopter pan rotates the nose and camera together. Side tilt lets you strafe while keeping the same heading. You can combine both inputs. Use Level to stop banking. Jet pitch and roll continue through 360 degrees. Use L to level. The heading-up radar shows the runway in green, ground units as squares, air contacts as triangles and a shielded mothership in purple. Follow the circled contact using the left/right bearing and distance. Aircraft patrol separate sectors until you approach. Jet weapons engage within 1.6 km and helicopter weapons within 850 m.
+
+Choose a **Drill** from the Mission selector to inspect an enemy in the hangar and train against it from the runway. Drills end after a single kill. Return to **Campaign** for the full formation and shield mechanics.
+
+- **Jet interceptor** encounters scouts that evade tracking, interceptors that escort and flank, and bombers that make repeated passes on the runway. Each successful bomb removes 20% of the airport's health. Destroy the bomber before it releases its payload.
+- **Attack helicopter** faces siege crawlers with rotating guns, missile walkers and shield generators. Green links mark protected units. Destroy the generator to drop their shields. Climb if terrain masks a target.
+- Use **Target** to cycle the circled radar contact. The weapons still need a target in your sights. Release **Flare** when the missile warning appears. Flares divert guided shots for just over a second and need six seconds to recharge. Dodge ordinary plasma fire by moving.
+
+The final encounter takes place inside a storm. Follow the gold radar marker, stay below the ship, then pitch up and lock onto its glowing vent. Select **Final wave practice** to try this run from the runway without the other waves. Hold the target in the aiming area until the lock tone. Missiles track air targets in the jet and ground targets in the helicopter. Both aircraft can lock onto the exposed mothership. The six-round launcher automatically reloads in five seconds. Four seconds of continuous gunfire causes a 2.5-second cooldown. Release the trigger early to dissipate heat.
+
+Flight and mission time freeze while the cinematic camera reveals the ship. Use **Skip** or Enter to return to your chosen camera. The vent angle cue gives a pitch reference when the core is above your view. A pulse locks onto your current position for three seconds. Move until the border turns green. Flares only deflect missiles. The damaged mothership charges pulses more often. Final wave practice omits defenders and pulses. The breakup sequence can also be skipped.
+
+Choose Cockpit, Chase, Cinematic, Wingman, Missile or Free look in the hangar. Missile follows a missile in flight, with a chase view when none are airborne. Drag in Free look to orbit. Wingman follows another active pilot when available.
+
+In **Keyboard, gamepad & touch layout**, choose an action and press its binding button followed by a new key. Assign gamepad buttons by number. The left stick controls steering. Choose left- or right-handed touch steering and adjust size and opacity. **Default bindings** restores the original key and button assignments. The table above lists the defaults.
+
+Expand **Graphics, controls & sound** to select Auto, Low, Medium, High or Ultra quality, adjust the input dead zone, or show FPS and guest latency. Use the separate engine, weapons, music and radio sliders or adjust the overall volume. Engine pitch, wind, thunder, warning tones, weapon sounds and the reactor explosion are synthesised locally. The soundtrack responds to nearby threats. Use the top sound button to mute all game audio.
+
+The game requires a WebGL 2 browser or WebView. It loads local assets from Home Assistant and synthesises effects on your device. Sound can be muted at any time. Leaving the tab pauses the game. The game never creates flights, updates sightings, issues alerts or requests radar reports. The underlying card and HA feed can continue refreshing independently.
+
+The 22 airport terrain grids are built from [Mapzen Terrarium elevation tiles](https://registry.opendata.aws/terrain-tiles/) using `node tools/build_terrain.cjs --flight`. Each covers a 64 km square at 250 m spacing with 12 m elevation steps. Terrain is levelled near the runway. Buildings, skies, enemies and flight characteristics are illustrative. Stay within 29 km east/west and north/south of the airport. This is an arcade game for entertainment only.
+
+## More controls in 0.50.0
+
+**Follow** offers **Illustrate final** only on eligible, uninterrupted archived descents with matching runway hints. It shows an unconfirmed illustration and leaves the actual history, counts and exports unchanged. Helicopters use vertical movement cues. Below-field reports show a reference warning.
+
+**Airport TV** includes a Flight theatre layout, aircraft-family programmes and a floating radar. **My Collection** can review missing types and import retained registrations with repeated, consistent reports. Import is a manual action for the current user and airport. It does not enable automatic spotting or phone alerts.
 
 ## New controls in 0.49.0
 

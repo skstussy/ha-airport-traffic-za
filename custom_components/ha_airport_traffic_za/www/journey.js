@@ -21,6 +21,23 @@ export function flightHighlight(a,b,steps) {
   if (scene.kind!=="Cruise") return scene;
 }
 
+// Offer a clearly labelled what-if ending only for an uninterrupted descent
+// which the normal runway model can draw. Retain the original visit verbatim.
+export function illustratedFinal(card) {
+  const session=card.session;
+  if (!session?.archived || session.airport || card.director || session.outcome || card.replay?.journey) return;
+  const points=(card.replay?.points||session.points)?.slice(-2);
+  if (points?.length!==2) return;
+  const [a,b]=points;
+  if (!b.approach || b.outcome || b.ground || a.ground || helicopter(a) || helicopter(b) ||
+      a.maneuver || a.uncertain || a.gap || identityCheck(a).warning ||
+      !(b.time>a.time && b.time-a.time<=180000 && a.alt>b.alt && b.vertical< -150 &&
+        b.speed>=35 && b.speed<=225 && b.runway_hint && b.runway_hint===a.runway_hint)) return;
+  const view={icao:card.icao,data:card.data,session:{...session,outcome:"Possible landing"},replay:{points}};
+  const leg=buildJourney(view).at(-1);
+  if (leg?.leg && !leg.leg.takeoff && leg.index===leg.to) return leg;
+}
+
 export function buildJourney(card) {
   const {points}=card.replay,segments=[],last=points.length-1;
   function roll(i,j,departure) {
@@ -185,6 +202,18 @@ export function journeyAction(card,action,value) {
     return;
   }
   const r=card.replay,j=r.journey;
+  if (action==="illustrate-final") {
+    if (!illustratedFinal(card)) return;
+    const projected=buildJourney({icao:card.icao,data:card.data,
+      session:{...card.session,outcome:"Possible landing"},replay:{points:r.points}});
+    const last=projected.at(-1);
+    if (!last?.leg || last.index!==last.to) return;
+    last.label="Illustrated final · "+last.label;
+    r.journey={segments:projected,total:last.start+last.span,layout:"Cockpit",zoom:card.zoom,overview:r.overview};
+    r.overview=false;
+    cue(card,projected.length-1,0,true);
+    return;
+  }
   if (action==="journey") {
     r.playing=false;
     if (j) {

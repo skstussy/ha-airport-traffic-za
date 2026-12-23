@@ -24,6 +24,19 @@
 
 *Illustrative flight data from the bundled dashboard card.* [Phone layout](docs/mobile.png) · [Flight details](docs/details.png) · [Arrivals board](docs/arrivals.png)
 
+## What’s new in 0.50.0
+
+[Download SKYSHIELD ZA for offline play](https://github.com/skstussy/ha-airport-traffic-za/releases/download/0.50.0/SKYSHIELD-ZA-Preview-13.html) and open the saved file in Chrome. Preview 13 includes 45 campaign missions, 22 combat aircraft, touch controls and cinematic replay. For multiplayer across devices, open the flight arcade on the same Home Assistant instance.
+
+- **SKYSHIELD ZA · Flight arcade** includes 3D cockpit and chase views, Arcade and Simulation handling, and selectable weather. It starts on the selected airport's runway. Fly any of the 193 guide entries with simplified handling by aircraft family, or defend the field from fictional alien aircraft and ground units. The game loads on demand and uses bundled scenery, generated sounds and WebGL 2.
+- **Cinema** adds layered scenery, moving clouds, closer aircraft tracking and more detail on the runway, helipad and undercarriage.
+- **Aircraft guide** adds local aircraft previews across the card and side-by-side comparison. Scale is approximate and shown only when both lengths are known.
+- **Follow** adds helicopter descent and hover cues, clearer altitude references and an optional, explicitly unconfirmed final for eligible archived approaches.
+- **Airport TV** adds Flight theatre with a radar inset and more aircraft filters for live and recorded scenes.
+- **My Collection** shows catalogue progress and missing aircraft. You can import corroborated sightings from retained history without starting automatic collection.
+
+[Read the controls and limitations](docs/guide.md#flight-arcade).
+
 ## What’s new in 0.49.0
 
 - **Type-matched Cinema** brings transparent side views into Airport TV, runway replays, helicopter demos and Follow journeys. Choose Automatic, Photorealistic or Classic in Appearance.

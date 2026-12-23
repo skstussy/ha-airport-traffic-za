@@ -183,6 +183,9 @@ const profiles={
   FASS:["ridge",1,3],FAUT:["ridge",2,5]
 };
 export function scenery(night,icao,setting="Airport") {
+  const distance=`<g class="high-clouds" fill="${night?"#9da9c8":"#fff5df"}" opacity="${night?.15:.42}">
+    ${[0,1,2,3,4,5,6,7].map(i=>`<path transform="translate(${i*68-98} ${6+i*7%13}) scale(${1+i%3*.28})" d="M-24 1Q-20 -1 -11 0Q-7 -4 -4 -2Q1 -8 7 -2Q13 -4 16 0L29 1Z"/>`).join("")}
+    </g><path d="M-100 40L-42 21L18 33L56 15L80 24L128 19L183 33L210 18L230 24L292 13L346 31L390 23L430 42Z" fill="${night?"#2d405b":"#90a7b2"}" opacity=".54"/>`;
   if (setting!=="Airport") {
     const far=night?"#182e49":"#60869a",near=night?"#112339":"#38576c";
     const city=()=>Array.from({length:72},(_,i)=>{
@@ -191,7 +194,7 @@ export function scenery(night,icao,setting="Airport") {
         <path d="M1 2H6M1 4H6" stroke="${night?"#ffcf81":"#a8c4d0"}" stroke-dasharray="1 1" stroke-width=".8"/></g>`;
     });
     const coast=setting==="Coastal";
-    return `<g data-setting="${setting}">
+    return `${distance}<g data-setting="${setting}">
       <path fill="${far}" d="M-110 36Q-52 22 0 34T55 33T110 30T165 29T240 31T320 30T430 32V45H-110Z"/>
       ${setting==="Urban"?city().join("")+`<path fill="${near}" d="M78 43V20H83V16H84V20H89V43M201 43V24L214 17V43M275 43V22H286V43"/><path d="M80 22V38M204 25V40M211 23V40M278 24V39" stroke="${night?"#ffd390":"#95b7ce"}" stroke-width="2" stroke-dasharray="1 2"/>`:setting==="Mountain"?`<path fill="${far}" d="M-110 38L-62 19L0 34L48 12L62 19L73 15L94 27L131 9L150 23L174 14L190 23L227 13L240 26L270 15L320 32L366 14L430 33V45H-110Z"/>
         <path fill="${near}" d="M-110 36L-20 25L0 39L42 23L80 37L118 24L157 37L196 27L225 34L248 23L279 32L303 24L320 34L390 22L430 36V45H-110Z"/>`:
@@ -217,17 +220,20 @@ export function scenery(night,icao,setting="Airport") {
     ${region==="bush"?'<path d="M14 43v-9q-24 -2 0 -8q24 4 2 8v9M275 43V32q-22 -4 1 -9q25 7 2 9v11"/>':""}
   </g>`;
   const lamps=night?"#ffd691":"#b5d6e4";
-  return `${skyline}<g class="terminal" fill="${night?"#152741":"#516e83"}" stroke="#b3d5e2" stroke-width=".35">
+  return `${distance}${skyline}<g class="terminal" fill="${night?"#152741":"#516e83"}" stroke="#b3d5e2" stroke-width=".35">
     ${windows}
     ${Array.from({length:bays},(_,i)=>`<g transform="translate(${113+i*12} 40)">
       <path d="M0 0l-4 2v2h-1v-3l5 -3Z" fill="${night?"#334867":"#91afc3"}"/><path d="M-4 2v2" stroke="${lamps}"/></g>`).join("")}
     <path d="M-80 44v-9h21v-3h37v12M24 44v-7h16l8 -5h39l6 4h14v8M184 44V19h5v25M180 19l-3 -7h19l-3 7ZM186 12V5M219 44V33l25 -6 24 6v11M310 44V32h56v12H410V34H450V44"/>
     <path d="M28 39H104M50 35H83M222 36H264M314 36H361M415 38H446M-76 39H-29" stroke="${lamps}" stroke-width="1.6" stroke-dasharray="3 2"/>
+    <path d="M178 12H195L193 18H180Z" fill="${night?"#243855":"#2f6171"}"/>
+    <path d="M181 12l1 6m3 -6v6m4 -6v6m3 -6l-1 6M178 19h17M185 23v17" stroke="#c1dbe7" stroke-width=".5"/>
+    <path d="M222 39h42m-211 -1h29" stroke="${lamps}" stroke-width="1.4" stroke-dasharray="1 1.6"/>
     <path d="M180 14H193" stroke="${lamps}" stroke-width="2"/><circle cx="186" cy="5" r=".9" fill="#ff5b50"/>
   </g>`;
 }
 
-export function runwayEnd(m,sky,scene,close,icao,night) {
+export function runwayEnd(m,sky,scene,close,icao,night,cinema=false) {
   const [base,accent]=livery(m.p.airline);
   const type=identityCheck(m.p).type,family=aircraftIcon(type)[0];
   const rotor=family==="Helicopter";
@@ -236,7 +242,9 @@ export function runwayEnd(m,sky,scene,close,icao,night) {
   const jet=!rotor && !/Light|prop/.test(family);
   const engines=jet?(/^(A34.|A388|B74.)$/.test(type)?[11,21]:regional?[8]:[10]):[];
   const axis=close?`translate(${m.takeoff?-34:34} 0)`:"";
-  return `<svg class="end-scene" data-close="${close}" viewBox="0 0 320 64" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
+  const focus=close?(m.takeoff?-34:34):0;
+  const frame=cinema?`${70+focus} 0 180 64`:"0 0 320 64";
+  return `<svg class="end-scene" data-close="${close}" viewBox="${frame}" role="img" aria-label="Illustrated ${close?"approach":"runway end"} view"><svg width="320" height="64" overflow="hidden">
     ${sky}<g transform="scale(1 .69)">${scenery(night,icao)}</g><path d="M0 27l32 -6 36 4 28 -5 49 8 58 -7 37 4 40 -7 40 7V64H0Z" fill="#274554"/>
     <path d="M0 32H320" stroke="#ffda9d" stroke-dasharray="1 6"/>
     <g transform="${axis}">

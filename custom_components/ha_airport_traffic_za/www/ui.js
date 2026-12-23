@@ -1,3 +1,4 @@
+import { modelPreview } from "./artwork.js";
 import { helicopterProfile } from "./rotor.js";
 import { ageLabel, airframe, registry, compass, countries, displayName, fromHome, modelName, trackKnown } from "./aircraft.js";
 import { aircraftIcon, approachLabel, phase, readingWarning, identityCheck } from "./tracking.js";
@@ -140,7 +141,7 @@ function profile(p, home, places) {
   if (p.trend?.altitude != null) metrics.push(["Altitude change", trend(p.trend.altitude, "ft")]);
   if (p.trend?.speed != null) metrics.push(["Speed change", trend(p.trend.speed, "kt")]);
   return `<div class="extra">
-    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${illustration(kind,idCheck.type,name)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
+    <div class="profile">${p.aircraft_type?`<span class="airframe-icon" title="${kind} · type silhouette">${modelPreview(p,illustration(kind,idCheck.type,name),true)}</span>`:""}<b>${esc(name || p.aircraft_type || "Unknown type")}</b>
       <small>${kind}${name ? " · " + esc(p.aircraft_type) : ""}</small>
       <small class="${idCheck.warning?"amber":"identity-note"}">ID confidence · ${idCheck.confidence}${idCheck.warning?" · "+esc(idCheck.warning):""}</small>
       ${name && idCheck.type?`<button class="model-lookup" data-action="catalogue" data-type="${esc(idCheck.type)}">View in catalogue ›</button>`:""}
@@ -231,7 +232,7 @@ export function trafficRow(p, current) {
   const climb = Number(p.vertical_fpm) || 0;
   const status = p.ground ? "Ground" : num(p.altitude_ft, " ft");
   return `<button class="row traffic ${p === current ? "chosen" : ""}" data-id="${esc(p.id)}" aria-pressed="${p === current}">
-    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${jet(p.track, 21, identityCheck(p).type)}</span>
+    <span class="badge" style="color:${p.colour}" title="${p.colourLabel}">${modelPreview(p,jet(p.track, 21, identityCheck(p).type))}</span>
     <div><b>${p.starred?'<span class="amber">★ </span>':""}${esc(displayName(p))}</b><small>${esc(p.aircraft_type)} · ${esc(p.registration)}</small>${warning ? `<small class="amber quality">⚠ ${esc(warning)}</small>` : ""}</div>
     <div>${num(p.speed_kt, " kt")}<small>${esc(p.distance_km.toFixed(1))} km</small></div>
     <div>${status}<small>${Math.abs(climb) > 125 ? icon(climb > 0 ? "up" : "down", 13) : ""}${esc(phase(p))}</small></div>

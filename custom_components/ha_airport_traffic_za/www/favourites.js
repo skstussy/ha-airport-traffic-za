@@ -1,3 +1,4 @@
+import { modelPreview } from "./artwork.js";
 import {modelName} from "./aircraft.js";
 import {aircraftIcon,identityCheck} from "./tracking.js";
 import {archiveIdentity} from "./identification.js";
@@ -161,7 +162,7 @@ function gallery(rows,local,icao) {
     <div>${types.map(([type,n])=>{
       const name=modelName(type), file=examples.get(type);
       const url="https://commons.wikimedia.org/wiki/"+(file?"File:"+encodeURIComponent(file):"Special:MediaSearch?type=image&search="+encodeURIComponent(name+" aircraft"));
-      return `<article>${illustration(aircraftIcon(type)[0],type,name || type)}
+      return `<article>${modelPreview({type},illustration(aircraftIcon(type)[0],type,name || type),true)}
         <b>${esc(name || type)}</b><small>${esc(type)} · ${n} visit${n===1?"":"s"}</small>
         ${olderTypes.has(type)?"":"<strong>New to log</strong>"}
         ${local?.[type]===1?`<strong>Rare at ${esc(icao)}</strong>`:""}
@@ -255,7 +256,7 @@ function bindDiscovery(dialog,data,request) {
       (!highlight || (highlight==="new"?isNew(r):highlight==="return"?r.visits>1:isRare(r))));
     panel.querySelector(".discovered").innerHTML=`<small>${selected.length} matching aircraft</small>${selected.slice(0,limit).map(r=>{
       const type=identityCheck(r).type,name=modelName(type)||type||"Unidentified";
-      return `<article class="${isNew(r)?"new-visitor":""}">${type?illustration(aircraftIcon(type)[0],type,name):""}
+      return `<article class="${isNew(r)?"new-visitor":""}">${type?modelPreview(r,illustration(aircraftIcon(type)[0],type,name),true):""}
         <b>${esc(visitLabel(r))}</b><small>${esc(name)} · ${esc(r.airline||"Unknown airline")}</small>
         ${confidence(r)}<small>First seen ${stamp(r.first).slice(0,16)} SAST</small>
         <small>${r.visits} visit${r.visits===1?"":"s"} · ${stamp(r.last).slice(5,16)}</small>
@@ -464,7 +465,7 @@ export function openFavourites(card,plane,openHistory,gallery=false) {
         const visits=item.visits || [];
         const places=counts(visits,v=>v.icao).map(([id,n])=>esc(id)+" × "+n).join(" · ");
         const sighting=s=>`${esc(s.icao)} · ${esc(s.name)} · ${new Date(s.time+7200000).toISOString().slice(0,10)} ${clock(s.time)}`;
-        return `<section class="star-item">
+        return `<section class="star-item">${modelPreview(visits[0]||sightings[0])}
           <b>${esc(item.value)}</b> · ${item.manual?"Manual sightings":item.kind==="flight"?"Flight":"Registration"}
           ${item.note?`<small class="private-note">${esc(item.note)}</small>`:""}
           <small>${item.phone?"Notify · "+esc(device?.name || "Phone unavailable"):"Alerts off"}</small>

@@ -82,7 +82,9 @@ export function approachDisplay(card,p) {
   const j=card.replay?.journey;
   if (p.uncertain || p.ground && !j?.segments[j.slot].leg) return "";
   const {height,angle,km,offset,heading,deviation}=geometry(card,p);
-  const aligned=p.approach && !p.maneuver && !p.gap && km>0 && km<=16 && Math.abs(heading)<=25 && Math.abs(offset)<2;
+  const rotor=aircraftIcon(identityCheck(p).type)[0]==="Helicopter";
+  const below=valid(height) && height< -50;
+  const aligned=!rotor && !below && p.approach && !p.maneuver && !p.gap && km>0 && km<=16 && Math.abs(heading)<=25 && Math.abs(offset)<2;
   const points=card.replay?.points || card.session?.points;
   const prev=points?.[(card.replay?.index??points.length-1)-1];
   const comparable=aligned && prev && !prev.uncertain && !prev.ground && !prev.maneuver &&
@@ -125,6 +127,8 @@ export function approachDisplay(card,p) {
       ${wind?`<path transform="rotate(${relative} 240 40)" d="M240 4v18m-5 -6 5 6 5 -6" stroke="var(--mint)" stroke-width="3" fill="none"/>`:""}
     </svg>
     <small>Est. flight path · Attitude unavailable · ${wind?"Wind from "+(Math.abs(relative)<1?"ahead":Math.abs(relative)+"° "+(relative<0?"left":"right")):"No directional wind"}</small>
+    ${rotor?`<small>Helicopter · ${!vsi?"Rate unknown":p.vertical< -120?"Descending":p.vertical>120?"Climbing":valid(p.speed)&&p.speed<12?"Possible hover":"Near level"}</small>`:""}
+    ${below?"<small>Below field elevation · Check altitude reference</small>":""}
     ${nearField?"<small>Approximately ground level · Airport elevation reference</small>":valid(height)?`<small>${num(Math.round(height)," ft")} relative to airport elevation</small>`:""}
     ${aligned?`<div class="path-guide"><small class="${steady?"mint":"amber"}">Approach trend · ${!comparable?"Need comparable reports":steady?"Steady descent":"Changing speed or path"} · Visual estimate</small><small>RWY ${esc(p.runway_hint)} · ${offsetText}</small>
       <div><i style="left:${50+clamp(offset*90,48)}%"></i></div>

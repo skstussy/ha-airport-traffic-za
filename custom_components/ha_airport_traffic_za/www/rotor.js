@@ -190,7 +190,7 @@ export function animateRotor(el,opts) {
   }
   // Tighten the shot during hover, keeping the scenery anchored to the pad.
   el.querySelector(".rotor-camera").animate(frames.map(([offset,x,y])=>{
-    const zoom=flight?1:y>31?1.2:1.04;
+    const zoom=flight?1.22:y>31?1.2:1.04;
     return {offset,transform:`translate(160px,32px) scale(${zoom}) translate(${-x}px,-32px)`};
   }),opts);
   return frames;

@@ -795,3 +795,34 @@ async def test_saved_history_reload_and_activity(hass, hass_ws_client):
 
         await hass.config_entries.async_remove(entry.entry_id)
         assert await history_store(hass, entry).async_load() is None
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_skyshield_room_lifecycle(hass, hass_ws_client):
+    """Two authenticated sockets can play together without any external feeds."""
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, DOMAIN, {})
+    lead, wing = await hass_ws_client(hass), await hass_ws_client(hass)
+    join = {"id": 1, "type": f"{DOMAIN}/skyshield_join", "room": "TEST25", "airport": "FACT"}
+    await lead.send_json({**join, "host": True})
+    assert (await lead.receive_json())["success"]
+    await wing.send_json({**join, "host": False})
+    assert (await wing.receive_json())["success"]
+    assert (await wing.receive_json())["event"] == {"kind": "seat", "data": "1"}
+    assert (await lead.receive_json())["event"]["kind"] == "joined"
+    send = {"id": 2, "type": f"{DOMAIN}/skyshield_send", "data": "{}"}
+    await wing.send_json({**send, "kind": "frame"})
+    assert not (await wing.receive_json())["success"]
+    await wing.send_json({**send, "id": 3, "kind": "input"})
+    assert (await wing.receive_json())["success"]
+    assert (await lead.receive_json())["event"] == {"kind": "input", "data": "1:{}"}
+    await lead.send_json({**send, "kind": "frame"})
+    assert (await lead.receive_json())["success"]
+    assert (await wing.receive_json())["event"]["kind"] == "frame"
+    await wing.send_json({"id": 4, "type": "unsubscribe_events", "subscription": 1})
+    assert (await wing.receive_json())["success"]
+    assert (await lead.receive_json())["event"]["kind"] == "departed"
+    await lead.send_json({"id": 3, "type": "unsubscribe_events", "subscription": 1})
+    assert (await lead.receive_json())["success"]
+    assert not hass.data[f"{DOMAIN}.skyshield"].rooms

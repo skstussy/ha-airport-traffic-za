@@ -333,6 +333,63 @@ class Favourites:
             item["ready"] = True
             self.type_store.async_delay_save(lambda: deepcopy(self.alerts), 1)
 
+    def import_discoveries(self, code, rows):
+        """Add only new, corroborated registrations. No positions or notifications."""
+        if not self.archive_for or not (archive := self.archive_for(code)):
+            raise ValueError("No retained radar history here.")
+        archive.prune(datetime.now(UTC))
+        context = archive.identity_context()
+        known = {normal(r.get("registration")) for r in rows.values()}
+        candidates = {}
+        for track in archive.tracks.values():
+            ident = normal(track["id"])
+            reg = normal(track.get("registration"))
+            evidence = context.get(track["key"], {})
+            if (
+                not reg
+                or reg in known
+                or not ident
+                or ident in rows
+                or ident in ("000000", "FFFFFF", "UNKNOWN")
+                or any(
+                    evidence.get(key)
+                    for key in ("registration_changed", "operator_conflict", "type_changed")
+                )
+            ):
+                continue
+            for p in track["points"]:
+                kind = p.get("type") or ""
+                if (
+                    p.get("uncertain")
+                    or kind in ("ZZZZ", "XXXX")
+                    or not re.fullmatch("[A-Z0-9]{2,4}", kind)
+                    or not 0 <= (p.get("speed") or 0) <= (180 if p.get("ground") else 800)
+                ):
+                    continue
+                key = (ident, reg, kind)
+                candidates.setdefault(key, (track["registration"], set()))[1].add(p["time"])
+        before = len(rows)
+        for (ident, reg, kind), (registration, times) in sorted(
+            candidates.items(), key=lambda item: max(item[1][1]), reverse=True
+        ):
+            if len(rows) >= 1000:
+                break
+            if len(times) < 2 or reg in known or ident in rows:
+                continue
+            ordered = sorted(times)
+            visits = 1 + sum(b - a >= 1800000 for a, b in zip(ordered, ordered[1:], strict=False))
+            rows[ident] = {
+                "id": ident,
+                "icao": code,
+                "first": ordered[0],
+                "last": ordered[-1],
+                "visits": visits,
+                "registration": registration,
+                "aircraft_type": kind,
+            }
+            known.add(reg)
+        return len(rows) - before
+
     def discovery(self, user, msg, devices=None):
         """Private opt-in per configured airport. Only sent to its owner's dialog."""
         code = msg["icao"]
@@ -343,9 +400,10 @@ class Favourites:
             if mode:
                 raise ValueError("Select a configured airport for discovery.")
             return None
+        imported = 0
         ports = self.discoveries.get(user.id, {})
         if mode:
-            if mode not in ("on", "pause", "clear", "rare"):
+            if mode not in ("on", "pause", "clear", "rare", "import"):
                 raise ValueError("Unknown discovery setting.")
             if mode == "rare":
                 phone = msg.get("phone")
@@ -360,6 +418,12 @@ class Favourites:
                 state["rare_limit"] = limit
                 state["rare_phone"] = phone or None
                 state["baseline"] = True
+            elif mode == "import":
+                state = ports.get(code, {"enabled": False, "aircraft": {}})
+                imported = self.import_discoveries(code, state["aircraft"])
+                if imported:
+                    ports[code] = state
+                    self.discoveries[user.id] = ports
             elif mode == "clear":
                 ports.pop(code, None)
                 if not ports:
@@ -381,6 +445,7 @@ class Favourites:
                 if row and any(abs(p.get("time", -10) - row["last"]) <= 1 for p in track["points"]):
                     row["identity_context"] = evidence[track["key"]]
         return {
+            **({"imported": imported} if mode == "import" else {}),
             "enabled": state.get("enabled", False),
             "rare_phone": state.get("rare_phone"),
             "rare_limit": state.get("rare_limit", 1),

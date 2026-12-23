@@ -245,6 +245,8 @@ function rotorStrip(m,card) {
       ${sky}<g class="rotor-camera">${scenery(night,card?.icao,setting)}
       <path d="M-80 44H400V78H-80Z" fill="#274940"/>
       ${pad?`<g transform="translate(${m.takeoff?100:220} 51)">
+        <ellipse rx="34" ry="8" fill="#233d46" stroke="#b4c8bd" stroke-width=".45"/>
+        <path d="M-30 -4H30M-30 4H30" stroke="#87ffd1" stroke-linecap="round" stroke-width="1.7" stroke-dasharray=".2 9.8"/>
         <ellipse rx="31" ry="7" fill="#415664" stroke="#d9e4e5" stroke-width=".65"/>
         <ellipse rx="22" ry="5" fill="none" stroke="#f7cd63" stroke-width=".85"/>
         <path d="M-7 -3V3M7 -3V3M-7 0H7" stroke="#fff" stroke-width="2"/>
@@ -260,8 +262,8 @@ export function rollStrip(plans,card) {
     if (m.airborne && !m.rotor) {
       const sky=conditions(m,card);
       return `<div class="roll-strip flyby" data-slot="0" data-slots="1" data-poses="${esc(JSON.stringify(m.frames))}">
-        <small>Illustration · ${esc(m.p.name||m.p.id)} · ${esc(m.kind)} · Between reports</small>
-        <svg viewBox="0 0 320 64" role="img" aria-label="Illustrated ${esc(m.kind)}">
+        <small>Illustration · ${esc(m.p.name||m.p.callsign||card?.session?.name||m.p.registration||m.p.id||"Aircraft")} · ${esc(m.kind)} · Between reports</small>
+        <svg viewBox="80 0 160 64" role="img" aria-label="Illustrated ${esc(m.kind)}">
           ${sky}${scenery(sky.includes("night-lights"),card.icao,"Countryside")}
           <path fill="#274940" d="M0 44H320V64H0Z"/>
           ${profile(card,m.p)}
@@ -279,7 +281,7 @@ export function rollStrip(plans,card) {
     const angle=cuts?(m.takeoff?1:2):fixed>=0?fixed:card?.replay?.queue?card.replay.endView||0:
       !card?.director?.tv?0:
       m.takeoff?1:card.landing?.active?1:2;
-    const cinema=(film || tv?.layout==="Cinema") && !card.motion?.matches;
+    const cinema=(film || ["Cinema","Flight theatre"].includes(tv?.layout)) && !card.motion?.matches;
     const track=cinema || card?.replay?.queue && (card.replay.cinema || card.replay.sideTrack || card.replay.cameraMode==="Director");
     return `<div class="roll-strip${cuts?" auto-cut":""}" data-entry="${m.entry||m.leg?.entry||0}" data-angle="${angle}" data-exit="${!!(m.exit||m.leg?.exit)}" data-roll="${m.takeoff?"out":"in"}" data-slot="${m.slot||0}" data-slots="${m.slots||1}">
     <small>${identityCheck(m.p).warning?`<span class="amber">⚠ ${esc(identityCheck(m.p).warning)} · </span>`:""}Illustration · ${esc(m.p.name||m.p.callsign||card?.session?.name||m.p.registration||m.p.id)} · RWY ${esc(m.end)} · ${esc(m.kind)}${m.fixes||m.leg?.fixes?" · Approach sequence · "+(m.fixes||m.leg.fixes)+" fixes":""}${m.climb||m.leg?.climb?" · Recorded climb":""}${m.taxi||m.leg?.taxi?" · Recorded taxi fix":""}</small>
@@ -311,13 +313,15 @@ export function rollStrip(plans,card) {
       ${night?'<g class="runway-glow" fill="#fff4bd"><ellipse rx="27" ry="3" opacity=".4"/><ellipse rx="14" ry="2.5"/></g><path class="edge-lights" d="M7 44H313M7 60H313" stroke="#fff7be" stroke-width="2.6" stroke-linecap="round" stroke-dasharray=".1 10"/>':""}
       ${night?'<g class="taxi-lights" fill="none" stroke-linecap="round"><path d="M8 44H312M8 60H312" stroke="#ffda74" opacity=".2" stroke-width="5" stroke-dasharray=".1 10"/><path d="M15 41H308" stroke="#63cfff" stroke-width="1.25" stroke-dasharray=".1 8"/></g>':""}
       ${m.exit||m.leg?.exit?'<path class="turn-off" d="M202 52Q227 52 244 39" fill="none" stroke="#fed274" stroke-width="1.35"/>':""}
+      <path d="M74 50h57m-43 4h57m32 -4h63m-56 4h46" stroke="#101822" opacity=".36" stroke-width=".9" stroke-dasharray="18 1 8 2 5"/>
+      <path d="M0 44H320M0 60H320" stroke="#e6ecdb" stroke-width=".44" opacity=".68"/>
       ${scene.wet}
       ${scene.wet && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<g class="wheel-spray" opacity="0" fill="#eaf6ff"><path d="M0 0Q-13 -7 -29 -4L-6 1M-6 -2l-17 -6 12 6"/><circle cx="-20" cy="-7" r=".7"/><circle cx="-34" cy="-5" r=".8"/></g>':""}
       <ellipse class="roll-shadow" rx="19" ry="2.1" fill="#041022" opacity=".65"/>
       ${!m.takeoff && aircraftIcon(identityCheck(m.p).type)[0]!=="Helicopter"?'<ellipse class="tyre-mist" rx="6" ry="2.5" fill="#fff" opacity="0"/><g class="tyre-smoke" fill="#dce8f4" opacity="0"><ellipse rx="8" ry="2"/><ellipse cx="-5" cy="-2" rx="4" ry="3"/></g>':""}
       ${profile(card,m.p)}</g>${scene.mist}${scene.rain}</svg></svg>
-    ${angle?runwayEnd(m,sky,scene,angle===2,card?.icao,night):""}
-    ${cuts?runwayEnd(m,sky,scene,angle!==2,card?.icao,night):""}
+    ${angle?runwayEnd(m,sky,scene,angle===2,card?.icao,night,cinema):""}
+    ${cuts?runwayEnd(m,sky,scene,angle!==2,card?.icao,night,cinema):""}
     ${m.confidence?`<small class="runway-reason">${esc(m.confidence)} · ${esc(m.reason)}</small>`:""}</div>`;}).join("");
 }
 
@@ -591,9 +595,11 @@ export function animateStrips(root,base) {
     }
     const plane=el.querySelector(".roll-plane");
     animateModel(el,opts);
+    for (const cloud of el.querySelectorAll(".high-clouds"))
+      cloud.animate([{transform:"translateX(-9px)"},{transform:"translateX(13px)"}],opts);
     if (el.classList.contains("flyby")) {
       plane.animate(JSON.parse(el.dataset.poses).map(([offset,x,y,pitch,bank])=>({
-        offset,transform:`translate(${x}px,${y}px) rotate(${pitch}deg) scaleY(${Math.cos(bank*Math.PI/180)})`
+        offset,transform:`translate(${160+(x-160)*.32}px,${y}px) rotate(${pitch}deg) scale(${1.13+.16*Math.sin(offset*Math.PI)}) scaleY(${Math.cos(bank*Math.PI/180)})`
       })),opts);
       continue;
     }
